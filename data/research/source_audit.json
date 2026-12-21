@@ -1,0 +1,172 @@
+{
+  "schema": "footwork-coach.source-audit.v1",
+  "audit_date": "2026-12-21",
+  "purpose": "design_research_facts_only",
+  "runtime_action_catalog_installed": true,
+  "validated_counter_pairs": 0,
+  "sfstats": {
+    "source_url": "https://sfstats.app/zh-cn",
+    "observed_report_schema": 1,
+    "observed_action_table_version": 2,
+    "observed_timing": "estimated-60fps",
+    "input_mask_encoding_verified": false,
+    "native_clock_alignment_verified": false,
+    "sample": {
+      "replay_id": "T4B5LJGVM",
+      "source_url": "https://sfstats.app/replays/T4B5LJGVM",
+      "source_html_sha256": "48b13f305b8a996b7b03fd7a7941d15803f03dfc0acdbf90c3a2d53bae045483",
+      "page_saved_utc": "2026-12-21T06:29:48.576246+00:00",
+      "played_at_source": "2026-12-17T08:50:47.000Z",
+      "source_character_ids": [
+        6,
+        10
+      ],
+      "controls": [
+        "modern",
+        "classic"
+      ],
+      "action_events": 133,
+      "input_transition_events": 228,
+      "scenario_records": 14,
+      "scenario_summary_source": {
+        "records": 14,
+        "stolenTurns": 0,
+        "byClass": {
+          "oki": 4,
+          "even": 1,
+          "plusSpaced": 6,
+          "plusLong": 3
+        },
+        "byOrigin": {
+          "knockdown": 4,
+          "block": 7,
+          "hit": 3
+        },
+        "attackerOptions": {
+          "strike": 4,
+          "block": 3,
+          "shimmy": 3,
+          "delayStrike": 3,
+          "throw": 1
+        },
+        "defenderOptions": {
+          "throw": 2,
+          "parry": 1,
+          "delayStrike": 5,
+          "block": 4,
+          "abare": 1,
+          "tech": 1
+        },
+        "outcomes": {
+          "attackerBlocked": 4,
+          "attackerThrow": 1,
+          "reset": 4,
+          "attackerHit": 3,
+          "defenderHit": 1,
+          "tech": 1
+        },
+        "byPattern": {
+          "meaty": 2,
+          "shimmy": 3
+        }
+      },
+      "ranking_or_mr_independently_verified": false,
+      "independent_of_original_six_replays": true,
+      "raw_report_bundled": false
+    },
+    "other_available_page_attempts": [
+      {
+        "replay_id": "QL8NEARFQ",
+        "result": "HTTP 503; not imported"
+      },
+      {
+        "replay_id": "SY5BQB56L",
+        "result": "HTTP 503; not imported"
+      }
+    ]
+  },
+  "command_catalog": {
+    "source_url": "https://github.com/Wael3rd/SF6_Tools",
+    "commit": "c7c72b6eef0c402d91158732818de7e4106a1975",
+    "license": "MIT",
+    "catalog_files_found": 31,
+    "paths": [
+      "reframework/data/TrainingComboTrials_data/command_display/AKI.json",
+      "reframework/data/TrainingComboTrials_data/command_display/Akuma.json",
+      "reframework/data/TrainingComboTrials_data/command_display/Alex.json",
+      "reframework/data/TrainingComboTrials_data/command_display/Blanka.json",
+      "reframework/data/TrainingComboTrials_data/command_display/CViper.json",
+      "reframework/data/TrainingComboTrials_data/command_display/Cammy.json",
+      "reframework/data/TrainingComboTrials_data/command_display/ChunLi.json",
+      "reframework/data/TrainingComboTrials_data/command_display/DeeJay.json",
+      "reframework/data/TrainingComboTrials_data/command_display/Dhalsim.json",
+      "reframework/data/TrainingComboTrials_data/command_display/EHonda.json",
+      "reframework/data/TrainingComboTrials_data/command_display/Ed.json",
+      "reframework/data/TrainingComboTrials_data/command_display/Elena.json",
+      "reframework/data/TrainingComboTrials_data/command_display/Guile.json",
+      "reframework/data/TrainingComboTrials_data/command_display/Ingrid.json",
+      "reframework/data/TrainingComboTrials_data/command_display/JP.json",
+      "reframework/data/TrainingComboTrials_data/command_display/Jamie.json",
+      "reframework/data/TrainingComboTrials_data/command_display/Juri.json",
+      "reframework/data/TrainingComboTrials_data/command_display/Ken.json",
+      "reframework/data/TrainingComboTrials_data/command_display/Kimberly.json",
+      "reframework/data/TrainingComboTrials_data/command_display/Lily.json",
+      "reframework/data/TrainingComboTrials_data/command_display/Luke.json",
+      "reframework/data/TrainingComboTrials_data/command_display/MBison.json",
+      "reframework/data/TrainingComboTrials_data/command_display/Mai.json",
+      "reframework/data/TrainingComboTrials_data/command_display/Manon.json",
+      "reframework/data/TrainingComboTrials_data/command_display/Marisa.json",
+      "reframework/data/TrainingComboTrials_data/command_display/Rashid.json",
+      "reframework/data/TrainingComboTrials_data/command_display/Ryu.json",
+      "reframework/data/TrainingComboTrials_data/command_display/Sagat.json",
+      "reframework/data/TrainingComboTrials_data/command_display/Terry.json",
+      "reframework/data/TrainingComboTrials_data/command_display/Yasmine.json",
+      "reframework/data/TrainingComboTrials_data/command_display/Zangief.json"
+    ],
+    "catalogs_inspected": [
+      {
+        "character": "Ryu",
+        "source_character_id": 1,
+        "action_rows": 87,
+        "source_reported_unmapped_actions": 248,
+        "source_reported_unresolved_candidates": 30,
+        "schema": "xt.command_display.v1",
+        "generated_at_source": "2026-08-03T00:00:00.000Z",
+        "source_policy": "verified_action_graph_v1",
+        "ac_sha256_source": "afedc65f24d5968174fdcdd8e42720199564623ba993c35870f4d6084d94c195",
+        "bcm_sha256_source": "b77a3e65145add3d864a56e3f325435b5bf85b420fc9d36f8daf33bf03699ee9",
+        "sha256": "9fc93e881966604835486ec0928abea3023b8670ec14ef9d0470683ae03a2031",
+        "local_game_build_verified": false,
+        "sample_906_classic_display": "236+PP"
+      },
+      {
+        "character": "Ingrid",
+        "source_character_id": 32,
+        "action_rows": 130,
+        "source_reported_unmapped_actions": 354,
+        "source_reported_unresolved_candidates": 33,
+        "schema": "xt.command_display.v1",
+        "generated_at_source": "2026-08-03T00:00:00.000Z",
+        "source_policy": "verified_action_graph_v1",
+        "ac_sha256_source": "0568c81221ccd0d676d8cac818e5af29d876063f176d3f8cec066c85ee31ccf3",
+        "bcm_sha256_source": "16c8d193cc006d4fe03fa536dd120c794a44be630ba6d834ab72110bdc876331",
+        "sha256": "fdbf8998047f47fbe2ce9368cae18e45c1e2bbabe2d016c85e4e640cabe90510",
+        "local_game_build_verified": false,
+        "sample_906_classic_display": "236+HP"
+      }
+    ],
+    "all_roster_coverage_verified": false,
+    "local_game_build_verified": false,
+    "catalog_rows_bundled": false
+  },
+  "local_export_reference": {
+    "source_url": "https://github.com/rkaganda/sf6_replays_data",
+    "commit": "809eef8d1e6e6b8fd51a2b51c6a6a0b2221a2ed6",
+    "reuse_license_confirmed": false,
+    "code_bundled": false,
+    "game_runtime_verified": false
+  },
+  "runtime_catalog_status": "display_candidates_only_not_runtime_verified",
+  "installed_command_catalogs": 31,
+  "installed_command_candidates": 3079
+}

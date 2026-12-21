@@ -1,0 +1,164 @@
+{
+  "schema": 1,
+  "source": {
+    "repository": "https://github.com/D4RKONION/FAT",
+    "commit": "33cda6dabcd56ee751f0e75e7ac477e073486e04",
+    "license": "GPL-3.0",
+    "fetched_on": "2026-12-21",
+    "runtime_network": false,
+    "not_verified_against_installed_game": true
+  },
+  "source_sha256": "8342eb57be0cf8d93beac9af18efb3aba171498145eaa5252ffa1cc80be765d1",
+  "characters": 32,
+  "move_rows": 2572,
+  "fields_present": {
+    "startup": 2515,
+    "active": 2353,
+    "recovery": 2261,
+    "total": 2148,
+    "onBlock": 2155,
+    "range": 2068,
+    "ezCmd": 2433,
+    "xx": 1076,
+    "conditional_or_text_frame_rows": 1352
+  },
+  "by_character": [
+    {
+      "character": "A.K.I.",
+      "rows": 60
+    },
+    {
+      "character": "Akuma",
+      "rows": 89
+    },
+    {
+      "character": "Alex",
+      "rows": 68
+    },
+    {
+      "character": "Arjun",
+      "rows": 58
+    },
+    {
+      "character": "Blanka",
+      "rows": 85
+    },
+    {
+      "character": "C.Viper",
+      "rows": 59
+    },
+    {
+      "character": "Cammy",
+      "rows": 70
+    },
+    {
+      "character": "Chun-Li",
+      "rows": 72
+    },
+    {
+      "character": "Dee Jay",
+      "rows": 73
+    },
+    {
+      "character": "Dhalsim",
+      "rows": 62
+    },
+    {
+      "character": "E.Honda",
+      "rows": 61
+    },
+    {
+      "character": "Ed",
+      "rows": 61
+    },
+    {
+      "character": "Elena",
+      "rows": 74
+    },
+    {
+      "character": "Guile",
+      "rows": 61
+    },
+    {
+      "character": "Ingrid",
+      "rows": 73
+    },
+    {
+      "character": "Jamie",
+      "rows": 359
+    },
+    {
+      "character": "JP",
+      "rows": 60
+    },
+    {
+      "character": "Juri",
+      "rows": 85
+    },
+    {
+      "character": "Ken",
+      "rows": 71
+    },
+    {
+      "character": "Kimberly",
+      "rows": 144
+    },
+    {
+      "character": "Lily",
+      "rows": 73
+    },
+    {
+      "character": "Luke",
+      "rows": 67
+    },
+    {
+      "character": "M.Bison",
+      "rows": 69
+    },
+    {
+      "character": "Mai",
+      "rows": 81
+    },
+    {
+      "character": "Manon",
+      "rows": 56
+    },
+    {
+      "character": "Marisa",
+      "rows": 86
+    },
+    {
+      "character": "Rashid",
+      "rows": 75
+    },
+    {
+      "character": "Ryu",
+      "rows": 66
+    },
+    {
+      "character": "Sagat",
+      "rows": 65
+    },
+    {
+      "character": "Terry",
+      "rows": 60
+    },
+    {
+      "character": "Yasmine",
+      "rows": 66
+    },
+    {
+      "character": "Zangief",
+      "rows": 63
+    }
+  ],
+  "runtime_mapped_rows": 0,
+  "validated_counter_pairs": 0,
+  "installed_game_build_verified": false,
+  "notes": [
+    "Row count includes variants and non-attack entries; it is not a count of distinct attacks.",
+    "A missing Modern command is unknown, not proof of unavailability.",
+    "Range units and geometry have not been calibrated to this adapter.",
+    "Reference coverage is not proof that every current playable character is covered."
+  ]
+}

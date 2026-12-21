@@ -1,0 +1,297 @@
+{
+  "schema": 1,
+  "sources": {
+    "fat": {
+      "repository": "D4RKONION/FAT",
+      "revision": "33cda6dabcd56ee751f0e75e7ac477e073486e04",
+      "license": "GPL-3.0",
+      "change_path": "src/js/constants"
+    },
+    "sf6_tools": {
+      "repository": "Wael3rd/SF6_Tools",
+      "revision": "c7c72b6eef0c402d91158732818de7e4106a1975",
+      "license": "MIT",
+      "change_path": "reframework/data/TrainingComboTrials_data"
+    }
+  },
+  "files": [
+    {
+      "source": "fat",
+      "path": "src/js/constants/framedata/SF6FrameData.json",
+      "local": "FAT/SF6FrameData.json",
+      "sha256": "8342eb57be0cf8d93beac9af18efb3aba171498145eaa5252ffa1cc80be765d1"
+    },
+    {
+      "source": "fat",
+      "path": "src/js/constants/gamedetails/SF6GameDetails.json",
+      "local": "FAT/SF6GameDetails.json",
+      "sha256": "eff091b6bfd7b6b62f7e66673146799623b76c36c206014e7ac97077ba341086"
+    },
+    {
+      "source": "fat",
+      "path": "src/js/constants/combos/SF6Combos.json",
+      "local": "FAT/SF6Combos.json",
+      "sha256": "63dafefe3ca2e97cf95d73aa81ff30346076653ad8f8a733d19a440dbdc3517b"
+    },
+    {
+      "source": "fat",
+      "path": "LICENSE",
+      "local": "FAT/LICENSE",
+      "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/AKI.json",
+      "local": "SF6_Tools/command_display/AKI.json",
+      "sha256": "9e9b62caecdb360a259a253e4841a09512de10c3c89da5fedd6d08ad3ef9aed7",
+      "character": "AKI",
+      "character_id": "13"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/Akuma.json",
+      "local": "SF6_Tools/command_display/Akuma.json",
+      "sha256": "949f24d830076a8267f27a2ef4391a87aaa0aed2821d48e5af1bc039ca52338d",
+      "character": "Akuma",
+      "character_id": "22"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/Alex.json",
+      "local": "SF6_Tools/command_display/Alex.json",
+      "sha256": "4d5c0547e311dc43549770fb89b48dd6c7bfa17637618873630c3dd33d032101",
+      "character": "Alex",
+      "character_id": "31"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/Blanka.json",
+      "local": "SF6_Tools/command_display/Blanka.json",
+      "sha256": "aff12e368efb907d46295b2e37cd6324bbf44cbddf1066c83fd703e1b9a98be4",
+      "character": "Blanka",
+      "character_id": "15"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/CViper.json",
+      "local": "SF6_Tools/command_display/CViper.json",
+      "sha256": "28c550ce4afd17fdf7ef4ffc25dfdd868744238afae2d5be4a87a249373e9003",
+      "character": "CViper",
+      "character_id": "30"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/Cammy.json",
+      "local": "SF6_Tools/command_display/Cammy.json",
+      "sha256": "1bd969707fcb1d304579d5c46d7f278fb13e1111cdc2a99e0a8cdfd60e2295e2",
+      "character": "Cammy",
+      "character_id": "9"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/ChunLi.json",
+      "local": "SF6_Tools/command_display/ChunLi.json",
+      "sha256": "ad79177af65c40ff203fbb07f8f7f82ede6a7914155e58eb4b84cd9cb46bcb9b",
+      "character": "ChunLi",
+      "character_id": "4"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/DeeJay.json",
+      "local": "SF6_Tools/command_display/DeeJay.json",
+      "sha256": "65a88a3dd11c176b1b74086b5592f8c6bc185af2c6a270b9653029d7f9826010",
+      "character": "DeeJay",
+      "character_id": "11"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/Dhalsim.json",
+      "local": "SF6_Tools/command_display/Dhalsim.json",
+      "sha256": "ca4cbfbe1ba77582a9e61072f7ff15c31dc1e5752bf0d4ad05f2e452905b840b",
+      "character": "Dhalsim",
+      "character_id": "8"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/EHonda.json",
+      "local": "SF6_Tools/command_display/EHonda.json",
+      "sha256": "a93aa3e09c9a88335bf4b510e462f80dde13fae2e630c4aaa24371765d1e567b",
+      "character": "EHonda",
+      "character_id": "20"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/Ed.json",
+      "local": "SF6_Tools/command_display/Ed.json",
+      "sha256": "8ab0ae6b5c09f1414e176bb909af9959699c985741fd03f1d1bd7e55a7bfdfcc",
+      "character": "Ed",
+      "character_id": "19"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/Elena.json",
+      "local": "SF6_Tools/command_display/Elena.json",
+      "sha256": "2b8e99acd55db4c397ae1cc66cc32eb52954f7409254c775e36368e3df7f6658",
+      "character": "Elena",
+      "character_id": "29"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/Guile.json",
+      "local": "SF6_Tools/command_display/Guile.json",
+      "sha256": "92c1e5297e30475f5a03a11ccfb65e7414e1822380aefadbc68223de7ea1c3a7",
+      "character": "Guile",
+      "character_id": "18"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/Ingrid.json",
+      "local": "SF6_Tools/command_display/Ingrid.json",
+      "sha256": "fdbf8998047f47fbe2ce9368cae18e45c1e2bbabe2d016c85e4e640cabe90510",
+      "character": "Ingrid",
+      "character_id": "32"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/JP.json",
+      "local": "SF6_Tools/command_display/JP.json",
+      "sha256": "bd31bc5664acab7e9fb98e45f99a55481ddd055b14a20bf016ff8ee930e75476",
+      "character": "JP",
+      "character_id": "7"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/Jamie.json",
+      "local": "SF6_Tools/command_display/Jamie.json",
+      "sha256": "7369499f0d5b8a33851b7447df841b7bee4210d693ca3d69cb7fa5cfe73a5384",
+      "character": "Jamie",
+      "character_id": "21"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/Juri.json",
+      "local": "SF6_Tools/command_display/Juri.json",
+      "sha256": "813f47c065aebe35f8364a0ba0d65e5bb4f5098ce64fd01713edc8fad483c9dd",
+      "character": "Juri",
+      "character_id": "16"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/Ken.json",
+      "local": "SF6_Tools/command_display/Ken.json",
+      "sha256": "a6e44851acfc9659a20a6be6bde29d09398c055498daccd58a888ce001e85f73",
+      "character": "Ken",
+      "character_id": "10"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/Kimberly.json",
+      "local": "SF6_Tools/command_display/Kimberly.json",
+      "sha256": "7532ba6f0b2615fd508a44c87a5f5737eb804f67a6f5cf1bfec1d0a3e4d82029",
+      "character": "Kimberly",
+      "character_id": "3"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/Lily.json",
+      "local": "SF6_Tools/command_display/Lily.json",
+      "sha256": "67ed7017f6ce7a6f74e1e305f5a6c5ccc3477a7cdce995d24f8e50e3f49cfc5c",
+      "character": "Lily",
+      "character_id": "12"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/Luke.json",
+      "local": "SF6_Tools/command_display/Luke.json",
+      "sha256": "22b32eb560a80a06fac053133fc602818f21ee1a2426fcc9b917e42002384bae",
+      "character": "Luke",
+      "character_id": "2"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/MBison.json",
+      "local": "SF6_Tools/command_display/MBison.json",
+      "sha256": "5392dda7837d1093559ba9da904dd72d5b5266a3db4bd9741005f1918ff6c3de",
+      "character": "MBison",
+      "character_id": "26"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/Mai.json",
+      "local": "SF6_Tools/command_display/Mai.json",
+      "sha256": "a6fee1e851212a82d996728baf2702f5f895ea92760d81be2c0b5f8365684ca6",
+      "character": "Mai",
+      "character_id": "28"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/Manon.json",
+      "local": "SF6_Tools/command_display/Manon.json",
+      "sha256": "f352af9bb55b8b56393ba4728ff92fc667fc55cba07dcc8425fc607450f8ef58",
+      "character": "Manon",
+      "character_id": "5"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/Marisa.json",
+      "local": "SF6_Tools/command_display/Marisa.json",
+      "sha256": "3f40a210561623ede611d5542ff7dd5c561cb8bd660b5fc75e4b69ee518317f1",
+      "character": "Marisa",
+      "character_id": "17"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/Rashid.json",
+      "local": "SF6_Tools/command_display/Rashid.json",
+      "sha256": "87612eea2b49135ef2078926f98eebe4e85581a3e407a94c29ed0a0e015e55ba",
+      "character": "Rashid",
+      "character_id": "14"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/Ryu.json",
+      "local": "SF6_Tools/command_display/Ryu.json",
+      "sha256": "9fc93e881966604835486ec0928abea3023b8670ec14ef9d0470683ae03a2031",
+      "character": "Ryu",
+      "character_id": "1"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/Sagat.json",
+      "local": "SF6_Tools/command_display/Sagat.json",
+      "sha256": "ad05daab341650be1036df93d10220b6dde8635c08715acb1f2c9b63859f0572",
+      "character": "Sagat",
+      "character_id": "25"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/Terry.json",
+      "local": "SF6_Tools/command_display/Terry.json",
+      "sha256": "d9c6fcdef8c1c7cef57dd14228b9888354d3658e7de31d387ab5d456475377f5",
+      "character": "Terry",
+      "character_id": "27"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/Yasmine.json",
+      "local": "SF6_Tools/command_display/Yasmine.json",
+      "sha256": "de3cd56a41ad667cf90fb2b320d37a25e01aa3333db46df22fad4298d8450a17",
+      "character": "Yasmine",
+      "character_id": "33"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "reframework/data/TrainingComboTrials_data/command_display/Zangief.json",
+      "local": "SF6_Tools/command_display/Zangief.json",
+      "sha256": "dd935bad762ee423d53b95a2d5d88dfefe0c6d58ed126c2f3001954835727494",
+      "character": "Zangief",
+      "character_id": "6"
+    },
+    {
+      "source": "sf6_tools",
+      "path": "LICENSE",
+      "local": "SF6_Tools-LICENSE",
+      "sha256": "a5df6cfbdc5d945fea2525a3904f5ade2458e3e27a2e1ff6c05b4f30a6b365ad"
+    }
+  ]
+}

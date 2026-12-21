@@ -1,0 +1,37 @@
+# Local builds, caches and working files
+/dist/
+/.data-sync/
+/.impeccable/
+/.work/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.DS_Store
+*.log
+*.previous.json
+
+# Machine-local configuration and training evidence
+/reframework/data/FootworkCoach/user_config.json
+/reframework/data/FootworkCoach/last_session.json
+/reframework/data/FootworkCoach/lesson_config.json
+/reframework/data/FootworkCoach/lesson_profiles.json
+/reframework/data/FootworkCoach/lesson_observations.json
+/reframework/data/FootworkCoach/install_environment.json
+/reframework/data/FootworkCoach/input_calibration.json
+/reframework/data/FootworkCoach/input_mapping.json
+/reframework/data/FootworkCoach/update_status.json
+/reframework/data/FootworkCoach/sessions/
+/reframework/data/FootworkCoach/native_moves/
+/reframework/data/FootworkCoach/qa/
+/reframework/data/FootworkCoach/diagnostics/
+/reframework/data/FootworkCoach/acceptance/
+/reframework/data/FootworkCoach/logs/
+/reframework/data/FootworkCoach/session-*
+/reframework/data/FootworkCoach/qa-*
+/reframework/data/FootworkCoach/qa_*
+/reframework/autorun/*FootworkCoachQA*
+
+# Local environment files
+.env
+.env.*
+!.env.example

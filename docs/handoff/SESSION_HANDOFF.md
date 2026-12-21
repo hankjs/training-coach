@@ -1,0 +1,234 @@
+# SF6 离线教练 Mod：新 Session 交接
+
+最后更新：2026-12-21，Asia/Taipei；已收齐本轮三个代理最终回报。用户主动要求整理现状以开启新 session、切换模型；这是暂停交接，不是完整交付。请先读本文件，再检查 live 文件与 Deck 状态；不要重新从零设计，也不要把尚未通过的项目写成已完成。
+
+## Git 初始化补充
+
+用户交接后要求为 Mod 初始化 Git。独立仓库位于 `/Users/admin/projects/hank/sf6-download/training-coach`，分支 `main`。当前源码、测试、离线参考数据及三份交接记录纳入版本管理；dist、缓存、本机配置、运行日志、native_moves 与临时 QA 被忽略。只建立本地仓库，没有配置远端或推送。
+
+仓库内交接副本：`docs/handoff/SESSION_HANDOFF.md`、`docs/handoff/RESTORE_HANDOFF_20261221.md`、`docs/handoff/EXPORTER_HANDOFF.md`。原 `.work` 下证据仍在父工作区，不会因初始化而删除，也未被一并提交。
+
+## 工作目录、权限与协作偏好
+
+- 工作目录：`/Users/admin/projects/hank/sf6-download`；产品与独立 Git 仓库在 `training-coach/`，分支 `main`。父目录自身没有 Git。用户交接后要求初始化 Git，现已纳管当前源码；后续先查 git status/log。
+- 用户已授权继续开发、并行开发、SSH Steam Deck 安装/测试和验收，无需重复请求这类许可。最新要求是先交接。
+- 本地文件交付：默认给绝对路径，每个路径单独放纯文本代码块；不要生成会打开预览的链接，除非用户要求。
+- 提交说明默认一行简洁标题；验证与过程记录写文档，不放多行提交说明。
+- 开发应持续推进到实用成品，不要只给计划或每做一点就停止。不要把 mock 通过、资料覆盖或一次命中称为全对策已验证。
+- 本轮已有子代理：coach_demo（原生保存/复原/演示）、topic_rules（距离状态规则）、lesson_profiles（资料、文档、原生只读导出研究）。交接时已通知停止扩展。新 session 不要依赖旧代理仍活着，应依据磁盘文件接续。
+
+## 用户最终产品目标
+
+1. SF6 游戏内离线教练，无 LLM；最初六场录像已删除，Mod 不依赖它们。先以英格丽德对全角色的对策为交付目标，继续增强通用性。
+2. 只在确认的本地训练场、游戏原生回放/接管生效；线上对战、普通对战及未知场景必须禁用提示/自动输入。当前有严格 context gate，不能为了测试绕开。
+3. 主交互只选“教练 / 练习”，再多选十种训练主题；自动代入英格丽德（镜像默认 1P），可指定 1P/2P。
+4. 普通 Xbox 手柄，优先原生 Func+方向键；不能验证 Func 就 View+方向键。View+↑开关面板，View+↓停止。A执行/切换，B收起。执行开始操作后控制面板自动收起。
+5. 左侧血条下独立透明无背景选项窗，控制面板收起时仍保留；文字已经调到 CJK 26px。
+6. 一个暂停点有多个方案时全部显示，不先选菜单，按实际输入自动匹配；有共同起手的路线保留歧义直到后续区分。
+7. 练习时任意新战斗输入恢复，第一拍仍生效（包括 236 的最初 Down）。已按住、放开、管理快捷键和暂停蓄力不算新输入。
+8. 一整段连段/互动结束后才出下一题；漏接可提示但不暂停。未知动作/物件/后续不能凭任意超时强行切段。
+9. 教练模式在同一暂停点逐项演示，再复原给玩家练。用户同意复原必要，要求优先游戏原生“记录状态/复原状态”；手动设置点是备用，不能退回默认繁琐准备流程。
+10. 不改动画/特效/角色招式。只读状态、原生暂停、原生存档和训练输入接口；此前金球消失必须复查，不能靠改 VFX flags 掩盖。
+11. 后台每次游戏启动尝试更新公共资料；成功原子载入、失败用内置离线数据。同步脚本可指定 since/until 并保存本次和之前下载时间。已实现，发布安装服务默认开启。
+
+## 用户最新反馈：核心缺口是距离 × 对方状态 × 选项
+
+用户看到隔得很远的轻脚演示，明确要求“在什么距离，对面什么状态，能有什么选择”。
+
+已查明两层问题：
+- 临时 QA cue 原来直接调用 normal_options(me, 8)，只为验证输入和复原，完全不检查距离。已把 QA 标题改成“接口测试：不按距离推荐”，不能把它当正常教练或距离验收。
+- 正常 adviser 原来也只按 startup≤动画余量、dash≤6F 筛普通技，射程和状态条件未接入；source options 虽标 conditional 仍可演示。当前正在改真正的逻辑，不是只改 QA 文案。
+
+当前设计/代码：
+- `lesson_feasibility.lua` 新增逐方案适用性；本机 response 契约绑定版本、双方角色、控制方式、起始动作/状态、敌方动作/阶段/帧区间、双方高度、移动趋势、朝向、资源、物件数、距离区间，以及输入+移动+发生时间预算。
+- `point.options` 只放本点可用的响应或观察/防守；其他来源分支移到 `point.knowledge_options`，清 plan、不参与匹配/演示。未测不会补成零耗时/无限射程。
+- `option.feasibility` 包括 status/summary/reason、距离区间、input/travel/startup、needed/window/slack、profile_id。中立双方可动不称保证确反；所有结果仍保留 counter_verified=false。
+- 首次发现机会到真正原生暂停有几帧延迟，必须在实际暂停点再次 revalidate，重新计算距离/窗口；过期就撤题继续观察。root 已接入 runtime 与 lesson.refresh_paused，不能继续用暂停前旧方案。
+- UI 已加当前间距（游戏单位，根坐标水平差，不是判定框间隙）、敌我状态、对手招式/阶段、动画余量、逐方案简要条件；排除方案只在面板说明原因。
+- 首响应动作限制到本机测试的 exact own_action_id，加实际接触条件；来源别名/Modern 变体不能混认。复合来源后续不因首招成立自动通过。
+- 没有可执行 options、只有知识说明的题允许看知识并直接开始自己练，不假演示或假动作匹配。
+- 尚无真实 response 数据库。仅建严格门控并不会自动补出可用对策；下一步必须补本机几何/时序采集与实测，不能把“全隐藏只剩停步”说成解决用户需求。
+
+相关说明：
+- `training-coach/docs/距离与状态推荐-2026-12-21.md`
+- `training-coach/docs/距离与状态数据审计-2026-12-21.md`
+- `training-coach/docs/训练内容.md` 已从旧 0.3 文案改成 0.4 现状。
+
+## 已完成且有实机证据
+
+### 性能
+
+旧 Mod 观察中约 34–36 FPS，shutdown 后约60。已去除每帧额外全量读取/重日志等，优化后 Mod 观察 59–60 FPS，移动/跳/攻击采样均60。用户说如果只是验收工具导致的卡顿不必过度优化；重点是只运行 Mod 不掉帧。
+
+证据 `.work/steamdeck-v04/`：
+- `perf-baseline.json`、`perf-suspended.json`
+- `perf-optimized-2.json`（10次约59.9平均）
+- `perf-moving.json`（9次60）
+- 最新原生六演示有临时 native trace 时56–60，关 trace 轻 QA 58–60；不是新距离版最终无 QA 性能验收。
+
+### 输入 / UI
+
+View↑、View↓、A开始自动收起、管理 A 不漏入战斗已实测。暂停后40ms Down 原样交接、236输入 2→10→24 到预期动作已实测。第一版新 UI 26px、透明窗独立已实机观察。
+
+证据：`perf-panel-open/start.json`、`perf-first-down-3.json`、`perf-first-236.json`、`perf-demo-human.json`。最新距离/状态 UI 是本地实现和单测，尚未整体部署验收。
+
+### 原生第4临时槽 / 多方案演示 / 发波回归
+
+旧私有快照路径疑似 Time 使用、直接低层 load 及 Dispose 生命周期共同有问题；不能断言单一根因。
+
+重要历史：曾修 training LocalSnapShot.Time 后6轮+一次发波正常，随后 stop/forget/Reset 又复现缺球；已撤回“Time 已彻底修好”的错误结论。旧样本是反证，不可重新引用为通过。
+
+新路径：
+- `LocalStorages` 从3扩4，固定索引3给教练；原3槽对象/内容保留，不扩菜单、不处理其他 Mod 冲突（用户说不用管）。
+- 原生数组持有快照，native_owned 的槽绝不由 Mod Dispose。保存保持原生 Time=0，另用 Work.game.stage_timer 核对保存帧。
+- 自动 capture 调原生 noarg SaveSnapShot；短借 Save SlotID=3 后归还。
+- 原生 loaded-pause：`FuncData.SnapShotLoad(true,true,false,nil)`，接完整 `OtherSetting.LoadSnapShot()`；核对 NextStorage 是slot3后同步归还 Load SlotID。
+- 等 IsSnapShotLoad/IsSnapShotLoadNext busy 完成，并且仍 exact target，调用原生 `SetPause(true,false,0,false,false)`→`SetPause(false,false,0,false,false)`，再 owned PauseManager kind8 rearm。下一tick仍精确同点才 verified。
+- 单独 requestPause(true,8) 或 Load 返回立即 false→true 都不足以维持原生暂停；不可恢复这些失败写法。
+- IsSnapShotLoadedPause 字段在已正常释放后仍可能 true，不能把它当全局“当前已暂停”判据。
+- 不写 GameData/VFX/动画 flags；所有操作走原生公共流程。
+
+新路径实机通过：连续6方案→6次 verified→completed/prompt，最终 source34436 精确回同一点；第一拍人工 RB 发波正常；stop+ResetScripts 后再 RB 发波仍正常。原3槽帧0,0,2331及selectors Save2/Load2/Menu0/0保留，slot3=34436。2331是本轮干净重开后原本空的用户槽2，由 QA 保存的基线，没有覆盖已有用户存档。
+
+证据：
+- `native-loadedpause-flags-ab.json`
+- `native-loadedpause-owned-handoff.json`
+- `native-pool-complete-handoff-run.json`
+- `native-pool-complete-human-shot.png`（第33F金球可见）
+- `native-pool-complete-after-reset-shot.png`（第36F金球可见，HUD消失，人工游戏正常）
+- 原始错误/失败对照：`native-pool-demo-run.json`、`native-pool-demo-rearmed.json`、`production-projectile-flight.png`、`production-stopped-projectile.png`。
+
+未完成重要边界：LoadNext仍busy的极窄窗口取消/Reset。立即 SetPause toggle 会被后处理再次暂停；另一个纯native A/B证明同slot3再发无暂停 `SnapShotLoad(true,false,false,nil)`+完整Load后自然走帧/loadedpause=false，但此取消路径尚未集成产品。真实 on_script_reset 发生相位是否可能碰 busy 尚未实测；不要把此项写通过，也不要直接引入复杂持久lease。
+
+原生参考：LL5271/SF6Mods more_save_states（见文档链接）扩原生数组让游戏持有快照，没有显式 Dispose；这是实现参考而非我们版本兼容证明。
+
+## 未完成 / 不能宣称的事情
+
+- 英格丽德对全角色“全对策”远未完成。当前全角色来源资料≠可验证对策库。
+- 原生回放观看/1P或2P接管/任意接管点完整复原、VFX与输入历史仍须独立验收；训练场通过不能直接泛化到回放。
+- 真实距离与时序响应 profile 目前0；测试 fixture 明示 TEST_FIXTURE_ONLY，绝不能安装为实机数据。
+- 中立/步行进入已测距离 cell 的 spacing 触发已实现并通过合成单测，但真实 response=0，尚无实机入区推荐验收；大规模重叠 cell、can_offer 关闭期间去抖边界仍待覆盖。
+- 部分 Modern 招式目录如601/612、623/624/635上下文歧义未完全解决，不能强行等同。
+- 新本地代码整体 build/打包/Deck全量安装尚未做。旧 dist zip、validation报告已过时。
+
+## 数据实际覆盖与下一条补数路线
+
+FAT 固定快照32角色、2572招式/状态/变体；命令目录31角色、3079动作，缺Arjun。可靠counter pairs=0。
+FAT range：1109数值、959文本/条件、504缺失；Ingrid73行中30数值、27文本、16缺失。不能把range直接当 native_x 或对所有姿态的最大射程。
+原始来源已保留下载/上次下载时间、revision/SHA，sync_data支持时间参数；仍离线运行、不接模型。
+
+当前碰撞盒读取只说明本帧 strike/hurt 的矩形间距/重叠；未来未出招射程、未来受击盒、轨迹、无敌/护甲和取消不由当前框推导。
+
+已找到更实用的只读导出路线：
+- MMDK：`https://github.com/alphazolam/MMDK`，固定831564f1993926a9fff834108f24767748d40c06，MIT，最后push2024-12-06。只参考 getter/字段结构，不安装moveset编辑、动作hook或写游戏字段。
+- PsychoDrive：`https://github.com/PsychoDrive-Dictator/psychodrive`，固定9d9e3c40e1ee3bfeb35d9467f40ac36e3b30a169，2026-12-19，有Ingrid42..55 moves/hit/rects/triggers/charinfo。未声明许可，不直接捆其代码/dump；可参考结构和交叉验证。
+- `https://github.com/WistfulHopes/sf6_sim` 旧2023版本，不是当前Ingrid数据库。
+- `https://sf6boxes.com/` 有Ingrid但称仍在录入，不是全覆盖认证。
+
+只读 exporter 尚未实现到产品目录。研究已保存到 `.work/distance-source-audit/EXPORTER_HANDOFF.md`，下一session先读它。
+最新建议接口（未实现，可调整）：显式 require `move_geometry_export.lua`，`Export.new(options)` 创建分批只读 job，`job:step(8)`、`job:report()`，可另提供同步 capture；schema `footwork.move_geometry.v1`。write 只在完整、context/identity仍一致时写私有 `FootworkCoach/native_moves/`，保留旧证据；不autoload、不注册常驻hooks、绝不改角色/动画。具体字段、预算与校准方法以 exporter handoff 为准。
+
+已核对字段：
+- rect OffsetX/OffsetY/SizeX/SizeY；碰撞key _StartFrame/_EndFrame、RootOffset{X,Y}、CollisionType/Condition/BoxList/AttackDataListIndex。
+- Damage Head/Body/Leg/ThrowList 的rect list不能硬猜统一（旧MMDK hurt=8、PsychoDrive throw=7），保留_RectHurtId/_RectHurtThrowId等原始引用。
+- PlaceKey.PosList逐帧源位移+Axis/Ratio/OptionFlag；SteerKey OperationType/ValueType/FixValue/FixTargetOffsetX/Y/TargetType/Param。
+- BonePlace/BGPlace暂unsupported。fixed值保留encoding=fixed16_raw/raw/scale65536，普通int不假装fixed。
+- runtime pos /6553600 不能直接证明FAB局部矩形或FAT同尺度；Start/End是否半开区间需实际观察确认。
+
+最小实测管线应先做“英格丽德全部普攻 × Ken 当前站/蹲/收招状态”，核对native坐标、逐帧框/移动、动作映射、首可动帧、正反例，再扩全角色。
+本机 response 最低证据：同点起始binding和连续位置/状态/输入；敌最早可动帧用不出招对照测（不能用被命中打断后的动画推算）；距离区间两端与内部、最晚可行帧和下一帧失败、至少3次重复；单一同点重复只声明距离min=max，不外推区间。
+
+## 当前主要代码与本轮更改
+
+- `reframework/autorun/FootworkCoach/restore.lua`、`pause.lua`：原生pool/loadedpause/owned pause桥接与严格readback。
+- `lesson_demo.lua`：多方案闭环，knowledge_only/unknown/unavailable即使有plan也不能执行。
+- `lesson_feasibility.lua`（新）、`lesson_adviser.lua`、`lesson_profiles.lua`、`lesson_routes.lua`：条件推荐、response schema、索引、来源知识分流、暂停重评。
+- `lesson_runtime.lua`：confirm_lesson_pause实际paused snapshot重评；失败撤题释放lesson pause，不漏旧方案。
+- `lesson.lua`：知识-only课题、refresh_paused、拒绝primary知识/明确不可用、结果记录situation与offered/pause frame。
+- `lesson_ui.lua`：距/状态/条件展示，知识列表与实际方案分离，合并条件含feasibility。
+- `tools/build.py`：撤回Time六轮即完全修好文案；dist仍development candidate；排除native_moves及footwork.move_geometry.v1原生未验证dump。
+- `tools/install_steamdeck.py`：同样排除native_moves/原生dump schema，不覆盖本机证据。
+- 最新测试结果见下节与文末；本轮没有完成最新全量 build/打包。
+
+## 测试与打包注意
+
+root本轮已跑通过：lesson_ui11、live_lesson27、lesson_runtime26、test_build4。最终代理回报：全部24个Lua suite合计530项通过；距离相关feasibility21/adviser52/profiles19/routes13共105项；原生相关pause21/nativeSlot23/restore34/demo26/runtime26/workflow17共147项。这些子集合有重叠，不要相加当总数。未跑本轮最新完整build的Python/JS/打包全链路。
+旧完整build曾556 tests/59 Lua语法通过，但这是新pool与距离规则之前，不能当本轮最终验证。
+运行：在 `training-coach/` 执行 `python3 tools/build.py`（离线，不主动抓远端）。它会import/compile、全Lua/JS/Python测试、生成glyph_ranges、privacy审计、打包与manifest。等待代理停止写文件后再跑，修真实失败，不伪造通过。
+现有 `dist/SF6-Training-Coach-0.4.0-dev.2.zip` 和 `-source.zip` 约17MB，但已经陈旧，不要直接交付或装成最新。
+
+## Steam Deck / SSH 实机操作资料
+
+- SSH host `steamdeck`，user deck，IP172.16.64.141，BatchMode已配钥匙可用。
+- 游戏目录 `/home/deck/.local/share/Steam/steamapps/common/Street Fighter 6`
+- SF6 Steam build26450656，title2.0510.001；官方REFramework v1.5.9.1+757-d8f215ac。
+- 本轮干净重开SF6 PID215918（重连后重新查，不盲用旧PID）。Display=:1，SF6 window37748737，游戏1280×720，桌面1280×800。
+- 当前训练：英格丽德Modern1P vs KenClassic2P。菜单closed，ScriptRunner expanded。
+- Deck当前是旧production基础 + 最新restore/pause/demo模块热更新；新距离adviser/UI/runtime尚未整体同步。不要把local=Deck=zip当成一致。
+- 用户配置校准须保留，不覆盖非空lesson_config/input_calibration/profiles。
+- 最新root虚拟Xbox进程session82228已发送exit并退出，无残留虚拟手柄会话。新session如需要，用 `.work/steamdeck-v04/pad.py` 对应远端 `/home/deck/sf6-coach-test/pad.py` 重新开PTY；先确认脚本实际路径存在。
+
+临时QA：
+- local `.work/steamdeck-v04/AAA_FootworkCoachQA.lua`
+- remote 已改名 `GAME/reframework/autorun/AAA_FootworkCoachQA.lua.disabled`，下次Reset不再autoload；当前已载入的只读采样回调到下次Reset才消失。重新QA时需有意恢复文件名。
+- `.work/steamdeck-acceptance/qa.py`：qa.status()/qa.command(op,...)/qa.ssh(...)。
+- QA commands：action(action='start'/'stop')；config(key='mode',value='coach')（不是直接mode字段）；cue（合成接口测试，不是距离课题）；native_restore_state；native_restore_trace；probe；describe(name='...')；suspend；native_state_request。
+- QA command在LateUpdate读，status1秒写。正常生产必须最终移除QA脚本和qa-*.json，不能把诊断工具成本算成Mod正常性能。
+- 当前QA trace全关、runtime stopped+suspended；仅剩1Hz只读采样回调。本次未额外Reset，不声称已完成最终生产清理。最终live状态见后续补充。
+
+截图：`python3 .work/steamdeck-v04/capture.py NAME`；写远端 `/home/deck/sf6-coach-v04/NAME.png` 并scp本地。若PNG复制太早不完整，重scp再看。
+RB=Modern SP Sun Shot904；普通键自定义映射A弱/B中/X招架/Y投。虚拟Xbox JSON例子 `{"buttons":["BTN_TR"],"hold":0.04}`；DpadY下=1、上=-1，DpadX左右=-1/+1，View BTN_SELECT。重复同按钮先中立一次。
+快速发波截图：先中立120ms，RB40ms；write_stdin yield最短实际250ms后，再等0.2s启动capture，常在33–36F拍到飞行金球。
+
+REFramework Reset Scripts：
+- `.work/steamdeck-v04/reset.py`，前置菜单closed且ScriptRunner expanded。
+- helper用Insert打开、xdotool移动250,605，再临时evdev UInput鼠标左击、Insert关闭；普通XTest click无效。
+- fresh game ScriptRunner collapsed，需先在100,572用真实evdev mouse展开。不要盲点。
+- 不要在另一人正在验收或发波取图时并发Reset。
+
+游戏如需重启：kill实际游戏PID，不是Steam包装进程；等Steam清状态再 `env DISPLAY=:0 /home/deck/.local/share/Steam/steamrt64/steam -applaunch 1364780`。启动可能2–3分钟，离线网络错误50100-20011可A确认，再选离线YesA；FG hub用X快捷→YesA可回记忆训练场。没有必要就别重启。
+
+后台更新：
+- support `/home/deck/.local/share/sf6-training-coach`
+- user systemd `sf6-coach-update.service`（Nice10，默认安装启动）。按真实game PID+starttime每次启动抓一次公共数据、原子换包、失败回落。
+- 旧完整生产安装记录 `.work/steamdeck-v04/production-install.json`；backup `/home/deck/.local/state/sf6-training-coach/backups/20261221-220310-443570`。
+- `production-verification.json`是较早时点QA已删的记录；当前后来恢复QA了，不能当live清洁证明。
+
+## 建议下一 Session 的顺序
+
+1. 读本文件最后补充及各代理handoff；检查本地是否停止写文件、SSH状态与native pause是否已清。用户未要求重新确认方案。
+2. 完成/审查最新距离规则与revalidate，跑相关focused tests，再full build。不要把测试fixture装进本机profiles。
+3. 优先真正补距×状态数据：实现只读FAB exporter，先Ingrid普攻×Ken几何/时序校准，形成可重用离线模型/本机条件记录。未知项保留unknown，但不能把全隐藏当交付完成。
+4. 覆盖中立进退入区、打空收招、防后推开距离、输入/移动时间、姿态/朝向变化、多选项同时成立，真实游戏验收。
+5. 解决/验证原生复原取消/Reset边界，补训练离开重进与回放/接管独立验收。
+6. 最新整体build/reinstall；QA停止，config disabled/practice，移除QA后Reset；用真实控制再验UI、首拍与发波、正常性能；核对manifest/glyph/updater，再最终交付。此前不能说全角色教练已完成。
+
+## 交接时最后状态与代理回报（下面追加）
+
+### 最终实机清理（已执行）
+
+- root已向虚拟手柄session82228发送exit并退出，SSH PTY exit_code=0；无残留自动输入会话。
+- coach_demo执行现有QA stop+suspend，最终native源帧40735→40807，60FPS；IsPause/IsSnapShotLoad/IsSnapShotLoadNext/IsSnapShotLoadedPause全false。
+- config.enabled=false、pause owners空、input status=script_reset、无armed demo/queued input。游戏留在训练场正常运行。
+- 远端QA已改名`.lua.disabled`，trace全关；当前只读1Hz sampler到下次Reset消失。本次没有为清理再发Reset，避免额外引入未测边界。
+- 最终证据：`.work/steamdeck-v04/native-final-suspended-cleanup.json`。
+- restore.lua、pause.lua、lesson_demo.lua本地与Deck SHA256一致；最新版距离adviser/UI/runtime未全量部署。dist压缩包仍陈旧。
+
+### 三份最终交接
+
+1. 本文件：整体产品要求、权限、现状、下一步优先级。
+2. `.work/steamdeck-v04/RESTORE_HANDOFF_20261221.md`：原生临时槽、完整加载/暂停交接、6演示与发波证据、哈希、147项测试、未完成Reset窗口。
+3. `.work/distance-source-audit/EXPORTER_HANDOFF.md`：只读导出器尚未实现，保留new/step/report/write建议接口、原生读取路径/字段、单位与许可限制、Ingrid26项普通攻击×Ken校准路线。
+
+### 距离规则最终收口
+
+- 已实现中立spacing cell入区触发：response topic=spacing、phase=neutral、window=none；reload静态interval-tree以精确build/双方action+state等绑定索引，单次最多32重叠候选，只构造索引profile指向的option_id。
+- 入区一次，停留不重复，离开重入或敌新occurrence生成新题ID。已通过合成入/出/新occurrence测试；4000条无关profile索引性能回归通过。
+- revalidate(point,s)已精确build绑定，runtime实际暂停后重新核对条件；首响应计划标plan_scope=first_response_only，不认证未实测后续。
+- 最新相关105项通过（feasibility21/adviser52/profiles19/routes13）。真实response=0，tests/fixtures/response_contract.json仍仅TEST_FIXTURE_ONLY，严禁安装。
+- 全24个Lua suite合计530项通过是最终代理复跑报告；并非全量build或真实距离/全角色验收。
+- 全体代理已停止扩展，用户可在新session直接基于磁盘接续。
+
+### 可直接复制给新 Session
+
+先读取 /Users/admin/projects/hank/sf6-download/SESSION_HANDOFF.md，以及文末两份专项交接，沿用现有产品与授权继续开发。先核对最新源码和Deck差异，不安装陈旧dist；优先补真实距离×状态数据、只读导出与英格丽德对Ken的校准，再扩全角色。不要把QA接口演示、合成测试或资料目录当真实对策验收。用户要求最终完成整体部署并由你负责验收。

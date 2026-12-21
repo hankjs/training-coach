@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'">
+  <title>英格丽德教练 · 实时训练交互原型</title>
+  <link rel="stylesheet" href="lesson.css">
+  <script defer src="lesson-flow.js"></script>
+  <script defer src="lesson.js"></script>
+</head>
+<body>
+  <header class="prototype-header"><strong>英格丽德教练</strong><span>交互原型 · 合成局面及按键，非实测对策</span></header>
+  <main id="stage" class="stage" aria-label="游戏内布局示意">
+    <div class="game-status" aria-hidden="true">
+      <div class="player"><span>1P　英格丽德</span><div class="health"></div></div>
+      <span class="versus">VS</span>
+      <div class="player opponent"><span>2P　对手（示意）</span><div class="health"></div></div>
+    </div>
+    <aside id="options-hud" class="options-hud" aria-label="当前可选操作"></aside>
+    <div class="arena-note" aria-hidden="true"><span>游戏动作与飞道具显示区域</span><small>这里只验证交互，不连接 SF6</small></div>
+    <div class="position-marker first" aria-hidden="true">1P</div><div class="position-marker second" aria-hidden="true">2P</div>
+    <section id="control-panel" class="control-panel" aria-labelledby="panel-title">
+      <header class="panel-heading"><h1 id="panel-title">这次怎么练？</h1><button id="close-panel" type="button">收起</button></header>
+      <div class="panel-form"><fieldset class="mode-choice"><legend>训练方式</legend>
+        <label><input type="radio" name="mode" value="coach"><strong>教练</strong><span>看示范与讲解</span></label>
+        <label><input type="radio" name="mode" value="practice" checked><strong>练习</strong><span>自己打，看提示</span></label>
+      </fieldset>
+      <fieldset class="topic-choice"><legend>想练哪些内容？可多选</legend>
+        <label><input type="checkbox" name="topic" value="whiff" checked>差合</label>
+        <label><input type="checkbox" name="topic" value="punish" checked>防后选择</label>
+        <label><input type="checkbox" name="topic" value="spacing" checked>进退停步</label>
+        <label><input type="checkbox" name="topic" value="air">对空</label>
+        <label><input type="checkbox" name="topic" value="impact">返 DI</label>
+        <label><input type="checkbox" name="topic" value="dash">截前冲/绿冲</label>
+        <label><input type="checkbox" name="topic" value="confirm">命中确认</label>
+        <label><input type="checkbox" name="topic" value="pressure">压制与防守</label>
+        <label><input type="checkbox" name="topic" value="resource">资源与角落</label>
+      </fieldset>
+      <p class="panel-help">出现提示会暂停。任意新的战斗输入恢复，连段中不再打断。</p>
+      <p id="panel-error" class="error" role="alert" hidden>至少勾选一项训练内容。</p>
+      </div><footer class="panel-submit"><button id="start" class="primary" type="button">开始练习</button>
+      <p class="prototype-note">原型演示交互，不表示勾选内容已有实机对策。</p></footer>
+    </section>
+    <div class="stage-footer"><span id="session-label">尚未开始</span><span>View + ↑ 控制面板　View + ↓ 停止</span></div>
+    <p id="announcement" class="sr-only" aria-live="polite"></p>
+  </main>
+  <footer class="lab" aria-label="原型测试控件，实际游戏中没有">
+    <div class="lab-heading"><strong>试一下交互</strong><span id="lab-status">键盘方向键移动，X / Y / A / B 模拟战斗输入；V 模拟 View</span></div>
+    <div class="lab-controls">
+      <label>场景 <select id="context"><option value="training">训练场</option><option value="replay_takeover">录像已接管</option><option value="replay_watch">录像未接管</option><option value="battle">对战（关闭）</option></select></label>
+      <button id="show-point" type="button">出现操作提示</button>
+      <button id="miss-link" type="button">模拟后续漏接</button>
+      <button id="end-sequence" type="button">模拟本段结束</button>
+      <button id="panel-toggle" type="button">打开 / 收起控制面板</button>
+      <button id="takeover" type="button" hidden>模拟原生接管完成</button>
+    </div>
+    <p>示例路线：X → Y → A。输入只是模拟；完成判定来自合成动作观测。漏接不会暂停，结束后会重新出题。</p>
+  </footer>
+</body>
+</html>

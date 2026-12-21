@@ -1,0 +1,370 @@
+{
+  "fullName": "Street Fighter 6",
+  "abbrName": "SF6",
+  "supercomboLink": "https://wiki.supercombo.gg/w/Street_Fighter_6",
+  "characterStates": ["normal"],
+  "specificCharacterStates": {
+    "Blanka": ["Super Install"],
+    "Guile": ["Super Install"],
+    "Jamie": ["D1", "D2", "D3", "D4"],
+    "Juri": ["Super Install"],
+    "Kimberly": ["Super Install"]
+  },
+  "characterList": [
+    "A.K.I.",
+    "Akuma",
+    "Alex",
+    "Arjun",
+    "Blanka",
+    "C.Viper",
+    "Cammy",
+    "Chun-Li",
+    "Dee Jay",
+    "Dhalsim",
+    "E.Honda",
+    "Ed",
+    "Elena",
+    "Guile",
+    "Ingrid",
+    "Jamie",
+    "JP",
+    "Juri",
+    "Ken",
+    "Kimberly",
+    "Lily",
+    "Luke",
+    "M.Bison",
+    "Mai",
+    "Manon",
+    "Marisa",
+    "Rashid",
+    "Ryu",
+    "Sagat",
+    "Terry",
+    "Yasmine",
+    "Zangief"
+  ],
+
+  "universalDataPoints": {
+    "Basic Frame Data": [
+      {
+        "startup": {
+          "dataTableHeader": "S",
+          "detailedHeader": "Startup",
+          "dataFileKey": "startup"
+        },
+        "active": {
+          "dataTableHeader": "A",
+          "detailedHeader": "Active",
+          "dataFileKey": "active"
+        },
+        "recovery": {
+          "dataTableHeader": "R",
+          "detailedHeader": "Recovery",
+          "dataFileKey": "recovery"
+        }
+      },
+      {
+        "total": {
+          "dataTableHeader": "T",
+          "detailedHeader": "Total",
+          "dataFileKey": "total"
+        }
+      },
+      {
+        "onHit": {
+          "dataTableHeader": "oH",
+          "detailedHeader": "On Hit",
+          "dataFileKey": "onHit"
+        },
+        "onBlock": {
+          "dataTableHeader": "oB",
+          "detailedHeader": "On Block",
+          "dataFileKey": "onBlock"
+        },
+        "onPC": {
+          "dataTableHeader": "onPC",
+          "detailedHeader": "On Punish Counter",
+          "dataFileKey": "onPC"
+        }
+      }
+    ],
+    "Full Sequence Data": [
+      {
+        "fullStartup": {
+          "dataTableHeader": "S (f)",
+          "detailedHeader": "Startup (f)",
+          "dataFileKey": "fullStartup"
+        },
+        "fullActive": {
+          "dataTableHeader": "A (f)",
+          "detailedHeader": "Active (f)",
+          "dataFileKey": "fullActive"
+        }
+      },
+      {
+        "fullDmg": {
+          "dataTableHeader": "F-Dmg",
+          "detailedHeader": "Damage (f)",
+          "dataFileKey": "fullDmg"
+        }
+      }
+    ],
+    "Move Properties": [
+      {
+        "moveType": {
+          "dataTableHeader": "mT",
+          "detailedHeader": "Move Type",
+          "dataFileKey": "moveType"
+        },
+        "xx": {
+          "dataTableHeader": "xx",
+          "detailedHeader": "Cancels To",
+          "dataFileKey": "xx"
+        },
+        "range": {
+          "dataTableHeader": "range",
+          "detailedHeader": "Range",
+          "dataFileKey": "range"
+        }
+      },
+      {
+        "dmg": {
+          "dataTableHeader": "dmg",
+          "detailedHeader": "Damage",
+          "dataFileKey": "dmg"
+        },
+        "dmgScaling": {
+          "dataTableHeader": "dmgScl",
+          "detailedHeader": "Damage Scaling",
+          "dataFileKey": "dmgScl"
+        },
+        "chp": {
+          "dataTableHeader": "chip",
+          "detailedHeader": "Chip",
+          "dataFileKey": "chp"
+        },
+        "atkLvl": {
+          "dataTableHeader": "atkLvl",
+          "detailedHeader": "Attack Level",
+          "dataFileKey": "atkLvl"
+        }
+      }
+    ],
+    "Drive Frame Data": [
+      {
+        "DRoH": {
+          "dataTableHeader": "DRC-oH",
+          "detailedHeader": "DR Cancel On Hit",
+          "dataFileKey": "DRoH"
+        },
+        "DRoB": {
+          "dataTableHeader": "DRC-oB",
+          "detailedHeader": "DR Cancel On Block",
+          "dataFileKey": "DRoB"
+        }
+      },
+      {
+        "onPP": {
+          "dataTableHeader": "on PP",
+          "detailedHeader": "On Perfect Parry",
+          "dataFileKey": "onPP"
+        }
+      }
+    ],
+    "Drive Meter Data": [
+      {
+        "DDoH": {
+          "dataTableHeader": "DDmg-oH",
+          "detailedHeader": "Drive Dmg On Hit",
+          "dataFileKey": "DDoH"
+        },
+        "DDoB": {
+          "dataTableHeader": "DDmg-oB",
+          "detailedHeader": "Drive Dmg On Block",
+          "dataFileKey": "DDoB"
+        }
+      },
+      {
+        "DGain": {
+          "dataTableHeader": "D-Gain",
+          "detailedHeader": "Drive Gain",
+          "dataFileKey": "DGain"
+        }
+      }
+    ],
+    "Super Cancels": [
+      {
+        "SA2oH": {
+          "dataTableHeader": "SA2oH",
+          "detailedHeader": "S.Art 2 On Hit",
+          "dataFileKey": "SA2oH"
+        },
+        "SA2oB": {
+          "dataTableHeader": "SA2oB",
+          "detailedHeader": "S.Art 2 On Block",
+          "dataFileKey": "SA2oB"
+        }
+      }
+    ],
+    "Super Meter Data": [
+      {
+        "SelfSoH": {
+          "dataTableHeader": "SelfSoH",
+          "detailedHeader": "Self Super Gain oH",
+          "dataFileKey": "SelfSoH"
+        },
+        "SelfSoB": {
+          "dataTableHeader": "SelfSoB",
+          "detailedHeader": "Self Super Gain oB",
+          "dataFileKey": "SelfSoB"
+        }
+      },
+      {
+        "OppSoH": {
+          "dataTableHeader": "OppSoH",
+          "detailedHeader": "Opp Super Gain oH",
+          "dataFileKey": "OppSoH"
+        },
+        "OppSoB": {
+          "dataTableHeader": "OppSoB",
+          "detailedHeader": "Opp Super Gain oB",
+          "dataFileKey": "OppSoB"
+        }
+      }
+    ],
+    "Hit Confirm Window": [
+      {
+        "hcWinSpCa": {
+          "dataTableHeader": "hc-Sp/Ca",
+          "detailedHeader": "Specials & CAs",
+          "dataFileKey": "hcWinSpCa"
+        },
+        "hcWinTc": {
+          "dataTableHeader": "hc-TC",
+          "detailedHeader": "Target Combos",
+          "dataFileKey": "hcWinTc"
+        }
+      },
+      {
+        "hcWinNotes": {
+          "dataTableHeader": "hc-n",
+          "detailedHeader": "Notes",
+          "dataFileKey": "hcWinNotes"
+        }
+      }
+    ],
+    "Juggle Data": [
+      {
+        "jugLimit": {
+          "dataTableHeader": "jugLim",
+          "detailedHeader": "Juggle Limit",
+          "dataFileKey": "jugLimit"
+        },
+        "jugIncr": {
+          "dataTableHeader": "jugIncr",
+          "detailedHeader": "Juggle Increase",
+          "dataFileKey": "jugIncr"
+        },
+        "jugStart": {
+          "dataTableHeader": "jugSt",
+          "detailedHeader": "Juggle Start",
+          "dataFileKey": "jugStart"
+        }
+        
+      }
+      
+    ],
+    "Stun/Stop Data": [
+      {
+        "hitstun": {
+          "dataTableHeader": "h.stun",
+          "detailedHeader": "Hitstun",
+          "dataFileKey": "hitstun"
+        },
+        "blockstun": {
+          "dataTableHeader": "b.stun",
+          "detailedHeader": "Blockstun",
+          "dataFileKey": "blockstun"
+        },
+        "hitstop": {
+          "dataTableHeader": "h.stop",
+          "detailedHeader": "Hitstop",
+          "dataFileKey": "hitstop"
+        }
+        
+      }
+      
+    ],
+    "Extra Information": [
+      {
+        "extraInfo": {
+          "dataTableHeader": "Notes",
+          "detailedHeader": "Extra Info",
+          "dataFileKey": "extraInfo"
+        }
+      }
+    ]
+  },
+  "specificCancels": [{"runStopOH":{"dataTableHeader":"RunStopOH","detailedHeader":"xx Run Stop oH","dataFileKey":"runStopOH","usedBy":["Ken","Kimberly"]},"runStopOB":{"dataTableHeader":"RunStopOB","detailedHeader":"xx Run Stop oB","dataFileKey":"runStopOB","usedBy":["Ken","Kimberly"]}},{"drinkOH":{"dataTableHeader":"Drink oH","detailedHeader":"xx Drink oH","dataFileKey":"drinkOH","usedBy":["Jamie"]},"drinkOB":{"dataTableHeader":"Drink oB","detailedHeader":"xx Drink oB","dataFileKey":"drinkOB","usedBy":["Jamie"]}},{"SSoH":{"dataTableHeader":"SS oH","detailedHeader":"xx Stance oH","dataFileKey":"SSoH","usedBy":["Chun-Li","A.K.I."]},"SSoB":{"dataTableHeader":"SS oB","detailedHeader":"xx Stance oB","dataFileKey":"SSoB","usedBy":["Chun-Li","A.K.I."]}},{"CCoH":{"dataTableHeader":"Crouch oH","detailedHeader":"xx Coward Crouch oH","dataFileKey":"CCoH","usedBy":["Blanka"]},"CCoB":{"dataTableHeader":"Crouch oB","detailedHeader":"xx Coward Crouch oB","dataFileKey":"CCoB","usedBy":["Blanka"]}},{"SlasherOH":{"dataTableHeader":"Slasher oH","detailedHeader":"xx Slasher oH","dataFileKey":"SlasherOH","usedBy":["Dee Jay"]},"SlasherOB":{"dataTableHeader":"Slasher oB","detailedHeader":"xx Slasher oB","dataFileKey":"SlasherOB","usedBy":["Dee Jay"]}},{"SobatOH":{"dataTableHeader":"Sobat oH","detailedHeader":"xx Sobat oH","dataFileKey":"SobatOH","usedBy":["Dee Jay"]},"SobatOB":{"dataTableHeader":"Sobat oB","detailedHeader":"xx Sobat oB","dataFileKey":"SobatOB","usedBy":["Dee Jay"]}},{"ToxicBlossom":{"dataTableHeader":"T.Blossom","detailedHeader":"Toxic Blossom","dataFileKey":"ToxicBlossom","usedBy":["A.K.I."]}},{"hopOH":{"dataTableHeader":"Hop oH","detailedHeader":"xx Surprise Hop oH","dataFileKey":"hopOH","usedBy":["Blanka"]},"hopOB":{"dataTableHeader":"Hop oB","detailedHeader":"xx Surprise Hop oB","dataFileKey":"hopOB","usedBy":["Blanka"]}},{"duckOH":{"dataTableHeader":"Duck oH","detailedHeader":"xx Kill Rush oH","dataFileKey":"duckOH","usedBy":["Ed"]},"duckOB":{"dataTableHeader":"Duck oB","detailedHeader":"xx Kill Rush oB","dataFileKey":"duckOB","usedBy":["Ed"]}},{"FeintOH":{"dataTableHeader":"Feint oH","detailedHeader":"xx Feint oH","dataFileKey":"FeintOH","usedBy":["C.Viper"]},"FeintOB":{"dataTableHeader":"Feint oB","detailedHeader":"xx Feint oB","dataFileKey":"FeintOB","usedBy":["C.Viper"]}},{"FFdashOH":{"dataTableHeader":"FFdash oH","detailedHeader":"xx FFdashOH","dataFileKey":"FFdashOH","usedBy":["C.Viper"]},"FFdashOB":{"dataTableHeader":"FFdash oB","detailedHeader":"xx FFdashOB","dataFileKey":"FFdashOB","usedBy":["C.Viper"]}},{"StanceOH":{"dataTableHeader":"Stance oH","detailedHeader":"xx Stance oH","dataFileKey":"StanceOH","usedBy":["Alex"]},"StanceOB":{"dataTableHeader":"Stance oB","detailedHeader":"xx Stance oB","dataFileKey":"StanceOB","usedBy":["Alex"]}}],
+  "statsPoints": {
+      "The Basics": [
+        {
+          "health": "Health"
+        },
+        {
+          "fastestNormal": "Fastest Normal",
+          "bestReversal": "Best Reversal"
+        }
+      ],
+      "Drive System": [
+        {
+          "dRushDistBlock": "DR > Block Dist"
+        },
+        {
+          "dRushDistMin": "Min DR Dist",
+          "dRushDistMax": "Max DR Dist"
+        }
+      ],
+      "Walking": [
+        {
+          "bWalk": "Back Walk Speed",
+          "fWalk": "Fwd Walk Speed"
+        }
+      ],
+      "Dashing": [
+        {
+          "bDash": "Back Dash Frames",
+          "fDash": "Fwd Dash Frames"
+        },
+        {
+          "bDashDist": "Back Dash Dist",
+          "fDashDist": "Fwd Dash Dist"
+        }
+      ],
+      "Jumping": [
+        {
+          "bJump": "Back Jump",
+          "nJump": "N. Jump",
+          "fJump": "Fwd Jump"
+        },
+        {
+          "bJumpDist": "Back Jump Dist",
+          "fJumpDist": "Fwd Jump Dist"
+        }
+      ],
+      "Throwing": [
+        {
+          "throwHurt": "Throw Hurtbox",
+          "throwRange": "Throw Range"
+        }
+  
+      ]
+  },
+  "bookmarkStats": {
+    "health": "Health",
+    "fDash": "F.Dash",
+    "bDash": "B.Dash"
+  },
+  "defaultLandscapeCols": {"startup": "S", "active": "A", "recovery": "R", "onBlock": "oB", "onHit": "oH", "onPC":"onPC", "xx": "xx", "dmg": "dmg", "atkLvl": "lvl", "range": "range", "DRoH": "DRC-oH", "DRoB": "DRC-oB" }
+}

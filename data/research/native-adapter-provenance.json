@@ -1,0 +1,28 @@
+{
+  "source": "https://github.com/Wael3rd/SF6_Tools/blob/c7c72b6eef0c402d91158732818de7e4106a1975/guide/lua/func/NativeOptions.lua",
+  "revision": "c7c72b6eef0c402d91158732818de7e4106a1975",
+  "license": "MIT",
+  "source_sha256": "807f3233914bb46f27b6de56fcbceb6c588c8ffe4be71b3f00ee007ae8b029f6",
+  "original_file": "data/vendor/SF6_Tools/NativeOptions.lua",
+  "adapted_file": "reframework/autorun/FootworkCoach/vendor/native_options.lua",
+  "scope": [
+    "Native Option units/dialogs",
+    "Native message GUID interface",
+    "Owned requestPause interface",
+    "Private state, local-mode and lifecycle guards added",
+    "Other-Mod purge removed",
+    "Unpause-to-fade fallback removed"
+  ],
+  "target_game_verified": false,
+  "native_restore_reference": {
+    "url": "https://github.com/type9/sf6-web-bridge/blob/6920435af9995c7eab1f0e7ac792b4f5a1bc62f2/docs/dumps/2026-10-19-tdb71/managers-from-my-replays.md",
+    "code_copied": false,
+    "scope": "Public native rewind method signatures only; argument semantics and history coverage unverified"
+  },
+  "replay_menu_reference": {
+    "url": "https://github.com/ZGako/SF6-Plugin-Core/tree/05ffe45340e9b915eb8e1edef6bd27664c3610f8",
+    "code_copied": false,
+    "scope": "Public OnDecideItem and menu slot interface facts only; side enums and live takeover getters are conditional probes, not confirmed target signatures",
+    "revision": "05ffe45340e9b915eb8e1edef6bd27664c3610f8"
+  }
+}

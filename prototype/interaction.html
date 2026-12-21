@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'">
+  <title>SF6 训练教练 · 手柄交互原型</title>
+  <link rel="stylesheet" href="interaction.css">
+  <script defer src="controller.js"></script>
+  <script defer src="interaction.js"></script>
+</head>
+<body>
+  <header class="prototype-header">
+    <strong>SF6 训练教练 <span>交互原型</span></strong>
+    <span>离线 · 合成示例 · 未连接游戏</span>
+  </header>
+  <main class="stage" aria-label="游戏内界面示意">
+    <div class="stage-label">游戏画面区域 · 下方仅为位置示意</div>
+    <div class="position-scene" aria-hidden="true">
+      <div class="position-line"></div>
+      <div class="position-player first">1P</div>
+      <div class="position-player second">2P</div>
+      <span>双方位置与移动示意，不计算命中</span>
+    </div>
+    <div id="hud"></div>
+    <section id="panel" class="panel" aria-labelledby="panel-title" hidden></section>
+    <div id="live-announcement" class="sr-only" aria-live="polite"></div>
+    <div id="blocked" class="blocked" hidden>
+      <h1>此场景关闭教练</h1>
+      <p>实际游戏中隐藏全部教练界面，并保留原生按键。这里显示原型测试结果。</p>
+    </div>
+  </main>
+  <footer class="test-controls" aria-label="仅原型使用的测试控件">
+    <div class="test-title"><strong>原型测试控件</strong><span>游戏内没有这条测试栏</span></div>
+    <div class="test-row">
+      <label>场景
+        <select id="context">
+          <option value="replay">本地原生回放</option><option value="training">本地训练录像</option>
+          <option value="battle">对战（关闭）</option><option value="unknown">状态未知（关闭）</option>
+        </select>
+      </label>
+      <label>自动接口
+        <select id="capability"><option value="auto">可用（模拟）</option><option value="manual">原生菜单协作</option></select>
+      </label>
+      <label>Func 绑定读取
+        <select id="binding"><option value="unknown">不可读 → View</option><option value="native">可读 → Func（LS，模拟）</option></select>
+      </label>
+      <button id="advance" type="button">推进示例片段</button>
+      <button id="reset" type="button">重置原型</button>
+      <span id="pad-status">可接标准 Xbox 手柄</span>
+    </div>
+    <p><span id="chord-help">View</span> + 上：面板　下：停止　左：重练　右：书签。键盘 V 模拟当前修饰键，或用 F8 / F10 / F9 / F11。</p>
+  </footer>
+</body>
+</html>

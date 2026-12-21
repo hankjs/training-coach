@@ -1,0 +1,79 @@
+{
+  "schema": "footwork-coach.lesson-profiles.v1",
+  "profiles": [
+    {
+      "kind": "response",
+      "id": "TEST_FIXTURE_ONLY:standing-light-vs-recovery",
+      "build": "TEST_FIXTURE_ONLY",
+      "own_character": 32,
+      "opponent_character": 1,
+      "style": "classic",
+      "evidence": {
+        "level": "game_verified",
+        "id": "TEST_FIXTURE_ONLY",
+        "recorded_at": "2026-12-21T00:00:00Z",
+        "samples": 3,
+        "source": "local_game_test",
+        "passed": true,
+        "test_id": "TEST_FIXTURE_ONLY"
+      },
+      "topic": "whiff",
+      "option_id": "LP",
+      "own_action_id": 600,
+      "own_start_action_id": 0,
+      "opponent_action_id": 600,
+      "own_state": "STAND",
+      "opponent_state": "ATCK",
+      "opponent_phase": "recovery",
+      "own_frame_min": 0,
+      "own_frame_max": 999,
+      "opponent_frame_min": 7,
+      "opponent_frame_max": 10,
+      "own_y_min": 0,
+      "own_y_max": 0,
+      "opponent_y_min": 0,
+      "opponent_y_max": 0,
+      "own_dx_min": 0,
+      "own_dx_max": 0,
+      "opponent_dx_min": 0,
+      "opponent_dx_max": 0,
+      "opponent_dy_min": 0,
+      "opponent_dy_max": 0,
+      "distance_min": 1,
+      "distance_max": 2,
+      "distance_unit": "native_x",
+      "range_method": "bounded_context_test",
+      "facing": "toward",
+      "own_ready": "free",
+      "input_frames": 0,
+      "travel_frames": 0,
+      "startup_frames": 4,
+      "window_kind": "action_frame",
+      "opponent_ready_frame": 14,
+      "timing_method": "measured_input_to_contact",
+      "resources": {},
+      "objects_count": 0,
+      "expected_contact": "hit",
+      "plan": {
+        "source": "local_observed_recipe",
+        "build": "TEST_FIXTURE_ONLY",
+        "style": "classic",
+        "character": 32,
+        "runtime_verified": true,
+        "steps": [
+          {
+            "relative_mask": 16,
+            "frames": 2
+          },
+          {
+            "relative_mask": 0,
+            "frames": 1
+          }
+        ]
+      },
+      "opponent_facing": "toward",
+      "plan_scope": "first_response_only",
+      "command": "LP"
+    }
+  ]
+}
