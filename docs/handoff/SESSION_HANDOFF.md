@@ -1,12 +1,14 @@
 # SF6 离线教练 Mod：新 Session 交接
 
-最后更新：2026-12-21，Asia/Taipei；已收齐本轮三个代理最终回报。用户主动要求整理现状以开启新 session、切换模型；这是暂停交接，不是完整交付。请先读本文件，再检查 live 文件与 Deck 状态；不要重新从零设计，也不要把尚未通过的项目写成已完成。
+最后更新：2026-12-21，Asia/Taipei；已收齐本轮三个代理最终回报，并补充 Git 初始化结果。用户主动要求整理现状以开启新 session、切换模型；这是暂停交接，不是完整交付。请先读本文件，再检查 live 文件与 Deck 状态；不要重新从零设计，也不要把尚未通过的项目写成已完成。
 
 ## Git 初始化补充
 
 用户交接后要求为 Mod 初始化 Git。独立仓库位于 `/Users/admin/projects/hank/sf6-download/training-coach`，分支 `main`。当前源码、测试、离线参考数据及三份交接记录纳入版本管理；dist、缓存、本机配置、运行日志、native_moves 与临时 QA 被忽略。只建立本地仓库，没有配置远端或推送。
 
-仓库内交接副本：`docs/handoff/SESSION_HANDOFF.md`、`docs/handoff/RESTORE_HANDOFF_20261221.md`、`docs/handoff/EXPORTER_HANDOFF.md`。原 `.work` 下证据仍在父工作区，不会因初始化而删除，也未被一并提交。
+初始提交：`3949ad8` — `初始化 SF6 离线教练模组`，共173个文件。初始化完成时工作区干净；这次提交仅保存当前开发基线，不表示完整成品或最新 Deck 验收通过。后续以 `git status`、`git log` 的实际输出为准。
+
+仓库内维护入口：`docs/handoff/SESSION_HANDOFF.md`；专项交接：`docs/handoff/RESTORE_HANDOFF_20261221.md`、`docs/handoff/EXPORTER_HANDOFF.md`。父工作区 `SESSION_HANDOFF.md` 已同步本次内容。后续优先维护仓库内版本；原 `.work` 下证据仍在父工作区，未删除，也未被一并提交。
 
 ## 工作目录、权限与协作偏好
 
@@ -196,7 +198,7 @@ REFramework Reset Scripts：
 
 ## 建议下一 Session 的顺序
 
-1. 读本文件最后补充及各代理handoff；检查本地是否停止写文件、SSH状态与native pause是否已清。用户未要求重新确认方案。
+1. 在training-coach仓库先读git status/log，再读本文件最后补充及docs/handoff内两份专项交接；检查本地是否停止写文件、SSH状态与native pause是否已清。用户未要求重新确认方案。
 2. 完成/审查最新距离规则与revalidate，跑相关focused tests，再full build。不要把测试fixture装进本机profiles。
 3. 优先真正补距×状态数据：实现只读FAB exporter，先Ingrid普攻×Ken几何/时序校准，形成可重用离线模型/本机条件记录。未知项保留unknown，但不能把全隐藏当交付完成。
 4. 覆盖中立进退入区、打空收招、防后推开距离、输入/移动时间、姿态/朝向变化、多选项同时成立，真实游戏验收。
@@ -217,8 +219,8 @@ REFramework Reset Scripts：
 ### 三份最终交接
 
 1. 本文件：整体产品要求、权限、现状、下一步优先级。
-2. `.work/steamdeck-v04/RESTORE_HANDOFF_20261221.md`：原生临时槽、完整加载/暂停交接、6演示与发波证据、哈希、147项测试、未完成Reset窗口。
-3. `.work/distance-source-audit/EXPORTER_HANDOFF.md`：只读导出器尚未实现，保留new/step/report/write建议接口、原生读取路径/字段、单位与许可限制、Ingrid26项普通攻击×Ken校准路线。
+2. `docs/handoff/RESTORE_HANDOFF_20261221.md`：原生临时槽、完整加载/暂停交接、6演示与发波证据、哈希、147项测试、未完成Reset窗口。原文件保留在父工作区`.work/steamdeck-v04/`。
+3. `docs/handoff/EXPORTER_HANDOFF.md`：只读导出器尚未实现，保留new/step/report/write建议接口、原生读取路径/字段、单位与许可限制、Ingrid26项普通攻击×Ken校准路线。原文件保留在父工作区`.work/distance-source-audit/`。
 
 ### 距离规则最终收口
 
@@ -231,4 +233,4 @@ REFramework Reset Scripts：
 
 ### 可直接复制给新 Session
 
-先读取 /Users/admin/projects/hank/sf6-download/SESSION_HANDOFF.md，以及文末两份专项交接，沿用现有产品与授权继续开发。先核对最新源码和Deck差异，不安装陈旧dist；优先补真实距离×状态数据、只读导出与英格丽德对Ken的校准，再扩全角色。不要把QA接口演示、合成测试或资料目录当真实对策验收。用户要求最终完成整体部署并由你负责验收。
+先读取 /Users/admin/projects/hank/sf6-download/training-coach/docs/handoff/SESSION_HANDOFF.md，以及同目录两份专项交接，沿用现有产品与授权继续开发。在training-coach仓库检查git status/log；初始代码基线为3949ad8，之后的文档或代码提交以实际日志为准。先核对最新源码和Deck差异，不安装陈旧dist；优先补真实距离×状态数据、只读导出与英格丽德对Ken的校准，再扩全角色。不要把QA接口演示、合成测试或资料目录当真实对策验收。用户要求最终完成整体部署并由你负责验收。
