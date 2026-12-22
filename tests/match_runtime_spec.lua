@@ -3,6 +3,7 @@ local Context=require('FootworkCoach/match_context')
 local Runtime=require('FootworkCoach/match_runtime')
 local Core=require('FootworkCoach/core')
 local Executor=require('FootworkCoach/executor')
+local Pause=require('FootworkCoach/pause')
 local build='steam-build:26450656'
 local n=0
 local function test(name,fn)
@@ -32,10 +33,16 @@ local function setup(mode,online)
     function f.desc:call(method,i)return self[method](self,i)end
     local hud=obj({['<BattleDesc>k__BackingField']=f.desc})
     local gui=obj({['<Hud>k__BackingField']=obj({mHudManagerList={get_elements=function()return{hud}end}})})
+    f.pause_reads=0
+    local pm={get_field=function(_,key)
+        assert(key=='_CurrentPauseTypeBit');f.pause_reads=f.pause_reads+1
+        return f.pause_error and 'unknown' or (f.paused and 256 or 64)
+    end}
     f.adapter={context=Context.context,config={build_label=build,side=0},sdk={
         get_managed_singleton=function(name)
             if name=='app.network.NetworkManager'then return network end
             if name=='app.GuiManager'then return gui end
+            if name=='app.PauseManager'then return pm end
         end},decode_style=function(_,v)return v==1 and 'modern' or 'classic'end}
     f.frame=1;f.instance=9
     function f.adapter:snapshot()
@@ -51,7 +58,7 @@ local function setup(mode,online)
     f.adapter.input_snapshot=f.adapter.snapshot
     local input={ready=true,array_boundary=true,mapped_api={get_layer={call=function()
         return {get_address=function()return 88 end}end}},native_device=function()return 0 end}
-    f.live=Runtime.new({input=input,knowledge={},config={topics={spacing=true}}},f.adapter)
+    f.live=Runtime.new({input=input,knowledge={},config={topics={spacing=true}},pause=Pause.new(f.adapter.sdk,f.adapter)},f.adapter)
     return f
 end
 test('fresh match identity never grants training or replay writes',function()
@@ -320,5 +327,270 @@ test('both styles, slots and facings deliver one matching panel response for all
                 end
             end
         end
+    end
+end)
+
+local function automatic(f)
+    local live=f.live
+    assert(live:enable('auto'))
+    local req=assert(live:request(88,0))
+    assert(live:deliver(req,0)==nil)
+    assert(live:deliver(req,0)==8)
+    return req
+end
+local function stopped(live)
+    assert(not live.active and not live.management and not live.armed and not live.binding)
+    assert(not live.value and not live.decision and not live.last and not live.seed and not live.display)
+    assert(not live:request(88,0))
+end
+test('native read and callback failures invalidate a generated decision and allow explicit reenable',function()
+    local faults={
+        function(f) f.adapter.snapshot=function()error('snapshot read')end end,
+        function(f) f.adapter.context=function()error('context read')end end,
+        function(f) f.live.r.input.mapped_api.get_layer.call=function()error('layer read')end end,
+        function(f) f.live.r.input.native_device=function()error('device read')end end,
+        function(f) f.live.on_sample=function()error('sample callback')end end,
+    }
+    for _,fault in ipairs(faults)do
+        local f=setup(3,false);local live=f.live
+        local req=automatic(f)
+        local snapshot,context=f.adapter.snapshot,f.adapter.context
+        local input=live.r.input
+        local layer,device=input.mapped_api.get_layer.call,input.native_device
+        fault(f);f.frame=2
+        assert(not live:deliver(req,0));stopped(live)
+        assert(input.ready and input.array_boundary)
+        f.adapter.snapshot,f.adapter.context=snapshot,context
+        input.mapped_api.get_layer.call,input.native_device=layer,device
+        live.on_sample=nil
+        local fresh=automatic(f)
+        assert(not live:deliver(req,0) and live:deliver(fresh,0)==8)
+    end
+end)
+test('failed activation and loss of hook readiness cannot retain or restore ownership',function()
+    local f=setup(3,false);local live=f.live
+    local previous=f.adapter.input_snapshot
+    f.adapter.input_snapshot=function()error('activation read')end
+    assert(not live:enable('auto'));stopped(live)
+    f.adapter.input_snapshot=previous
+    local input=live.r.input
+    for _,field in ipairs({'ready','mapped_ready','array_boundary','alive'})do
+        local req=automatic(f)
+        input[field]=false
+        assert(not live:deliver(req,0));stopped(live)
+        input[field]=true
+        assert(not live:deliver(req,0))
+    end
+    local req=automatic(f);f.frame=f.frame+1
+    live.on_sample=function()input.ready=false end
+    assert(not live:deliver(req,0));stopped(live)
+    assert(not live:enable('auto'))
+    input.ready=true;live.on_sample=nil
+    req=automatic(f)
+    live.r.alive=false
+    assert(not live:deliver(req,0));stopped(live)
+end)
+test('unknown native layer address is never treated as a matching binding',function()
+    for _,layer in ipairs({{address=0},{}})do
+        local f=setup(3,false);local live=f.live
+        automatic(f)
+        live.r.input.mapped_api.get_layer.call=function()return {get_address=function()return layer.address end}end
+        assert(not live:request(layer.address,0));stopped(live)
+    end
+end)
+test('known round end and real pause clear history while a failed snapshot disables auto',function()
+    local f=setup(3,false);local live=f.live
+    local req=automatic(f)
+    f.paused=true
+    assert(not live:deliver(req,0) and live.active=='auto' and not live.value and not live.display)
+    f.paused=false
+    assert(not live:deliver(req,0)) -- repeated simulation tick must stay cleared
+    f.frame=2;assert(live:deliver(req,0)==8)
+    local snapshot=f.adapter.snapshot
+    f.adapter.snapshot=function(self)return {context=self:context(),paused=true},'adapter.lua:265: round_not_active'end
+    assert(not live:deliver(req,0) and live.active=='auto' and not live.value and not live.display)
+    f.frame=3;f.adapter.snapshot=snapshot
+    assert(live:deliver(req,0)==8)
+    f.adapter.snapshot=function(self)return {context=self:context(),paused=true},'pause_state_unknown'end
+    assert(not live:deliver(req,0));stopped(live)
+end)
+test('application tick checks pauses without native callbacks and leaves decision timing intact',function()
+    local f=setup(3,false);local live=f.live
+    live.r.alive=true;live.r.input.reader={pad=function()return {mask=0,raw_mask=0,device=1}end}
+    local reads,samples=0,0
+    local snapshot=f.adapter.input_snapshot
+    function f.adapter:input_snapshot()reads=reads+1;return snapshot(self)end
+    live.on_sample=function()samples=samples+1 end
+    local req=automatic(f)
+    assert(reads==1 and samples==1)
+    live:tick();assert(reads==1 and samples==1)
+    f.paused=true
+    live:tick();assert(reads==2 and samples==1 and not live.value and live.active=='auto')
+    f.paused=false
+    live:tick();assert(reads==3 and samples==1)
+    assert(not live:deliver(req,0))
+    f.frame=2;assert(live:deliver(req,0)==8 and samples==2)
+    live:tick();assert(reads==3)
+    f.instance=11;live:tick();stopped(live)
+end)
+test('same source tick cannot replay a cached direction after facing or topic changes',function()
+    local f=setup(3,false);local live=f.live
+    local snapshot=f.adapter.snapshot
+    local right=true
+    function f.adapter:snapshot()
+        local s=snapshot(self)
+        s.players[1].facing_right=right;s.players[1].x=right and 3 or 9
+        return s
+    end
+    f.adapter.input_snapshot=f.adapter.snapshot
+    local req=automatic(f)
+    right=false
+    assert(not live:deliver(req,0) and not live.decision and not live.display)
+    assert(not live:deliver(req,0))
+    f.frame=2;assert(live:deliver(req,0)==4)
+    live.r.config.topics.spacing=false
+    assert(not live:deliver(req,0) and not live.value and not live.display)
+    live.r.config.topics.spacing=true
+    assert(not live:deliver(req,0))
+    f.frame=3;assert(live:deliver(req,0)==4)
+end)
+test('manual input before first arm or prior to mapped read cancels auto and passes through',function()
+    for _,raw in ipairs({16,-1,1/0,1.5})do
+        local f=setup(3,false);local live=f.live
+        assert(live:enable('auto'))
+        assert(not live:deliver(assert(live:request(88,0)),raw));stopped(live)
+    end
+    local f=setup(3,false);local live=f.live
+    local pad={mask=0,raw_mask=0,device=1}
+    local reader={pad=function(self)assert(self.device==0);return pad end}
+    live.r.input.reader=reader;live.r.alive=true
+    live:tick();live:tick()
+    local req=automatic(f)
+    reader.device=7 -- another runtime path may have last polled a different slot
+    pad.mask,pad.raw_mask=32,32
+    assert(not live:owns_input(0));stopped(live)
+    assert(not live:deliver(req,0)) -- even with neutral mapped readback
+    pad.mask,pad.raw_mask=0,0
+    req=automatic(f)
+    pad.device=2
+    assert(not live:owns_input(0));stopped(live)
+    assert(not live:deliver(req,0))
+    pad.device=1
+    req=automatic(f)
+    reader.pad=function()error('HID read')end
+    assert(not live:owns_input(0));stopped(live)
+    assert(not live:deliver(req,0))
+end)
+test('management cannot silently rearm the last automatic decision and nil mapped input passes through',function()
+    local f=setup(3,false);local live=f.live
+    local pad={mask=0,raw_mask=0,device=1}
+    live.r.alive=true;live.r.input.reader={pad=function()return pad end}
+    live:tick();live:tick()
+    automatic(f)
+    pad.mask,pad.raw_mask=16386,16386
+    assert(live:owns_input(0) and not live.active and not live.value)
+    local req=assert(live:request(88,0))
+    assert(live:deliver(req,2)==0)
+    pad.mask,pad.raw_mask=0,0
+    assert(live:owns_input(0))
+    assert(not live:deliver(req,nil));stopped(live)
+    automatic(f)
+    pad.mask,pad.raw_mask=16385+32,16385+32
+    assert(not live:owns_input(0));stopped(live)
+end)
+test('Start alone passes through before either callback or application tick and clears the current decision',function()
+    for _,first in ipairs({'hook','tick'})do
+        for _,paused in ipairs({false,true})do
+            local f=setup(3,false);local live=f.live
+            local pad={mask=0,raw_mask=0,device=1}
+            live.r.alive=true;live.r.input.reader={pad=function()return pad end}
+            local req=automatic(f)
+            f.paused=paused
+            pad.mask,pad.raw_mask=32768,32768
+            if first=='tick'then live:tick()end
+            assert(not live:owns_input(0) and live.active=='auto' and not live.value and not live.display)
+            assert(not live:deliver(req,0) and not live:request(88,0))
+            f.paused=false;pad.mask,pad.raw_mask=0,0
+            assert(live:owns_input(0))
+            req=assert(live:request(88,0))
+            assert(not live:deliver(req,0))
+            f.frame=2;assert(live:deliver(req,0)==8)
+            pad.mask,pad.raw_mask=32768+32,32768+32
+            if first=='tick'then live:tick()end
+            assert(not live:owns_input(0));stopped(live)
+        end
+    end
+end)
+test('pause begins after the last native callback and the next tick suppresses its source frame',function()
+    local f=setup(3,false);local live=f.live
+    live.r.alive=true;live.r.input.reader={pad=function()return {mask=0,raw_mask=0,device=1}end}
+    local reads,samples=0,0
+    local snapshot=f.adapter.input_snapshot
+    function f.adapter:input_snapshot()reads=reads+1;return snapshot(self)end
+    live.on_sample=function()samples=samples+1 end
+    local req=automatic(f)
+    live:tick();assert(reads==1 and f.pause_reads==1 and samples==1)
+    assert(live:deliver(req,0)==8 and samples==1)
+    f.paused=true;live:tick()
+    assert(reads==2 and f.pause_reads==2 and live.active=='auto' and not live.value and not live.display)
+    f.paused=false;assert(not live:deliver(req,0) and samples==1)
+    f.frame=2;assert(live:deliver(req,0)==8 and samples==2)
+    f.pause_error=true;live:tick();stopped(live)
+end)
+test('confirmation exception leaves native input untouched while normal refusal drains the confirm key',function()
+    for _,exception in ipairs({false,true})do
+        local f=setup(3,false);local live=f.live
+        local pad={mask=0,raw_mask=0,device=1}
+        live.r.alive=true;live.r.input.reader={pad=function()return pad end}
+        local function tick(mask)pad.mask,pad.raw_mask=mask,mask;live:tick()end
+        tick(0);tick(0);tick(16385);tick(0);tick(8);tick(0)
+        assert(live.panel and live.selection=='auto')
+        if exception then f.adapter.input_snapshot=function()error('activation snapshot')end
+        else f.paused=true end
+        tick(32)
+        assert(not live.panel and not live.active)
+        if exception then
+            assert(not live:owns_input(0));stopped(live)
+            assert(not live:deliver({serial=live.serial,layer=88,device=0},16))
+        else
+            assert(live:owns_input(0))
+            assert(live:deliver(assert(live:request(88,0)),16)==0)
+            tick(0);assert(live:deliver(assert(live:request(88,0)),0)==0)
+            assert(not live:owns_input(0))
+        end
+    end
+end)
+test('object and collision evidence changes suppress an already chosen same-tick normal',function()
+    local faults={
+        function(s)s.objects.count=1 end,
+        function(s)s.objects.known=false end,
+        function(s)s.players[2].boxes.complete=false end,
+        function(s)s.players[2].boxes.errors=1 end,
+        function(s)s.players[2].boxes.hurt[1].left=.75 end,
+        function(s)s.players[2].boxes.hurt={} end,
+    }
+    for _,fault in ipairs(faults)do
+        local f=setup(3,false);local live=f.live
+        f.fighters[1].FighterId=1
+        local changed=false
+        local snapshot=f.adapter.snapshot
+        function f.adapter:snapshot()
+            local s=snapshot(self)
+            local me,other=s.players[1],s.players[2]
+            me.character,me.x=1,0;other.x=.65
+            other.boxes={complete=true,errors=0,hurt={{left=.35,right=.95,bottom=0,top=1.6}}}
+            if changed then fault(s)end
+            return s
+        end
+        f.adapter.input_snapshot=f.adapter.snapshot
+        assert(live:enable('auto'))
+        local req=assert(live:request(88,0))
+        assert(not live:deliver(req,0));assert(live:deliver(req,0)==16)
+        assert(live:deliver(req,0)==16) -- equal fresh tables preserve the decision
+        changed=true
+        assert(not live:deliver(req,0) and not live.decision and not live.display and live.active=='auto')
+        changed=false
+        assert(not live:deliver(req,0))
+        f.frame=2;assert(live:deliver(req,0)==16)
     end
 end)

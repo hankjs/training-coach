@@ -204,7 +204,11 @@ def run(directory, match_id, deployment_path, profiles, knowledge, package=None)
         if index % 250 == 0:
             program.append('do local function batch()')
         s = {k:row[k] for k in ('round','frame','context','players','objects') if k in row}
-        s.update(build_label=audit.BUILD,segment_key=row['segment'],battle_instance=row['context']['descriptor'],
+        # Only delivered decisions bound to an active native frame reach this adapter.
+        # Older QA captures did not persist a separate pause-manager bit.
+        audit.require(row.get('paused', False) is False and raw.get('paused', False) is False,
+                      'paused sample cannot replay a delivered decision')
+        s.update(paused=False,build_label=audit.BUILD,segment_key=row['segment'],battle_instance=row['context']['descriptor'],
                  source_frame=row['source'],expected=d)
         program.append('step('+literal(s)+')')
         if index % 250 == 249 or index + 1 == len(samples):

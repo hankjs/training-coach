@@ -278,11 +278,19 @@ function I:hook(pre,post)
     return function(args)
         if not owner.alive or not owner.ready then return end
         local ok=pcall(pre,args)
-        if not ok then owner:cancel('input_pre_hook_failed');owner.ready=false;owner.mapped_ready=false end
+        if not ok then
+            owner.ready=false;owner.mapped_ready=false
+            if owner.match then owner.match:stop() end
+            owner:cancel('input_pre_hook_failed')
+        end
     end,function(ret)
         if not owner.alive or not owner.ready then return ret end
         local ok,value=pcall(post,ret)
-        if not ok then owner:cancel('input_post_hook_failed');owner.ready=false;owner.mapped_ready=false;return ret end
+        if not ok then
+            owner.ready=false;owner.mapped_ready=false
+            if owner.match then owner.match:stop() end
+            owner:cancel('input_post_hook_failed');return ret
+        end
         return value
     end
 end

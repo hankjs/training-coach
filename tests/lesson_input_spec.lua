@@ -290,5 +290,16 @@ test('a stopped coach leaves player hooks without snapshot controller or mapped 
  for _=1,50 do f:native(1);f:native(2)end
  eq(f.light_reads,light);eq(f.heavy_reads,0);eq(f.hid_reads,hid);eq(f.mapped_reads,mapped);eq(f.writes,0)
 end)
+test('native array hook conversion failures stop match ownership and preserve original input',function()
+ for _,phase in ipairs({'pre','post'})do
+  local f=fixture(true);local stopped=0
+  f.input.match={owns_input=function()return true end,request=function()return{}end,
+   deliver=function()return 16 end,stop=function()stopped=stopped+1 end}
+  if phase=='pre'then f.input.sdk.to_int64=function()error('native conversion')end
+  else f.input.sdk.to_ptr=function()error('native return conversion')end end
+  eq(f:mapped(8),8);eq(stopped,1);eq(f.input.ready,false);eq(f.input.mapped_ready,false)
+  eq(f:mapped(2),2);eq(stopped,1)
+ end
+end)
 package.loaded['FootworkCoach/native']=Native
 print('lesson input: '..passed..' passed')

@@ -26,40 +26,106 @@ function M.new(runtime,adapter)
 end
 function Live:clear()
     self.seed=nil;self.last=nil;self.decision=nil;self.value=nil;self.display=nil
-    self.policy:reset();self.state:reset()
+    self.suppressed=nil;self.topic_enabled=nil
+    self.policy:reset()
+    if self.state then self.state:reset() end
 end
 function Live:stop()
     self.serial=self.serial+1
     self.active=nil;self.binding=nil;self.instance=nil;self.panel=false;self.armed=false;self.management=nil;self.command_mask=nil
-    if self.state then self:clear() end
+    self.listening=nil;self.released=nil;self.selection=nil;self.opponent_style=nil;self.state=nil
+    self.observed_since_tick=nil;self.menu_held=nil
+    self:clear()
 end
-function Live:enable(kind)
+local function uint(value)
+    return U.finite(value) and value>=0 and value<=4294967295 and value%1==0
+end
+local function input_ready(r)
+    return r.alive~=false and r.input.alive~=false and r.input.array_boundary==true
+        and r.input.ready==true and r.input.mapped_ready~=false
+end
+local function valid_snapshot(s,c)
+    local me=s.players and s.players[c.side]
+    local other=s.players and s.players[3-c.side]
+    return me and other and s.battle_instance and s.battle_instance~=0 and s.build_label==c.build
+        and me.character==c.character and me.style==c.style and other.character==c.opponent
+        and (other.style=='classic' or other.style=='modern') and U.finite(s.frame) and U.finite(s.source_frame)
+        and U.finite(s.round) and type(s.segment_key)=='string' and type(s.paused)=='boolean'
+end
+local function enable(self,kind)
     self:stop()
     if kind~='auto' and kind~='hint' then return false end
     local s=self.adapter:input_snapshot()
     local c=s.context
-    if not Context.valid(c) or not s.players or not s.battle_instance or s.paused or
-        (kind=='auto' and (not self.r.input.array_boundary or not self.r.input.ready)) then return false end
+    if self.r.alive==false or not Context.valid(c) or not valid_snapshot(s,c) or s.paused or
+        (kind=='auto' and not input_ready(self.r)) then return false end
     self.binding=c;self.instance=s.battle_instance;self.active=kind
+    self.opponent_style=s.players[3-c.side].style
     self.state=State.new(self.r,s,c.side)
     self:clear()
     self.seed=s
+    self.observed_since_tick=true
+    if self.r.input.reader then self.listening=c end
     return true
 end
-function Live:observe(s)
+local function same_tick(a,b)
+    return a and b and a.segment_key==b.segment_key and a.round==b.round and a.source_frame==b.source_frame
+end
+-- Native heavy-data tables are immutable for a cache generation. The common
+-- case compares their references; a fresh observation compares every field.
+local function same_evidence(a,b)
+    if a==b then return true end
+    if type(a)~='table' or type(b)~='table' then return false end
+    for k,v in pairs(a)do if not same_evidence(v,b[k]) then return false end end
+    for k in pairs(b)do if a[k]==nil then return false end end
+    return true
+end
+local function same_player(a,b)
+    for _,key in ipairs({'facing_right','action_id','action_frame','state_name','x','y','hitstop','hitstun','blockstun','input_relative','hp','drive','super'})do
+        if a[key]~=b[key] then return false end
+    end
+    return same_evidence(a.boxes,b.boxes)
+end
+local function topic_enabled(topics,decision)
+    return topics==nil or topics[decision.topic]==true
+end
+function Live:suppress(s)
+    self:clear();self.suppressed=s
+end
+function Live:check_snapshot(s,why)
     local c=s.context
-    if not self.active or not Context.same(c,self.binding) then self:stop();return end
-    if not s.players or s.paused then self:clear();return end
+    if not self.active or not Context.same(c,self.binding) or self.r.alive==false
+        or self.active=='auto' and not input_ready(self.r) then self:stop();return end
+    if not s.players and s.paused and type(why)=='string' and why:match('round_not_active$') then
+        self:clear();return
+    end
+    if not valid_snapshot(s,c) or s.battle_instance~=self.instance
+        or s.players[3-c.side].style~=self.opponent_style then self:stop();return end
+    if s.paused then
+        self:suppress(s);return
+    end
+    return c
+end
+function Live:observe(s,why)
+    local c=self:check_snapshot(s,why)
+    if not c then return end
+    if same_tick(self.suppressed,s) then return end
+    self.suppressed=nil
     local me=s.players[c.side]
-    if s.battle_instance~=self.instance or me.character~=c.character or me.style~=c.style
-        or s.players[3-c.side].character~=c.opponent then self:stop();return end
-    if self.last and self.last.segment_key==s.segment_key and self.last.source_frame==s.source_frame then
+    local topics=self.r.config.topics
+    if same_tick(self.last,s) then
+        if self.last.frame~=s.frame or not same_player(self.last.players[c.side],me)
+            or not same_player(self.last.players[3-c.side],s.players[3-c.side])
+            or not same_evidence(self.last.objects,s.objects)
+            or self.decision and self.topic_enabled~=topic_enabled(topics,self.decision) then
+            self:suppress(s);return
+        end
         return self.value
     end
-    if self.last and (self.last.segment_key~=s.segment_key or s.source_frame~=self.last.source_frame+1) then
+    if self.last and (self.last.segment_key~=s.segment_key or self.last.round~=s.round
+        or self.last.frame+1~=s.frame or s.source_frame~=self.last.source_frame+1) then
         self:clear()
     end
-    local topics=self.r.config.topics
     -- Enabling already took a snapshot. Use its position only if contiguous.
     -- Missing history must never consume a movement or attack frame.
     local seed=self.seed
@@ -72,42 +138,78 @@ function Live:observe(s)
     local decision=self.policy:decide(s,c.side,topics,point,self.active=='hint')
     self.last=s;self.decision=decision
     self.value=decision and M.digital(decision.relative_mask,me.facing_right,me.style) or nil
+    self.topic_enabled=decision and topic_enabled(topics,decision)
     if decision then self.display={row=decision,frame=s.frame,right=me.facing_right} end
     if self.on_sample then self.on_sample(s,decision,c,point) end
     return self.value
 end
 local function shortcut(mask)
-    return U.has(mask,16384) and (mask%16==1 or mask%16==2)
+    return mask==16385 or mask==16386
+end
+function Live:read_pad(c)
+    local reader=self.r.input.reader
+    reader.device=c.device
+    local pad=reader:pad(self.adapter)
+    if pad and pad.device==c.device+1 and uint(pad.raw_mask) and Controls.normalize(pad.raw_mask)==pad.mask then return pad end
+end
+function Live:menu_input(pad)
+    -- Start alone is the native pause-menu key. Preserve its input, invalidate
+    -- in-flight callbacks and sample the current clock once on the press edge.
+    if pad.raw_mask~=32768 then self.menu_held=nil;return false end
+    if not self.menu_held then
+        self.menu_held=true;self.serial=self.serial+1
+        self.management=nil;self.command_mask=nil
+        if self.active then
+            local s,why=self.adapter:input_snapshot()
+            if self:check_snapshot(s,why) then self:suppress(s) end
+            self.observed_since_tick=self.active~=nil
+        end
+    end
+    return true
+end
+function Live:input_available()
+    if self.r.alive==false or self.r.input.alive==false then self:stop();return false end
+    if input_ready(self.r) then return true end
+    if self.active=='auto' then self:stop()
+    else self.management=nil;self.command_mask=nil end
+    return false
 end
 function Live:owns_input(device)
+    if not self:input_available() then return false end
     if device and self.listening and device==self.listening.device and not self.panel then
         -- Input can precede the application tick. Reserve only a recognized
         -- chord on the bound local pad, never a plain direction.
-        local pad=self.r.input.reader:pad(self.adapter)
+        local c=self.listening
+        local pad=self:read_pad(c)
         if not pad then self:stop();return false end
         self.released=pad.raw_mask==0
-        if shortcut(pad.mask) then
-            self.management=self.listening;self.command_mask=pad.mask;self.released=false
-        elseif self.management and pad.mask~=0 and U.without(pad.mask,self.command_mask or 0)~=0 then
+        if self:menu_input(pad) then return false end
+        if shortcut(pad.mask) and self.controls.ready and self.controls.device==pad.device then
+            if self.active then self:stop();self.listening=c end
+            self.management=c;self.command_mask=pad.mask;self.released=false
+        elseif pad.raw_mask~=0 and (self.management and (pad.mask==0 or U.without(pad.mask,self.command_mask or 0)~=0)
+            or self.active=='auto' and not self.management) then
             self:stop();return false
         end
     end
-    return self.active=='auto' or self.management~=nil
+    return not self.menu_held and (self.active=='auto' or self.management~=nil)
 end
 function Live:request(layer,device)
+    if not self:owns_input() then return end
     local c=self.adapter:context()
     if not Context.same(c,self.management or self.binding) then self:stop();return end
     if device~=c.device then return end
     local input=self.r.input
     local api=input.mapped_api
     local active=api.get_layer:call(api.manager)
-    if not active or active:get_address()~=layer or input:native_device(c.side)~=device then
+    if not layer or layer==0 or not active or active:get_address()~=layer or input:native_device(c.side)~=device then
         self:stop();return
     end
     return {serial=self.serial,layer=layer,device=device}
 end
 function Live:deliver(request,raw)
-    if not self:owns_input() or request.serial~=self.serial then return end
+    if not request or request.serial~=self.serial or not self:owns_input() then return end
+    if not uint(raw) then self:stop();return end
     if not self:request(request.layer,request.device) then return end
     if self.management then
         if not self.panel and self.released then
@@ -116,8 +218,9 @@ function Live:deliver(request,raw)
         end
         return 0
     end
-    if not self.armed then self.armed=raw==0;return end
     if raw~=0 and self.active=='auto' then self:stop();return end
+    if not self.armed then self.armed=true;return end
+    self.observed_since_tick=true
     local value=self:observe(self.adapter:snapshot())
     if self.active=='auto' and value and value~=0 and request.serial==self.serial
         and self:request(request.layer,request.device) then return value end
@@ -126,39 +229,80 @@ function Live:tick()
     local r=self.r
     local c=self.adapter:context()
     self.listening=nil
-    if not Context.valid(c) or not r.alive then
-        if self.active or self.management then self:stop() end
+    if not Context.valid(c) or not r.alive or r.input.alive==false then
+        if self.active or self.management or self.panel then self:stop() end
         self.controls:reset();self.selection=nil;return
     end
     if (self.active or self.management) and not Context.same(self.management or self.binding,c) then
         self:stop();self.controls:reset()
     end
     local input=r.input
-    input.reader.device=c.device
-    local pad=input.reader:pad(self.adapter)
+    if self.active=='auto' and not input_ready(r) then self:stop() end
+    local pad=self:read_pad(c)
     if not pad then self:stop();self.controls:reset();return end
     if not input.ready then input:install(pad) end
     self.listening=c
     self.released=pad.raw_mask==0
+    local menu=not self.panel and self:menu_input(pad)
     if not input.ready and self.released and not self.panel then self.management=nil end
-    if not self.panel and self.management and not shortcut(pad.mask) and pad.mask~=0
-        and U.without(pad.mask,self.command_mask or 0)~=0 then self:stop() end
+    if not self.panel and not menu and not shortcut(pad.mask) and pad.raw_mask~=0 then
+        if self.management and (pad.mask==0 or U.without(pad.mask,self.command_mask or 0)~=0)
+            or self.active=='auto' and not self.management then self:stop() end
+    end
     for _,command in ipairs(self.controls:update(pad.mask,pad.device,16384,self.panel,true)) do
+        if (command=='toggle' or command=='stop') and not shortcut(pad.mask) then break end
         if command=='stop' or command=='back' then self:stop()
         elseif command=='toggle' then
             local open=not self.panel;self:stop();self.panel=open;self.selection='hint'
         elseif self.panel then
             if command=='previous' or command=='next' or command=='up' or command=='down' then
                 self.selection=self.selection=='hint' and 'auto' or 'hint'
-            elseif command=='confirm' then self:enable(self.selection) end
+            -- Let the enclosing tick handle an activation exception before
+            -- setting management for the normally consumed confirm key.
+            elseif command=='confirm' then enable(self,self.selection) end
         end
         if command=='toggle' or command=='stop' or self.panel or command=='confirm' or command=='back' then
             self.management=c;self.command_mask=pad.mask
         end
     end
     if self.active=='hint' then self:observe(self.adapter:snapshot()) end
-    if self.active=='auto' and not input.ready then self:stop() end
+    -- A pause can begin after the preceding array callback, so even an
+    -- observed tick must check the current native pause bits. Read the full
+    -- light lifecycle state only without observation or when paused.
+    if self.active=='auto' then
+        local paused=false
+        if self.observed_since_tick and r.pause then
+            local _,bits=r.pause:manager()
+            paused=bits~=64 and bits~=2112
+        end
+        if not self.observed_since_tick or not r.pause or paused then
+            local s,why=self.adapter:input_snapshot()
+            if self:check_snapshot(s,why) and (paused or self.menu_held) then self:suppress(s) end
+        end
+    end
+    self.observed_since_tick=nil
+    self.listening=c
 end
+
+-- Native reads and decision callbacks can fail while a mapped-input callback is
+-- in flight. Invalidate its serial and clear ownership before returning control.
+local function protected(method,fallback)
+    return function(self,...)
+        local ok,value=pcall(method,self,...)
+        if ok then return value end
+        self:stop();self.controls:reset()
+        local log=self.r.api and self.r.api.log
+        if log and log.error then pcall(log.error,'实战教练已停止：'..tostring(value)) end
+        return fallback
+    end
+end
+Live.enable=protected(enable,false)
+Live.observe=protected(Live.observe)
+Live.owns_input=protected(Live.owns_input,false)
+Live.request=protected(Live.request)
+Live.deliver=protected(Live.deliver)
+Live.tick=protected(Live.tick)
+
 function Live:draw()
     if not self.active and not self.panel then return end
     local c=self.adapter:context()
