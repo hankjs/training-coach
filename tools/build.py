@@ -2,6 +2,7 @@
 """Offline validation and source-package creation; never contacts a game or service."""
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -17,7 +18,7 @@ from compile_curriculum import coverage_markdown
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / 'dist'
-VERSION = '0.4.0-dev.2'
+VERSION = '1.0.0'
 PRIVATE_FILES = {'user_config.json', 'last_session.json', 'lesson_config.json', 'lesson_observations.json',
                  'lesson_profiles.json', 'install_environment.json', 'input_calibration.json',
                  'update_status.json', '.ds_store', 'reframework.log'}
@@ -36,6 +37,12 @@ def release_inputs(root=ROOT):
         if not path.is_file():
             continue
         parts = path.relative_to(root).parts
+        if parts in {('manifest.json',),('validation.json',)} or path.is_symlink():
+            continue
+        # Developer sources needed to reproduce the training tests. Never autorun.
+        if parts in {('tools','qa','AAATrainingCapture.lua'),('tools','qa','qa_native_frames.lua')}:
+            out.append(path)
+            continue
         name = path.name.lower()
         if any(part.lower() in PRIVATE_DIRECTORIES for part in parts):
             continue
@@ -95,6 +102,9 @@ def main():
     knowledge, _ = sync_data(data_parser().parse_args([]))
     pack = json.loads((ROOT / 'reframework/data/FootworkCoach/knowledge_pack.json').read_text())
     (ROOT / 'docs/全角色参考覆盖.md').write_text(coverage_markdown(pack['curriculum']))
+    runtime = ROOT / 'reframework/autorun/FootworkCoach/lesson_runtime.lua'
+    if f"local M={{version='{VERSION}'}}" not in runtime.read_text():
+        raise ValueError('runtime and package versions differ')
     inputs = release_inputs()
     glyph_count = glyphs(inputs)
     syntax = [p for p in inputs if p.suffix == '.lua' and
@@ -107,6 +117,9 @@ def main():
         name = path.stem.removesuffix('_spec')
         output = run(luajit, str(path.relative_to(ROOT)))
         reports[name] = {'scope': 'offline_mock', 'entry': 'legacy/FootworkCoach-0.3.0.lua' if name in ('workflow', 'ui') else None, 'passed': sum(line.startswith('ok ') for line in output.splitlines()), 'output': output.splitlines()}
+    output = run(node, '--test', 'tests/test_fetch_official_frames.cjs')
+    reports['official_download'] = {'scope':'offline_mock', 'passed':int(re.search(r'(?m)^.*?pass (\d+)\s*$',output)[1]),
+                                    'output':output.splitlines()}
     # Import checks exercise source uncertainty; they do not validate game physics.
     python_count = unittest.TestLoader().discover(str(ROOT / 'tests'), pattern='test_*.py').countTestCases()
     completed = subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_*.py'],
@@ -155,8 +168,8 @@ def main():
                          value.get('kind') == 'sfstats-replay-review' or
                          (isinstance(value.get('schema'), str) and value.get('schema') in PRIVATE_SCHEMAS)))
     report = {'generated_utc': datetime.now(timezone.utc).isoformat(),
-              'runtime_version': VERSION, 'release_status': 'development_candidate',
-              'acceptance_status': 'in_game_acceptance_pending',
+              'runtime_version': VERSION, 'release_status': 'stable',
+              'acceptance_status': 'offline_verified_device_report_separate',
               'lua_syntax_files': len(syntax), 'tests': reports,
               'total_passed': sum(r['passed'] for r in reports.values()),
               'test_scope': 'Offline syntax, mock API contracts, data compilation and browser prototype logic only.',

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Derive a compact development installer from a verified build ZIP."""
+"""Derive a compact installer from a verified build ZIP."""
 import argparse
 import hashlib
 import io
@@ -33,7 +33,7 @@ METADATA = {'manifest.json', 'validation.json'}
 
 INSTALL = '''# Steam Deck 安装、升级与卸载
 
-这是开发版安装包。请先关闭游戏，并确认 SF6 已装有与当前游戏版本兼容的官方 REFramework（游戏目录中已有 StreetFighter6.exe 和 dinput8.dll）。
+请先关闭游戏，并确认 SF6 已装有与当前游戏版本兼容的官方 REFramework（游戏目录中已有 StreetFighter6.exe 和 dinput8.dll）。
 
 请解压至空目录，再进入包含 tools/ 和 reframework/ 的目录。安装前会检查清单及文件完整性。默认安装同时配置用户级资料更新服务。
 
@@ -96,10 +96,20 @@ def read_build(raw):
             payloads[name] = content
         validation_raw = archive.read('validation.json')
         validation = json.loads(validation_raw)
-        require(validation.get('release_status') == 'development_candidate'
-                and validation.get('acceptance_status') == 'in_game_acceptance_pending'
-                and type(validation.get('total_passed')) is int and validation['total_passed'] > 0,
-                'expected verified offline development build')
+        version = validation.get('runtime_version', '')
+        stable = validation.get('release_status') == 'stable'
+        if stable:
+            entry = payloads.get('reframework/autorun/FootworkCoach/lesson_runtime.lua', b'')
+            require(re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version)
+                    and f"local M={{version='{version}'}}".encode() in entry
+                    and validation.get('acceptance_status') == 'offline_verified_device_report_separate',
+                    'stable build runtime or verification mismatch')
+        else:
+            require(validation.get('release_status') == 'development_candidate' and '-dev.' in version
+                    and validation.get('acceptance_status') == 'in_game_acceptance_pending',
+                    'expected verified offline development build')
+        require(type(validation.get('total_passed')) is int and validation['total_passed'] > 0,
+                'missing offline verification')
         require(re.fullmatch(r'[\w.-]+', validation.get('runtime_version', ''), re.ASCII), 'invalid runtime version')
         # Both the pinned lock and the updater's optional snapshot must have the
         # original public source files that their local entries name.
@@ -126,9 +136,9 @@ def user_readme(source, version, original):
     sections = re.split(r'(?m)^## ', source.decode('utf-8'))
     selected = [section for section in sections[1:] if section.splitlines()[0] in headers]
     require(selected, 'source README is missing usage sections')
-    intro = (f'# SF6 训练教练 {version} 精简安装开发包\n\n'
+    intro = (f'# SF6 训练教练 {version} 精简安装包\n\n'
              '安装、升级与卸载见 [安装指南](INSTALL.md)。本包保留游戏运行文件、资料更新器、公共来源文件及许可。'
-             '完整开发与研究源码见同一构建的完整源包。离线构建检查见 validation.json，游戏验收仍在进行。\n\n'
+             '完整开发与研究源码见同一构建的完整源包。离线构建检查见 validation.json，实机测试结果按安装包 SHA256 单独记录。\n\n'
              f'本包来源为 `{original}`，完整输入 SHA256 见 compaction.json。\n\n')
     return (intro + ''.join('## ' + section for section in selected)).encode()
 

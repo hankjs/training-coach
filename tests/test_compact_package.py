@@ -94,6 +94,18 @@ class CompactPackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'directory must be new'):
             compact_package(self.source, self.dest)
 
+    def test_stable_version_must_agree_with_lua_and_report(self):
+        self.validation.update(runtime_version='1.0.0',release_status='stable',
+                               acceptance_status='offline_verified_device_report_separate')
+        key='reframework/autorun/FootworkCoach/lesson_runtime.lua'
+        self.payloads[key]=b"local M={version='0.4.0-dev.2'}"
+        with self.assertRaisesRegex(ValueError,'runtime or verification'):
+            self.package()
+        self.payloads[key]=b"local M={version='1.0.0'}"
+        with ZipFile(self.package()) as z:
+            self.assertNotIn('开发包',z.read('README.md').decode())
+            self.assertNotIn('开发版',z.read('INSTALL.md').decode())
+
     def test_tampered_omitted_payload_is_detected_before_output(self):
         self.build(tamper='tests/test_runtime.py')
         with self.assertRaisesRegex(ValueError, 'SHA256 mismatch'):

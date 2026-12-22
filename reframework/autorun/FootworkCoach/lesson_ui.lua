@@ -254,7 +254,7 @@ function UI:draw(model)
             end)
         end
         if not lesson.panel then return end
-        self:window('SF6 Training Coach 0.4',{math.max(20,w-600),h*.08},{560,h*.86},1+2+4+256,function()
+        self:window('SF6 Training Coach 1.0.0',{math.max(20,w-600),h*.08},{560,h*.86},1+2+4+256,function()
             g.text('SF6 训练教练')
             wrapped(g,model.modifier_name..'+↑ 开关面板 · ↓ 停止',40)
             wrapped(g,'十字键移动 · A 切换 / 执行 · B 收起',40)

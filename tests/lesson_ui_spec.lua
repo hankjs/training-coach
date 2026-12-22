@@ -103,7 +103,7 @@ test('transparent HUD stays under left healthbar and all thirty full source rout
  local l=lesson(point('confirm',options));l.panel=true
  local f=draw(l,nil,true);eq(#f.windows,2);eq(f.windows[1].pos[1],1280*.035);eq(f.windows[1].pos[2],720*.155)
  assert(U.has(f.windows[1].flags,128),'HUD must remain transparent');eq(f.windows[1].size[1],1280*.46)
- local text=f:text('SF6 Training Coach 0.4')
+ local text=f:text('SF6 Training Coach 1.0.0')
  for i=1,30 do contains(text,'route'..i);contains(text,'资源条件-'..i);contains(text,'source-r'..i);contains(text,'rev-r'..i)end
  eq(#l.point.options,30);l.panel=false;f=draw(l);eq(#f.windows,1);contains(f:text('SF6 Coach Options'),'5LP')
 end)
@@ -131,7 +131,7 @@ test('per-option feasibility stays distinct and rejected attacks appear only in 
  p.knowledge_options[1].feasibility={status='unavailable',summary='当前够不到',reason='当前距离超出该状态下已测区间'}
  local groups=UI.option_groups(p,{});eq(#groups,2)
  local l=lesson(p);l.panel=true
- local f=draw(l,nil,true);local hud=f:text('SF6 Coach Options');local panel=f:text('SF6 Training Coach 0.4')
+ local f=draw(l,nil,true);local hud=f:text('SF6 Coach Options');local panel=f:text('SF6 Training Coach 1.0.0')
  contains(hud,'原地可达');contains(hud,'需先前走');contains(hud,'另有 1 项');assert(not hud:find('2LK',1,true))
  contains(panel,'2LK');contains(panel,'当前够不到');contains(panel:gsub('\n',''),'不参与动作匹配与演示')
  contains(panel,'输入 / 移动 / 发生共 6F');contains(panel,'窗口 10F');contains(panel,'余量 4F')

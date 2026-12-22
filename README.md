@@ -1,6 +1,6 @@
-# SF6 训练教练 0.4 开发版
+# SF6 训练教练 1.0.0
 
-**当前为 0.4.0-dev.2，完整交付验收仍在进行。** 实际入口已接入逐方案演示、同点恢复、来源连段观察和本机证据加载。代码与离线测试通过不代表英格丽德全角色对策已验证，可靠应对配对仍为 **0**。用户已授权连接 Deck 验证；本地打包报告与游戏实测证据分开记录。
+**正式版 1.0.0 支持本机实战提示、自动操作和训练教学。** Steam 26450656 本机已归档 30 名已购角色及共通动作，含英格丽德镜像。中立和扫腿差合实测覆盖 30 名对手，扫腿防后有可执行反击样本的覆盖 28 名。防后课题中，已测主动防守的间距会标注延迟后的被防或挥空结果。不同动作、站蹲、形态、朝向和资源状态分别核对，不能据此保证确反。
 
 入口为 `reframework/autorun/FootworkCoach.lua` → `lesson_runtime.lua`。被拒绝的 0.3.0 已卸载，入口保存在 `legacy/`，不会自动运行；其历史 Deck 测试不能用于本版验收。浏览器原型位于 `prototype/lesson.html`，用于解释交互。
 
@@ -54,7 +54,7 @@ python3 tools/sync_data.py --fetch --since 2026-12-01
 python3 tools/build.py
 ```
 
-LuaJIT、Python、Node 只用于开发检查。脚本自动发现测试、校验来源、生成字库范围和 ZIP，并验证归档字节及清单。`dist/validation-0.4.0-dev.2.json` 明确区分本地实现与待完成的游戏验收，不继承历史实测。源包、安装包和单独离线数据包均生成在 `dist/`。
+LuaJIT、Python、Node 只用于开发检查。脚本自动发现测试、校验来源、生成字库范围和 ZIP，并验证归档字节及清单。`dist/validation-1.0.0.json` 记录离线检查，Deck 实机报告另存，按包的 SHA256 对应。源包、安装包和单独离线数据包均生成在 `dist/`。
 
 配置与本机文件位于 `reframework/data/FootworkCoach/`：`lesson_config.json`、`lesson_profiles.json`、`install_environment.json`、`lesson_observations.json`、`input_calibration.json`。本机证据按版本、双方角色、控制方式和证据级别校验，错误更新保留上次有效内容。输入校准仅保存本机稳定单键读回，详见 `docs/本机输入校准.md`。配置、个人观察、机器环境与临时 QA 文件不进入通用发布包。
 

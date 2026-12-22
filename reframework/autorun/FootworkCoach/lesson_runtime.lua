@@ -16,7 +16,7 @@ local Profiles=require('FootworkCoach/lesson_profiles')
 local Routes=require('FootworkCoach/lesson_routes')
 local UI=require('FootworkCoach/lesson_ui')
 local U=require('FootworkCoach/util')
-local M={version='0.4.0-dev.2'};local R={};R.__index=R
+local M={version='1.0.0'};local R={};R.__index=R
 function M.new(api)
     local ok,saved=pcall(api.json.load_file,'FootworkCoach/lesson_config.json')
     local config=Config.load(ok and saved)

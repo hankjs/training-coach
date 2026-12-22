@@ -47,6 +47,11 @@ class ReleasePrivacyTests(unittest.TestCase):
         files['tests/lesson_runtime_spec.lua'] = 'public regression test'
         self.assertEqual(self.inventory(files), {'tests/lesson_runtime_spec.lua'})
 
+    def test_rebuild_filters_previous_metadata_but_keeps_dev_helpers(self):
+        helpers={'tools/qa/AAATrainingCapture.lua','tools/qa/qa_native_frames.lua'}
+        files={name:'{}' for name in helpers|{'tools/qa/other.lua','manifest.json','validation.json'}}
+        self.assertEqual(self.inventory(files),helpers)
+
     def test_non_string_public_schema_is_not_a_private_schema(self):
         self.assertEqual(self.inventory({'data/public.json': {'schema': {'version': 1}}}), {'data/public.json'})
 
