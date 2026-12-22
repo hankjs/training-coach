@@ -258,11 +258,27 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
     if U.finite(other.hitstun)and other.hitstun>0 and d<=1.9 and enabled(topics,'pressure')then
         return self:attack(d<=1.25 and moves.light or moves.medium,'pressure','对手仍在受击硬直，尝试续压',me,topics)
     end
-    if d<=1.2 and enabled(topics,'pressure')then
+    -- Start the ordinary five-frame guard during knockdown, not on wake-up.
+    local close=d<=1.2 and enabled(topics,'pressure')
+    if close then
         if not self.last_guard or s.frame-self.last_guard>=75 then
             self.last_guard=s.frame;self.guard_until=s.frame+5
         end
         if s.frame<self.guard_until then return guard('近身短时防守，防止持续抢招')end
+    end
+    -- Observed Ken knockdowns go 238 -> 330 -> 340/344. Early normals
+    -- whiffed. All 20 get-ups ended after frame 29; the earliest recorded
+    -- contact-producing inputs were issued on 21 (heavy) and 24 (light).
+    -- Keep verified responses and hitstun follow-ups above this fallback.
+    if d<=1.98 and calibrated(s,side,me,other) and other.hitstun==0
+        and other.hitstop==0 and other.blockstun==0 and U.finite(other.action_frame)
+        and other.action_frame>=0 and (
+            other.state_name=='DAMAGE' and (other.action_id==238 or other.action_id==330)
+            or other.state_name=='GETUP' and (other.action_id==340 or other.action_id==344)
+                and other.action_frame<(close and 24 or 21))then
+        return guard('对手倒地，等待起身时机')
+    end
+    if close then
         return self:attack(moves.light,'pressure','近身轻攻击候选',me,topics)
     end
     if d<=1.7 and enabled(topics,'spacing')then

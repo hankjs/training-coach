@@ -306,4 +306,44 @@ test('a current verified cancel can take precedence over the forward readback',f
     eq(result.profile_id,'verified-cancel')
     eq(p.forward_pending,nil)
 end)
+local function ground_response(id,state,frame,change,distance)
+    local s=snap(1,distance or 1.5)
+    s.context={mode=3,cpu_level=7,network_battle=false}
+    local other=s.players[2]
+    other.action_id=id;other.action_frame=frame;other.state_name=state
+    if change then change(s,other)end
+    return Policy.new():decide(s,1,{spacing=true,pressure=true})
+end
+test('Ken landing and early get-up suppress blind normals, retaining late pressure',function()
+    for _,id in ipairs({238,330})do
+        eq(ground_response(id,'DAMAGE',id==238 and 13 or 0).relative_mask,10)
+    end
+    for _,id in ipairs({340,344})do
+        for _,frame in ipairs({0,5,20})do
+            eq(ground_response(id,'GETUP',frame).relative_mask,10)
+        end
+        eq(ground_response(id,'GETUP',21,nil,1.8).relative_mask,256)
+        eq(ground_response(id,'GETUP',25).relative_mask,130)
+    end
+end)
+test('get-up evidence does not override stun or generalize to other states and modes',function()
+    eq(ground_response(238,'DAMAGE',13,function(_,o)o.hitstun=8 end).topic,'pressure')
+    eq(ground_response(238,'DAMAGE',13,function(_,o)o.character=11 end).relative_mask,130)
+    eq(ground_response(238,'DAMAGE',13,function(s)s.context.mode=0 end).relative_mask,130)
+    eq(ground_response(238,'DAMAGE',13,function(s)s.context.network_battle=true end).relative_mask,130)
+    eq(ground_response(238,'DAMAGE',13,nil,2.8).relative_mask,4)
+    eq(ground_response(238,'GETUP',13).relative_mask,130)
+    eq(ground_response(340,'DAMAGE',5).relative_mask,130)
+    eq(ground_response(333,'GETUP',1).relative_mask,130)
+end)
+test('near guard clock runs during knockdown and preserves the observed frame 24 light',function()
+    local p=Policy.new()
+    for af=0,25 do
+        local s=snap(af+1,.8129912)
+        s.context={mode=3,cpu_level=7,network_battle=false}
+        local other=s.players[2]
+        other.action_id=344;other.action_frame=af;other.state_name='GETUP'
+        eq(p:decide(s,1,{pressure=true}).relative_mask,af<24 and 10 or af==24 and 18 or 0)
+    end
+end)
 print(passed..' passed')
