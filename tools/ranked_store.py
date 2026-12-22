@@ -315,6 +315,7 @@ def report_info(payload):
     if len(players) != 2:
         problems.append('missing_player_tracks')
     frame_counts = {}
+    discontinuities = []
     for player in players:
         actions = player.get('actions')
         inputs = player.get('inputs')
@@ -327,6 +328,26 @@ def report_info(payload):
               or (ranges and (actions[0][0] > ranges[0][0]
                               or actions[-1][0] + actions[-1][2] <= ranges[-1][1]))):
             problems.append(f'player_{player["player"]}_action_track_gap')
+            # Preserve inclusive source indices. Never fill gaps or infer the action.
+            changes = Counter()
+            for first, _, length in actions:
+                changes[first] += 1
+                changes[first + length] -= 1
+            if ranges:
+                changes[ranges[0][0]] += 0
+                changes[ranges[-1][1] + 1] += 0
+            if any(a[0] > b[0] for a, b in zip(actions, actions[1:])):
+                problems.append(f'player_{player["player"]}_action_track_out_of_order')
+            active = 0
+            points = sorted(changes)
+            for start, stop in zip(points, points[1:]):
+                active += changes[start]
+                if active == 1:
+                    continue
+                discontinuities.append({
+                    'side': player['player'], 'kind': 'gap' if active == 0 else 'overlap',
+                    'first': start, 'last': stop - 1,
+                    'round_indices': [i for i, (lo, hi) in enumerate(ranges) if lo < stop and hi >= start]})
         else:
             action_end = actions[-1][0] + actions[-1][2] - 1
             frame_counts[str(player['player'])] = sum(row[2] for row in actions)
@@ -347,6 +368,7 @@ def report_info(payload):
     return replay, {
         'character_ids': characters, 'source_timing': source['timing'],
         'source_sample_count': source['sample_count'], 'source_round_count': len(ranges),
+        'action_discontinuities': discontinuities,
         'source_action_frame_counts': frame_counts,
         'source_track_sha256': source_id(packed({
             'characters': characters, 'rounds': ranges,
@@ -413,11 +435,12 @@ class RankedStore:
         """Revalidate previously indexed development reports from the same source."""
         rows = self.db.execute('''SELECT reports.*, sources.path FROM reports
             JOIN sources ON sources.sha256=reports.source_sha256
-            WHERE instr(reports.row_json, '"source_track_sha256"')=0''').fetchall()
+            WHERE instr(reports.row_json, '"action_discontinuities"')=0
+               OR instr(reports.row_json, '"source_track_sha256"')=0''').fetchall()
         with self.db:
             for row in rows:
                 old = json.loads(row['row_json'])
-                if 'source_track_sha256' in old:
+                if 'action_discontinuities' in old and 'source_track_sha256' in old:
                     continue
                 try:
                     payload = read_local(Path(row['path']))

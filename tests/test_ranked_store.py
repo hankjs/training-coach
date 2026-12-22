@@ -108,6 +108,19 @@ class RankedStoreTests(unittest.TestCase):
         stats = self.store.progress([32])
         self.assertEqual(stats['unique_replays_by_status'], {'missing_or_conflicting_mode': 1})
 
+    def test_nested_and_unordered_intervals_never_create_false_gaps(self):
+        nested = report()
+        nested['timeline']['players'][0]['actions'] = [[1, 1, 30], [21, 2, 1]]
+        _, status = self.raw(nested)
+        self.assertEqual(status['action_discontinuities'], [
+            {'side': 1, 'kind': 'overlap', 'first': 21, 'last': 21, 'round_indices': [1]}])
+        reverse = report('BACKWARDS')
+        reverse['timeline']['players'][0]['actions'].reverse()
+        _, status = self.raw(reverse, 'reverse.json')
+        self.assertEqual(status['action_discontinuities'], [])
+        self.assertIn('player_1_action_track_out_of_order', status['missing'])
+        self.assertFalse(status['source_complete'])
+
     def test_partial_then_complete_then_tamper_then_recover(self):
         self.page(match())
         partial = report()
@@ -117,6 +130,8 @@ class RankedStoreTests(unittest.TestCase):
         self.assertTrue(status['can_reuse'])
         self.assertTrue(status['needs_complete_report'])
         self.assertIn('player_1_action_track_gap', status['missing'])
+        self.assertEqual(status['action_discontinuities'], [
+            {'side': 1, 'kind': 'gap', 'first': 21, 'last': 21, 'round_indices': [1]}])
         self.assertEqual(self.store.progress([32])['characters']['ingrid']['qualified_source_matches'], 0)
         complete, status = self.raw(report(), 'complete.json')
         self.assertEqual(status['local_path'], str(complete.resolve()))
