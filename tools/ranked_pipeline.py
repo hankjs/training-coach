@@ -190,12 +190,14 @@ def run(root, urls=(), *, url_files=(), offline=False, workers=fetch.DEFAULT_WOR
                     passes.append({'stage': stage, 'statuses': dict(batch)})
 
             collect('seeds', seed_jobs())
+            parse_cache = {}
             while not offline and not requester.stop.is_set():
                 links = {}
                 # build_queue holds a read transaction through its scan.
                 # Avoid blocking a simultaneous SQLite refresh commit.
                 with fetch.index_lock(folder):
-                    discovered = ranked_queue.build_queue(folder, character_ids=names, order='diversity')
+                    discovered = ranked_queue.build_queue(folder, character_ids=names, order='diversity',
+                                                          parse_cache=parse_cache)
                 for url in discovered:
                     replay = fetch.replay_id(url)
                     if replay not in seen:

@@ -5,7 +5,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
+from tools import ranked_queue
 from tools.ranked_queue import Candidate, build_queue, prioritize
 from tools.ranked_store import RankedStore
 from tools.ranked_fetch import DB_NAME, write_record
@@ -95,16 +97,50 @@ class RankedQueueTests(unittest.TestCase):
         unranked = group([game(ANCHOR), game(OTHER)], first=player('1000000001', 32),
                          second=player('1000000002', 10))
         self.page(ANCHOR, [unranked], ready=True)
-        self.assertEqual(build_queue(self.root), [])
+        cache = {}
+        self.assertEqual(build_queue(self.root, parse_cache=cache), [])
         ladder = self.root / 'ranks.json'
         ladder.write_text(json.dumps({'fighterId': '1000000001',
                                      'ladderPositions': {'characters': [{'characterId': 32, 'rank': 2}]}}))
         self.store.ingest_ranking(ladder, 'https://sfstats.app/players/player-a-1000000001')
-        self.assertEqual(build_queue(self.root), [url(OTHER)])
+        self.assertEqual(build_queue(self.root, parse_cache=cache), [url(OTHER)])
         contradictory = self.root / 'conflict.json'
         contradictory.write_text(json.dumps(match(OTHER, p1=player('1000000003', 32, 3))))
         self.store.ingest_page(contradictory, 'https://sfstats.app/best-matches')
-        self.assertEqual(build_queue(self.root), [])
+        self.assertEqual(build_queue(self.root, parse_cache=cache), [])
+
+    def test_parse_cache_avoids_redecode_but_hashes_and_filters_every_pass(self):
+        anchor = self.page(ANCHOR, [group([game(ANCHOR), game(OTHER)])], ready=True).resolve()
+        original = anchor.read_bytes()
+        cache = {}
+        with (patch.object(ranked_queue, 'read_local', wraps=ranked_queue.read_local) as read,
+              patch.object(ranked_queue, 'parse_source', wraps=ranked_queue.parse_source) as parse):
+            self.assertEqual(build_queue(self.root, parse_cache=cache), [url(OTHER)])
+            self.assertEqual([call.args[0] for call in read.call_args_list], [anchor])
+            self.assertEqual(parse.call_count, 1)
+            read.reset_mock()
+            self.assertEqual(build_queue(self.root, parse_cache=cache), [url(OTHER)])
+            self.assertEqual([call.args[0] for call in read.call_args_list], [anchor])
+            self.assertEqual(parse.call_count, 1)
+
+            # A cached parse must never authenticate a changed source.
+            anchor.write_text('<html></html>')
+            self.assertEqual(build_queue(self.root, parse_cache=cache), [])
+            anchor.write_bytes(original)
+            self.assertEqual(build_queue(self.root, parse_cache=cache), [url(OTHER)])
+            self.assertEqual(parse.call_count, 1)
+
+            # Availability is recomputed from all currently verified sources.
+            blocked = self.page('ANCHOR002', [group([game('ANCHOR002'), game(OTHER, availability='old')])])
+            self.assertEqual(build_queue(self.root, parse_cache=cache), [])
+            self.assertEqual(parse.call_count, 2)
+            blocked.unlink()
+            self.assertEqual(build_queue(self.root, parse_cache=cache), [url(OTHER)])
+            self.assertEqual(parse.call_count, 2)
+
+            # Omitting the caller's cache is the independent full-parse path.
+            self.assertEqual(build_queue(self.root), [url(OTHER)])
+            self.assertEqual(parse.call_count, 3)
 
     def test_missing_or_changed_saved_source_cannot_seed_queue(self):
         raw_page = self.page(ANCHOR, [group([game(ANCHOR), game(OTHER)])])

@@ -151,8 +151,12 @@ class RankedPipelineTests(unittest.TestCase):
         with patch.object(pipeline.ranked_queue, 'build_queue', wraps=pipeline.ranked_queue.build_queue) as queue:
             result = self.inventory()
         self.assertEqual(queue.call_count, 3)
+        parse_cache = queue.call_args_list[0].kwargs['parse_cache']
+        self.assertEqual(len(parse_cache), 3)
         for call in queue.call_args_list:
-            self.assertEqual(call.kwargs, {'character_ids': ['ingrid'], 'order': 'diversity'})
+            self.assertEqual(call.kwargs['character_ids'], ['ingrid'])
+            self.assertEqual(call.kwargs['order'], 'diversity')
+            self.assertIs(call.kwargs['parse_cache'], parse_cache)
         self.assertEqual(result['cache'], {'restored_cache': 1})
         self.assertEqual(result['requests'], 2)
         self.assertGreaterEqual(starts[1] - starts[0], 0.48)

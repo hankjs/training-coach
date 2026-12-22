@@ -33,18 +33,50 @@ class Candidate:
     eligible: dict
 
 
+@dataclass
+class ParsedSource:
+    """Source-only facts, without any cohort or availability decision."""
+
+    canonical: str | None
+    matches: list
+    ranks: list
+    groups: list
+
+
 class ReadOnlyStore(RankedStore):
-    def __init__(self, db_path):
+    def __init__(self, db_path, parse_cache=None):
         uri = Path(db_path).resolve().as_uri() + '?mode=ro'
         self.db = sqlite3.connect(uri, uri=True, timeout=30)
         self.db.row_factory = sqlite3.Row
         self.db.execute('BEGIN')
         self.validity = {}
+        self.parse_cache = {} if parse_cache is None else parse_cache
 
     def _source_valid(self, sha):
         if sha not in self.validity:
-            self.validity[sha] = super()._source_valid(sha)
+            row = self.db.execute('SELECT * FROM sources WHERE sha256=?', (sha,)).fetchone()
+            if row is None:
+                self.validity[sha] = False
+                return False
+            path = Path(row['path'])
+            try:
+                payload = read_local(path)
+                valid = source_id(payload) == sha
+            except (OSError, ValueError):
+                valid = False
+            self.validity[sha] = valid
+            if (valid and is_replay_source(row) and sha not in self.parse_cache):
+                try:
+                    self.parse_cache[sha] = parse_source(payload)
+                except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+                    self.parse_cache[sha] = None
         return self.validity[sha]
+
+    def replay_source(self, source):
+        sha = source['sha256']
+        if self._source_valid(sha):
+            return self.parse_cache.get(sha)
+        return None
 
 
 def source_replay_id(url):
@@ -58,6 +90,27 @@ def source_replay_id(url):
         return replay_id(url)
     except FetchFailure:
         return None
+
+
+def is_replay_source(source):
+    return (Path(source['path']).suffix.lower() in ('.html', '.htm')
+            and (not source['url'] or source_replay_id(source['url']) is not None))
+
+
+def parse_source(payload):
+    """Retain only fields used by eligibility checks, not the large replay report."""
+    _, matches, ranks = page_rows(payload)
+    groups = []
+    game_fields = ('replayId', 'aCharacterId', 'bCharacterId', 'href', 'availability', 'queued')
+    for group in dictionaries(page_values(payload)):
+        if (integer(group.get('battleTypeId')) != 1 or not isinstance(group.get('a'), dict)
+                or not isinstance(group.get('b'), dict) or not isinstance(group.get('games'), list)):
+            continue
+        games = [{key: game[key] for key in game_fields if key in game}
+                 for game in group['games'] if isinstance(game, dict)]
+        groups.append({'a': {'fighterId': group['a'].get('fighterId')},
+                       'b': {'fighterId': group['b'].get('fighterId')}, 'games': games})
+    return ParsedSource(SourceHTML(payload).canonical, matches, ranks, groups)
 
 
 def exact_url(game):
@@ -98,25 +151,21 @@ def eligible_players(players, rank_keys, characters):
     return dict(eligible)
 
 
-def source_candidates(payload, anchor, metadata, rank_keys, qualified, characters):
+def source_candidates(parsed, anchor, metadata, rank_keys, qualified, characters):
     """Only use available games from the same set containing the source replay."""
     candidates = []
     blocked = set()
-    _, local_matches, local_ranks = page_rows(payload)
     local_metadata = defaultdict(list)
-    for replay, row in local_matches:
+    for replay, row in parsed.matches:
         local_metadata[replay].append(row)
-    rank_keys = rank_keys | {(uid, char) for uid, char, rank, _, basis in local_ranks
+    rank_keys = rank_keys | {(uid, char) for uid, char, rank, _, basis in parsed.ranks
                              if 1 <= rank <= 50 and not basis.endswith('-marked-outdated')}
 
     def pair_for(replay, row):
         return verified_pair(metadata.get(replay, []) + local_metadata[replay] + [row])
 
-    for group in dictionaries(page_values(payload)):
-        if (integer(group.get('battleTypeId')) != 1 or not isinstance(group.get('a'), dict)
-                or not isinstance(group.get('b'), dict) or not isinstance(group.get('games'), list)):
-            continue
-        games = [game for game in group['games'] if isinstance(game, dict)]
+    for group in parsed.groups:
+        games = group['games']
         anchors = [game for game in games if game.get('replayId') == anchor]
         if len(anchors) != 1 or ('href' in anchors[0] and not exact_url(anchors[0])):
             continue
@@ -169,21 +218,17 @@ def saved_candidates(store, characters, progress):
     conflicts = set()
     blocked = set()
     for source in store.db.execute('SELECT * FROM sources ORDER BY sha256'):
-        path = Path(source['path'])
-        if path.suffix.lower() not in ('.html', '.htm'):
-            continue
-        url = source['url']
-        if url and source_replay_id(url) is None:
+        if not is_replay_source(source):
             continue
         try:
-            payload = read_local(path)
-            if source_id(payload) != source['sha256']:
+            parsed = store.replay_source(source)
+            if parsed is None:
                 continue
-            canonical = SourceHTML(payload).canonical
-            anchor = source_replay_id(url or canonical)
+            canonical = parsed.canonical
+            anchor = source_replay_id(source['url'] or canonical)
             if not anchor or (canonical and source_replay_id(canonical) != anchor):
                 continue
-            candidates, source_blocked = source_candidates(payload, anchor, metadata, rank_keys, qualified, characters)
+            candidates, source_blocked = source_candidates(parsed, anchor, metadata, rank_keys, qualified, characters)
             blocked.update(source_blocked)
             for candidate in candidates:
                 prior = by_replay.get(candidate.replay)
@@ -237,8 +282,11 @@ def prioritize(candidates, progress, *, order='gap', limit=None):
     return queued
 
 
-def build_queue(root, *, character_ids=None, order='gap', limit=None):
-    """Return an ordered list of replay URLs; all file/database operations are reads."""
+def build_queue(root, *, character_ids=None, order='gap', limit=None, parse_cache=None):
+    """Return replay URLs after checking all source hashes. An optional caller-owned
+    in-memory parse cache avoids repeated decoding across discovery passes. Omit it
+    to perform a full fresh parse; all file/database operations are reads.
+    """
     if order not in ('gap', 'diversity') or (limit is not None and limit < 0):
         raise ValueError('Expected gap/diversity ordering and a non-negative limit.')
     characters = set(PURCHASED_NAMES if character_ids is None else
@@ -250,7 +298,7 @@ def build_queue(root, *, character_ids=None, order='gap', limit=None):
     if not db_path.is_file():
         raise ValueError(f'Ranked database does not exist: {db_path}')
     cache = root / 'fetch-cache'
-    with ReadOnlyStore(db_path) as store:
+    with ReadOnlyStore(db_path, parse_cache) as store:
         progress = store.progress(sorted(characters))
         candidates = []
         for candidate in saved_candidates(store, characters, progress):
