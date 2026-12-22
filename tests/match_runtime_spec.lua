@@ -162,3 +162,28 @@ test('keyboard takeover need not wait for keyboard release after View down',func
     assert(live:deliver(live:request(88,0),6)==nil)
     assert(not live:owns_input(0))
 end)
+test('neutral profile gets its second observation before any fallback attack',function()
+    local f=setup(3,false)
+    local live=f.live
+    live.r.profiles={current=function()return {neutral={sample=true}}end}
+    assert(live:enable('auto'))
+    local function send()return live:deliver(assert(live:request(88,0)),0)end
+    local seen=0
+    function live.adviser:update(s,side)
+        seen=seen+1
+        if seen==1 then return end
+        return {side=1,topic='spacing',frame=s.frame,
+            _binding={frame=s.frame,battle_instance=s.battle_instance,segment_key=s.segment_key,
+                round=s.round,mode=3,build=build,own_character=32,own_style='modern',
+                opponent_character=10,opponent_style='classic',opponent_action=1,opponent_action_frame=s.frame},
+            options={{command='弱',feasibility={applicable=true,runtime_verified=true,profile_id='spacing-01'},
+                plan={runtime_verified=true,build=build,character=32,style='modern',
+                    steps={{relative_mask=16,frames=2},{relative_mask=0,frames=1}}}}}}
+    end
+    assert(not send());assert(not send());assert(not send());assert(seen==1)
+    f.frame=2;assert(send()==16 and live.decision.profile_id=='spacing-01')
+    f.frame=3;assert(send()==16 and live.decision.profile_id=='spacing-01')
+    f.frame=4;assert(not send())
+    f.frame=7;live.adviser.update=function()end
+    assert(not send() and not live.decision.profile_id)
+end)

@@ -3,6 +3,7 @@ local Adapter=require('FootworkCoach/adapter')
 local Context=require('FootworkCoach/match_context')
 local Controls=require('FootworkCoach/controls')
 local Adviser=require('FootworkCoach/lesson_adviser')
+local Observer=require('FootworkCoach/lesson_observer')
 local Policy=require('FootworkCoach/match_policy')
 local Executor=require('FootworkCoach/executor')
 local U=require('FootworkCoach/util')
@@ -62,11 +63,20 @@ function Live:observe(s)
     end
     local topics=self.r.config.topics
     local point=self.adviser:update(s,c.side,topics,true)
-    local decision=self.policy:decide(s,c.side,topics,point)
+    -- Neutral distance contracts compare two positions. An immediate generic
+    -- attack would occupy the very frame on which that comparison is ready.
+    local profiles=self.r.profiles
+    local warmup=not self.last and not point and topics.spacing and profiles and profiles.current
+        and Observer.free(me) and Observer.free(s.players[3-c.side])
+        and next(profiles:current(s,c.side).neutral or {})~=nil
+    local decision
+    if warmup then
+        decision={relative_mask=0,topic='spacing',command='停步',reason='核对双方移动与本机距离记录'}
+    else decision=self.policy:decide(s,c.side,topics,point) end
     self.last=s;self.decision=decision
     self.value=decision and M.digital(decision.relative_mask,me.facing_right,me.style) or nil
     if decision then self.display={row=decision,frame=s.frame,right=me.facing_right} end
-    if self.on_sample then self.on_sample(s,decision,c) end
+    if self.on_sample then self.on_sample(s,decision,c,point) end
     return self.value
 end
 local function shortcut(mask)

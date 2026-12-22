@@ -24,7 +24,8 @@ test('modern and classic have distinct native masks and release',function()
     eq(decide(classic,1,1.5,'classic').relative_mask,258)
     eq(decide(modern,1,1.5).relative_mask,130)
     eq(decide(modern,2,1.5).relative_mask,0)
-    eq(decide(modern,3,1.5).relative_mask,130)
+    eq(decide(modern,3,1.5).relative_mask,10)
+    eq(decide(modern,4,1.5).relative_mask,130)
 end)
 test('current side and facing remain relative',function()
     local p=Policy.new();local s=snap(1,2.2,'modern',2)
@@ -105,5 +106,73 @@ test('enemy pressure, damage and projectile observations are guarded',function()
     s.frame=2;s.players[2].state_name='STAND';s.players[1].hp=9000;s.players[1].hitstun=10
     eq(p:decide(s,1).relative_mask,10)
     s=snap(3,3.0);s.objects={known=true,count=1};eq(p:decide(s,1).relative_mask,10)
+end)
+test('Ken 982 approaching at frame 18 is not a whiff',function()
+    local s=snap(218,1.086)
+    s.context.mode=3
+    local o=s.players[2]
+    o.state_name='SPECIAL';o.action_id=982;o.action_frame=18;o.action_total=95;o.y=0.039
+    eq(Policy.new():decide(s,1).relative_mask,10)
+    o.y=0.25;o.action_frame=20
+    eq(Policy.new():decide(s,1).relative_mask,8)
+end)
+test('normal recovery requires matching separation evidence for a whiff attempt',function()
+    local s=snap(1,1.5)
+    s.objects={known=true,count=0}
+    local o=s.players[2];o.state_name='ATCK';o.action_id=604;o.action_frame=20;o.action_total=40
+    local b={battle_instance=s.battle_instance,segment_key=s.segment_key,round=s.round,
+        mode=0,build=s.build_label,frame=s.frame,own_character=32,own_style='modern',opponent_character=10,
+        opponent_style='classic',opponent_action=604,opponent_action_frame=20}
+    local point={side=1,topic='whiff',frame=s.frame,_binding=b,options={}}
+    local function check(mask)eq(Policy.new():decide(s,1,nil,point).relative_mask,mask)end
+    check(10)
+    point.geometry={basis='all_source_active_frames_observed',contact_observed=false,overlap=false,active_samples=3}
+    check(130);point.geometry.overlap=true;check(10)
+    point.geometry.overlap=false;b.frame=2;check(10)
+    b.frame=1;s.objects.count=1;check(10)
+end)
+test('a second move cannot supersede an in-flight modern attack',function()
+    local p=Policy.new()
+    eq(decide(p,1068,1.9).relative_mask,256)
+    eq(decide(p,1069,1.5).relative_mask,0)
+    eq(decide(p,1070,1.5).relative_mask,10)
+    local s=snap(1071,1.5);s.players[1].state_name='ATCK';s.players[1].action_id=618
+    eq(p:decide(s,1).relative_mask,10)
+    eq(p.pending,nil)
+end)
+test('falling in hit reaction is not an incoming jump',function()
+    local p=Policy.new();local s=snap(1,1.4)
+    local o=s.players[2];o.y=1.3;o.action_id=238;o.state_name='DAMAGE'
+    p:decide(s,1);s.frame=2;o.y=1
+    eq(p:decide(s,1).relative_mask,8)
+end)
+test('counter timing includes measured extra live delay and excludes ties',function()
+    local s=snap(1,1);s.context={mode=3,network_battle=false,cpu_level=7}
+    local f={applicable=true,runtime_verified=true,window_frames=12,slack_frames=2,profile_id='block-test'}
+    local point={side=1,frame=1,topic='punish',_binding={battle_instance=10,segment_key='match:1',
+        round=1,mode=3,build=s.build_label,frame=1,own_character=32,own_style='modern',
+        opponent_character=10,opponent_style='classic',opponent_action=1,opponent_action_frame=1},
+        options={{feasibility=f,plan={runtime_verified=true,build=s.build_label,character=32,style='modern',
+        steps={{relative_mask=16,frames=1}}}}}}
+    local function id()return Policy.new():decide(s,1,nil,point).profile_id end
+    eq(id(),nil);f.slack_frames=3;eq(id(),'block-test')
+    s.context.cpu_level=nil;eq(id(),nil)
+end)
+test('measured throw tech binds both participants and only starts on catch entry',function()
+    local function play(id,level)
+        local p=Policy.new();local s=snap(1,1)
+        s.context={mode=3,network_battle=false,cpu_level=level}
+        local a,b=s.players[1],s.players[2]
+        a.input_relative=10;b.action_id=id;b.action_frame=3;b.state_name='ATCK'
+        p:decide(s,1)
+        s.frame=2;a.action_id=721;a.action_frame=0;a.state_name='HOLD';a.hitstop=6
+        b.action_id=720;b.action_frame=0;b.state_name='CATCH';b.hitstop=6
+        local d=p:decide(s,1)
+        s.frame=3;a.hitstop=5;b.hitstop=5
+        local second=p:decide(s,1)
+        eq(second.relative_mask,d.relative_mask)
+        return d.relative_mask
+    end
+    eq(play(715,7),144);eq(play(715,nil),10);eq(play(716,7),10)
 end)
 print(passed..' passed')

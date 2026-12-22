@@ -33,7 +33,7 @@ function P:reset()
     self.frame=nil;self.me=nil;self.other=nil;self.binding=nil;self.cached=nil;self.sequence=nil
     self.last_attack=nil;self.hit_frame=nil;self.last_shot=nil;self.last_retreat=nil;self.last_guard=nil
     self.last_impact=nil;self.last_cancel=nil;self.contact=nil;self.guard_until=nil;self.retreat_until=nil
-    self.heavy_start=nil
+    self.heavy_start=nil;self.pending=nil
 end
 function P:next_step(me,topics)
     local q=self.sequence
@@ -46,14 +46,22 @@ function P:next_step(me,topics)
     local _,relative=Executor.masks(step,me.facing_right)
     q.elapsed=q.elapsed+1
     if q.elapsed>=step.frames then q.index=q.index+1;q.elapsed=0 end
-    return output(relative,q.topic,q.command,q.reason)
+    if relative>=16 and not q.cancel then
+        -- A button can still be travelling through BattleInputLayer after
+        -- its release step. Do not start a second attack in that interval.
+        self.pending={frame=self.frame,right=me.facing_right,style=me.style}
+    end
+    local row=output(relative,q.topic,q.command,q.reason)
+    row.profile_id=q.profile_id
+    return row
 end
-function P:start(plan,topic,command,reason,me,topics)
+function P:start(plan,topic,command,reason,me,topics,profile_id)
     if not Executor.validate(plan)then return nil end
     local total=0
     for _,step in ipairs(plan.steps)do total=total+step.frames end
     if total>120 then return nil end
-    self.sequence={plan=plan,index=1,elapsed=0,topic=topic,command=command,reason=reason,facing=me.facing_right}
+    self.sequence={plan=plan,index=1,elapsed=0,topic=topic,command=command,reason=reason,facing=me.facing_right,
+        profile_id=profile_id,cancel=not Observer.free(me)}
     self.last_attack=self.frame;self.contact=nil;self.hit_frame=nil
     return self:next_step(me,topics)
 end
@@ -62,6 +70,19 @@ function P:attack(command,topic,reason,me,topics)
     local plan=type(command[1])=='number'and {steps={{relative_mask=command[1],frames=1},{relative_mask=0,frames=1}}}
         or Commands.classic(command[1])
     return self:start(plan,topic,command[2],reason,me,topics)
+end
+-- Measured on build 26450656 in offline 1v1 against the classic level-8 CPU.
+-- Input sampled at T appears on the player at T+3. The training trace starts
+-- at trigger+1, so only two additional frames count against its timing slack.
+local function calibrated(s,side,me,other)
+    local c=s.context
+    return c and c.mode==3 and c.network_battle==false and c.cpu_level==7 and side==1
+        and me.character==32 and me.style=='modern' and other.character==10 and other.style=='classic'
+        and s.build_label==build
+end
+local function fits_window(f,s,side,me,other)
+    if f.window_frames==nil then return true end
+    return calibrated(s,side,me,other) and U.finite(f.slack_frames) and f.slack_frames>2
 end
 local function point_matches(s,side,point,me,other)
     local b=type(point)=='table'and point._binding
@@ -79,8 +100,9 @@ function P:verified(s,side,topics,point,me,other)
     for _,option in ipairs(point.options)do
         local f,p=option.feasibility,option.plan
         if f and f.applicable==true and f.runtime_verified==true and p and p.runtime_verified==true
-            and p.build==s.build_label and p.character==me.character and p.style==me.style then
-            local decision=self:start(p,point.topic,option.command or option.title or '本机方案','当前条件匹配本机输入方案',me,topics)
+            and p.build==s.build_label and p.character==me.character and p.style==me.style
+            and fits_window(f,s,side,me,other) then
+            local decision=self:start(p,point.topic,option.command or option.title or '本机方案','当前条件匹配本机输入方案',me,topics,f.profile_id)
             if decision then return decision end
         end
     end
@@ -102,9 +124,24 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
     else self.heavy_start=nil end
     local contact=Contact.classify(other,old_other)
     local received=Contact.classify(me,old_me)
-    if received=='hit'or me.hitstun~=0 or me.blockstun~=0 or not faced then
-        self.sequence=nil;self.hit_frame=nil;return guard('受击、防御硬直或转向，保持防守',airborne)
+    -- Two independent +7 training probes (raw SHA prefixes 3b9b78556eec,
+    -- 65df6bec74e8) produced 320/321. Use the first catch frame only.
+    if calibrated(s,side,me,other) and enabled(topics,'pressure') and old_other
+        and old_other.action_id==715 and old_other.action_frame==3
+        and me.action_id==721 and me.state_name=='HOLD' and me.action_frame==0 and me.hitstop==6
+        and other.action_id==720 and other.state_name=='CATCH' and other.action_frame==0 and other.hitstop==6
+        and me.facing_right and other.facing_right==false and me.hitstun==0 and me.blockstun==0
+        and me.input_relative==10 then
+        self.pending=nil
+        return self:start({steps={{relative_mask=144,frames=2},{relative_mask=0,frames=1}}},
+            'pressure','弱 + 中','肯普通投已抓住，按实测时机拆投',me,topics,'throw-tech-3b9b78556eec-65df6bec74e8')
     end
+    if received=='hit'or me.hitstun~=0 or me.blockstun~=0 or not faced then
+        self.pending=nil;self.sequence=nil;self.hit_frame=nil;return guard('受击、防御硬直或转向，保持防守',airborne)
+    end
+    local pending=self.pending
+    if pending and (not ready or pending.right~=me.facing_right or pending.style~=me.style
+        or s.frame-pending.frame>=(me.style=='modern' and 3 or 2))then self.pending=nil end
     if contact and self.last_attack and s.frame-self.last_attack<=120 and me.state_name=='ATCK'then
         self.contact=Contact.merge(self.contact,contact)
         if contact=='hit'then self.hit_frame=s.frame elseif contact~='hit'then self.hit_frame=nil end
@@ -129,6 +166,7 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
             'confirm',modern.super[2],'站重击已观察到命中，按资源条件尝试取消',me,topics)
     end
     if not ready then return guard('自身动作未结束，预备防守',airborne)end
+    if self.pending then return guard('等待上次出招读回',airborne)end
     local exact=self:verified(s,side,topics,point,me,other)
     if exact then return exact end
     local drive=me.drive
@@ -139,7 +177,7 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
         return self:attack(moves.impact,'impact','观察到肯 DI 起手，保有至少两格斗气，尝试返 DI',me,topics)
     end
     if airborne then
-        if moves and enabled(topics,'air')and descending and d<=1.85 and other.y<1.7 then
+        if moves and enabled(topics,'air')and other.state_name~='DAMAGE' and other.hitstun==0 and descending and d<=1.85 and other.y<1.7 then
             return self:attack(moves.anti,'air','对手正在近身下降，尝试对空',me,topics)
         end
         return guard('对手在空中，站防等待',true)
@@ -164,9 +202,16 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
         if d<=1.25 and just_blocked and remaining(other)>=8 and enabled(topics,'punish')then
             return self:attack(moves.light,'punish','防御已结束，对手仍在动作中，尝试快速反击',me,topics)
         end
-        if d<=1.65 and remaining(other)>=16 and U.finite(other.action_frame)and other.action_frame>=18
-            and enabled(topics,'whiff')then
-            return self:attack(moves.medium,'whiff','对手较晚动作帧且仍有动画，尝试截收招',me,topics)
+        -- Ken 982 is still approaching at frame 18. Animation length alone
+        -- cannot establish that an attack has already missed.
+        local geometry=point and point.geometry
+        if other.state_name=='ATCK' and d<=1.65 and remaining(other)>=16
+            and enabled(topics,'whiff') and point_matches(s,side,point,me,other)
+            and point.topic=='whiff' and geometry and geometry.basis=='all_source_active_frames_observed'
+            and geometry.overlap==false and geometry.contact_observed==false
+            and U.finite(geometry.active_samples) and geometry.active_samples>0
+            and s.objects and s.objects.known==true and s.objects.count==0 then
+            return self:attack(moves.medium,'whiff','有效帧内未观察到接触，尝试截收招',me,topics)
         end
         return guard('对手正在出招，优先防守')
     end
