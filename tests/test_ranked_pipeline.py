@@ -7,13 +7,14 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
-from threading import Event, Lock
+from threading import Event, Lock, get_ident
 import time
 import unittest
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
 from tools import ranked_pipeline as pipeline
+from tools.archive_io import digest
 from tools.ranked_fetch import fetch_replays, replay_id
 from tools.ranked_store import RankedStore
 from tests.test_ranked_queue import ANCHOR, OTHER, game, group, url
@@ -167,6 +168,122 @@ class RankedPipelineTests(unittest.TestCase):
         self.assertEqual(json.loads((self.folder / 'progress.json').read_bytes())['unique_stored_tracks'], 3)
         self.assertEqual(self.inventory()['requests'], 0)
         self.assertEqual(self.download.call_count, 2)
+
+    def test_preparse_incremental_during_seeds_and_join_before_queue(self):
+        self.cache(ANCHOR)
+        original_preparse = pipeline.ranked_queue.preparse_sources
+        original_queue = pipeline.ranked_queue.build_queue
+        first, second, joined = Event(), Event(), Event()
+        main_thread = get_ident()
+        warmed = []
+        anchor_sha, other_sha = digest(page(ANCHOR)), digest(page(OTHER))
+
+        def preparse(folder, parse_cache, stop):
+            self.assertNotEqual(get_ident(), main_thread)
+            self.assertEqual(folder, self.folder.resolve())
+            added = original_preparse(folder, parse_cache, stop)
+            warmed.append((parse_cache, frozenset(parse_cache), added))
+            if anchor_sha in parse_cache:
+                first.set()
+            if other_sha in parse_cache:
+                second.set()
+                self.assertTrue(stop.wait(5))
+                joined.set()
+            return added
+
+        def download(link):
+            replay = replay_id(link)
+            self.assertTrue((first if replay == OTHER else second).wait(5))
+            self.assertFalse(joined.is_set())
+            return page(replay)
+
+        def build(folder, **kwargs):
+            self.assertTrue(joined.is_set())
+            self.assertTrue(warmed)
+            self.assertIs(kwargs['parse_cache'], warmed[0][0])
+            self.assertIn(other_sha, kwargs['parse_cache'])
+            return original_queue(folder, **kwargs)
+
+        self.download.side_effect = download
+        with patch.object(pipeline, 'PREPARSE_INTERVAL', 0.02), patch.object(
+                pipeline.ranked_queue, 'preparse_sources', preparse), patch.object(
+                pipeline.ranked_queue, 'build_queue', build):
+            result = self.inventory(url(OTHER), url(LAST), preparse=True)
+        self.assertEqual(result['requests'], 2)
+        self.assertEqual(result['unique_stored_tracks'], 3)
+        self.assertTrue(any(snapshot == {anchor_sha} for _, snapshot, _ in warmed))
+        self.assertTrue(any(snapshot == {anchor_sha, other_sha} for _, snapshot, _ in warmed))
+        self.assertEqual(sum(added for _, _, added in warmed), 2)
+
+    def test_preparse_short_offline_and_default_runs_do_not_scan(self):
+        self.download.side_effect = lambda link: page(replay_id(link))
+        with patch.object(pipeline.ranked_queue, 'preparse_sources') as warm:
+            self.assertEqual(self.inventory(url(ANCHOR), preparse=True)['requests'], 1)
+            self.assertEqual(self.inventory(offline=True, preparse=True)['requests'], 0)
+            self.assertEqual(self.inventory(preparse=True)['requests'], 0)
+            self.assertEqual(self.inventory(url(OTHER))['requests'], 1)
+        warm.assert_not_called()
+
+    def test_preparse_failure_falls_back_to_formal_discovery(self):
+        attempted = Event()
+
+        def preparse(*args, **kwargs):
+            attempted.set()
+            raise OSError('optional preparse failed')
+
+        def download(link):
+            self.assertTrue(attempted.wait(5))
+            replay = replay_id(link)
+            return page(replay, OTHER) if replay == ANCHOR else page(replay)
+
+        self.download.side_effect = download
+        with patch.object(pipeline, 'PREPARSE_INTERVAL', 0.02), patch.object(
+                pipeline.ranked_queue, 'preparse_sources', preparse), self.assertLogs(
+                pipeline.__name__, 'WARNING') as logged:
+            result = self.inventory(url(ANCHOR), preparse=True)
+        self.assertIn('optional preparse failed', logged.output[0])
+        self.assertEqual(result['requests'], 2)
+        self.assertEqual(result['unique_stored_tracks'], 2)
+        self.assertEqual(result['issues'], [])
+
+    def test_preparse_joins_on_seed_exception_and_rate_limit(self):
+        for error in (KeyboardInterrupt(), HTTPError(url(ANCHOR), 429, 'Too Many Requests', {}, None)):
+            with self.subTest(error=type(error).__name__):
+                entered, stopped = Event(), Event()
+
+                def preparse(folder, parse_cache, stop):
+                    entered.set()
+                    self.assertTrue(stop.wait(5))
+                    stopped.set()
+                    return 0
+
+                def download(link):
+                    self.assertTrue(entered.wait(5))
+                    raise error
+
+                self.download.side_effect = download
+                with patch.object(pipeline, 'PREPARSE_INTERVAL', 0.02), patch.object(
+                        pipeline.ranked_queue, 'preparse_sources', preparse), patch.object(
+                        pipeline.ranked_queue, 'build_queue') as build:
+                    if isinstance(error, KeyboardInterrupt):
+                        with self.assertRaises(KeyboardInterrupt):
+                            self.inventory(url(ANCHOR), preparse=True)
+                    else:
+                        result = self.inventory(url(ANCHOR), preparse=True)
+                        self.assertTrue(result['rate_limited'])
+                        self.assertEqual(result['requests'], 1)
+                self.assertTrue(stopped.is_set())
+                build.assert_not_called()
+
+    def test_cli_gzip_and_preparse_are_optional(self):
+        cli = ['ranked_pipeline', str(self.root), url(ANCHOR)]
+        summary = {'issues': [], 'rate_limited': False}
+        for flags in ([], ['--gzip', '--preparse']):
+            with self.subTest(flags=flags), patch.object(sys, 'argv', cli + flags), patch.object(
+                    pipeline, 'run', return_value=summary) as run, patch('builtins.print'):
+                self.assertEqual(pipeline.main(), 0)
+            self.assertIs(run.call_args.kwargs['downloader'], pipeline.fetch.download_page_gzip if flags else None)
+            self.assertEqual(run.call_args.kwargs['preparse'], bool(flags))
 
     def test_files_aliases_failure_isolation_and_retry_only_explicit(self):
         source = self.root / 'seeds.txt'

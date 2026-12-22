@@ -2,13 +2,15 @@
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 import fcntl
 import json
+import logging
 import math
 from pathlib import Path
 import re
 import sqlite3
-from threading import Event, Lock
+from threading import Event, Lock, Thread
 import time
 
 from . import ranked_fetch as fetch, ranked_queue, ranked_tracks
@@ -17,6 +19,7 @@ from .ranked_store import SFSTATS_CHARACTERS, normalized_name
 
 DEFAULT_INTERVAL = 1.0
 MIN_INTERVAL = 0.5
+PREPARSE_INTERVAL = 120.0
 
 
 def seed_links(urls, files):
@@ -111,8 +114,35 @@ def _collect(store, cache, links, requester, workers, retry_failed):
             raise
 
 
+@contextmanager
+def _preparse_during(folder, parse_cache, enabled):
+    """Warm a caller-owned cache during longer seed runs and hand it back joined."""
+    if not enabled:
+        yield
+        return
+    stop = Event()
+
+    def warm():
+        # Short seed batches finish before the first scan. Only touch source
+        # files outside the index lock, and leave final validation to build_queue.
+        while not stop.wait(PREPARSE_INTERVAL):
+            try:
+                ranked_queue.preparse_sources(folder, parse_cache, stop=stop)
+            except Exception as exc:
+                logging.getLogger(__name__).warning('Ranked source preparse stopped: %s', exc)
+                return
+
+    thread = Thread(target=warm, name='ranked-preparse')
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join()
+
+
 def run(root, urls=(), *, url_files=(), offline=False, workers=fetch.DEFAULT_WORKERS,
-        interval=DEFAULT_INTERVAL, retry_failed=False, downloader=None):
+        interval=DEFAULT_INTERVAL, retry_failed=False, downloader=None, preparse=False):
     """Use the build archive root containing derived/roster.json and ranked/."""
     if type(workers) is not int or not 1 <= workers <= fetch.MAX_WORKERS:
         raise ValueError(f'Expected 1 to {fetch.MAX_WORKERS} workers.')
@@ -189,8 +219,9 @@ def run(root, urls=(), *, url_files=(), offline=False, workers=fetch.DEFAULT_WOR
                 if batch:
                     passes.append({'stage': stage, 'statuses': dict(batch)})
 
-            collect('seeds', seed_jobs())
             parse_cache = {}
+            with _preparse_during(folder, parse_cache, preparse and not offline and bool(seeds)):
+                collect('seeds', seed_jobs())
             while not offline and not requester.stop.is_set():
                 links = {}
                 # build_queue holds a read transaction through its scan.
@@ -227,10 +258,13 @@ def main():
                         help='Seconds between request starts (default 1.0, minimum 0.5)')
     parser.add_argument('--offline', action='store_true', help='Only consume local cache and refresh indexes')
     parser.add_argument('--retry-failed', action='store_true', help='Retry failed/partial explicit seeds only')
+    parser.add_argument('--preparse', action='store_true', help='Warm source parsing during long seed downloads')
+    parser.add_argument('--gzip', action='store_true', help='Negotiate gzip transport for public requests')
     args = parser.parse_intermixed_args()
     try:
         summary = run(args.root, args.urls, url_files=args.url_file, offline=args.offline,
-                      workers=args.workers, interval=args.interval, retry_failed=args.retry_failed)
+                      workers=args.workers, interval=args.interval, retry_failed=args.retry_failed,
+                      preparse=args.preparse, downloader=fetch.download_page_gzip if args.gzip else None)
     except (OSError, ValueError, sqlite3.Error) as exc:
         parser.exit(1, f'{exc}\n')
     print(json.dumps(summary, ensure_ascii=False, indent=2, allow_nan=False))
