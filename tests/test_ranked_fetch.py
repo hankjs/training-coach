@@ -1,5 +1,7 @@
 """Synthetic network substitutes and isolated ranked databases."""
 
+from concurrent.futures import ThreadPoolExecutor
+import fcntl
 import json
 from pathlib import Path
 import sqlite3
@@ -12,6 +14,7 @@ from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
 from tools.archive_io import digest
+from tools import ranked_fetch
 from tools.ranked_fetch import FetchFailure, NoRedirect, download_page, fetch_replays, replay_id, write_record
 from tools.ranked_store import RankedStore
 
@@ -445,6 +448,45 @@ class RankedFetchTests(unittest.TestCase):
             with self.assertRaises(FetchFailure):
                 self.fetch(offline=True, **option)
         self.download.assert_not_called()
+
+    def test_database_lock_is_released_for_download_and_reacquired_for_import(self):
+        started, release, cached = Event(), Event(), Event()
+        original = ranked_fetch._consume
+
+        def download(link):
+            started.set()
+            self.assertTrue(release.wait(5))
+            return self.payload
+
+        def consume(*args):
+            cached.set()
+            return original(*args)
+
+        self.download.side_effect = download
+        with patch.object(ranked_fetch, '_consume', consume), ThreadPoolExecutor(max_workers=1) as pool:
+            worker = pool.submit(self.fetch)
+            self.assertTrue(started.wait(5))
+            with (self.root / 'refresh.lock').open('a+b') as stream:
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                release.set()
+                self.assertTrue(cached.wait(5))
+                self.assertTrue((self.root / 'fetch-cache' / (ID + '.json')).exists())
+                self.assertEqual(self.counts()['reports'], 0)
+                self.assertFalse(worker.done())
+            self.assertEqual(worker.result(timeout=5)[0]['status'], 'imported')
+        self.download.assert_called_once()
+
+    def test_download_only_runs_while_refresh_blocks_offline_writer(self):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with (self.root / 'refresh.lock').open('a+b') as stream:
+                fcntl.flock(stream, fcntl.LOCK_EX)
+                result = pool.submit(self.fetch, download_only=True).result(timeout=5)
+                self.assertEqual(result[0]['status'], 'page_cached')
+                writer = pool.submit(self.fetch, offline=True)
+                with self.assertRaises(TimeoutError):
+                    writer.result(timeout=0.1)
+            self.assertEqual(writer.result(timeout=5)[0]['status'], 'restored_cache')
+        self.download.assert_called_once()
 
     def test_cross_process_fetch_is_serialized(self):
         calls = self.root / 'calls.log'

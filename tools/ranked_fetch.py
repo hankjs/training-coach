@@ -2,6 +2,7 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 import fcntl
 import http.client
@@ -219,6 +220,23 @@ class _ReadOnlyStore(RankedStore):
         self.db.row_factory = sqlite3.Row
 
 
+@contextmanager
+def index_lock(folder):
+    """Wait for ranked_tracks before a short database operation. Never cover HTTP."""
+    with (folder / 'refresh.lock').open('a+b') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def open_store(folder, download_only=False):
+    db = folder / DB_NAME
+    if download_only:
+        return _ReadOnlyStore(db)
+    # RankedStore may revalidate and migrate old report metadata on open.
+    with index_lock(folder):
+        return RankedStore(db)
+
+
 def _cache_result(record, complete, disposition):
     return {'replay_id': record['replay_id'], 'status': 'page_cached' if complete else 'partial',
             'disposition': disposition, 'cache': record}
@@ -226,6 +244,11 @@ def _cache_result(record, complete, disposition):
 
 def _prepare(store, cache, expected_id, retry_failed, download_only):
     """Resolve local evidence first. Return an immediate result or a network job."""
+    with nullcontext() if download_only else index_lock(cache.parent):
+        return _check_cache(store, cache, expected_id, retry_failed, download_only)
+
+
+def _check_cache(store, cache, expected_id, retry_failed, download_only):
     existing = store.reuse(expected_id)
 
     def reused():
@@ -316,7 +339,8 @@ def _consume(store, cache, result):
     path = cache / 'pages' / (record['sha256'] + '.html')
     if digest(read_local(path)) != record['sha256']:
         raise FetchFailure(f'Cached page changed before import: {expected_id}')
-    return ingest(store, path, record, cache / (expected_id + '.json'), expected_id, 'imported')
+    with index_lock(cache.parent):
+        return ingest(store, path, record, cache / (expected_id + '.json'), expected_id, 'imported')
 
 
 def fetch_one(store, cache, url, expected_id, retry_failed, downloader):
@@ -387,7 +411,7 @@ def fetch_replays(root, urls=(), *, retry_failed=False, downloader=download_page
                 record = read_record(path, path.stem)
                 if record is None or record['status'] == 'page_cached':
                     requested[path.stem] = None
-        with (_ReadOnlyStore if download_only else RankedStore)(db) as store:
+        with open_store(root, download_only) as store:
             return _batch(store, cache, requested, retry_failed, downloader, workers, download_only, offline)
 
 

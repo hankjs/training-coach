@@ -1,0 +1,223 @@
+"""Import local ranked pages, drain eligible public sibling links and refresh the archive."""
+import argparse
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import fcntl
+import json
+import math
+from pathlib import Path
+import re
+import sqlite3
+from threading import Event, Lock
+import time
+
+from . import ranked_fetch as fetch, ranked_queue, ranked_tracks
+from .ranked_store import SFSTATS_CHARACTERS, normalized_name
+
+
+DEFAULT_INTERVAL = 1.0
+MIN_INTERVAL = 0.5
+
+
+def seed_links(urls, files):
+    """Validate the entire seed list before taking locks or starting any requests."""
+    links = {}
+    for url in urls:
+        links.setdefault(fetch.replay_id(url), url)
+    for file in files:
+        with Path(file).open(encoding='utf-8-sig') as stream:
+            for line_number, line in enumerate(stream, 1):
+                url = line.strip()
+                if not url or url.startswith('#'):
+                    continue
+                try:
+                    links.setdefault(fetch.replay_id(url), url)
+                except fetch.FetchFailure as exc:
+                    raise ValueError(f'{file}, line {line_number}: {exc}') from exc
+    return links
+
+
+class _Requests:
+    """One start interval across all workers and discovery passes in this run."""
+
+    def __init__(self, downloader, interval):
+        self.downloader = downloader
+        self.interval = interval
+        self.lock = Lock()
+        self.next_start = 0
+        self.stop = Event()
+        self.sent = 0
+
+    def collect(self, cache, replay, url, job):
+        with self.lock:
+            delay = max(0, self.next_start - time.monotonic())
+            if self.stop.wait(delay):
+                return {'replay_id': replay, 'status': 'deferred', 'reason': 'HTTP 429: batch stopped'}
+            self.next_start = time.monotonic() + self.interval
+
+        try:
+            return fetch._download(cache, url, replay, job, self.downloader, self.stop)
+        except BaseException:
+            self.stop.set()
+            raise
+
+
+def _cached(store, cache, stats):
+    """Consume queued pages. A verified matching source and candidate need no reparse."""
+    fetch._recover_pages(cache)
+    for path in sorted(cache.glob('*.json')):
+        replay = path.stem
+        if not re.fullmatch(r'[A-Z0-9]{9}', replay):
+            continue
+        record = fetch.read_record(path, replay)
+        if not record:
+            yield {'replay_id': replay, 'status': 'cache_miss', 'reason': 'invalid cache manifest'}, None
+            continue
+        if record['status'] == 'failed':
+            stats['cached_failure'] += 1
+            continue
+        with fetch.index_lock(cache.parent):
+            row = store.db.execute('''SELECT 1 FROM reports JOIN candidates USING(replay_id,source_sha256)
+                WHERE replay_id=? AND source_sha256=?''', (replay, record['sha256'])).fetchone()
+            if row and not record.get('import_failure'):
+                existing = store.reuse(replay)
+                if existing['can_reuse'] and not existing['needs_review']:
+                    stats['already_partial' if existing['needs_complete_report'] else 'already_indexed'] += 1
+                    continue
+        result, _ = fetch._prepare(store, cache, replay, False, False)
+        if result is None:
+            result = {'replay_id': replay, 'status': 'cache_miss', 'reason': 'cached page missing or invalid'}
+        yield result, record['url']
+
+
+def _collect(store, cache, links, requester, workers, retry_failed):
+    """Use ranked_fetch's cache protocol under the outer lock, with one SQLite consumer."""
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        pending = {}
+        try:
+            for replay, url in links.items():
+                result, job = fetch._prepare(store, cache, replay, retry_failed, False)
+                if result:
+                    yield result, url
+                else:
+                    future = pool.submit(requester.collect, cache, replay, url, job)
+                    pending[future] = url
+            for future in as_completed(pending):
+                result = future.result()
+                if result['status'] != 'deferred':
+                    requester.sent += 1
+                yield fetch._consume(store, cache, result), pending[future]
+        except BaseException:
+            requester.stop.set()
+            raise
+
+
+def run(root, urls=(), *, url_files=(), offline=False, workers=fetch.DEFAULT_WORKERS,
+        interval=DEFAULT_INTERVAL, retry_failed=False, downloader=None):
+    """Use the build archive root containing derived/roster.json and ranked/."""
+    if type(workers) is not int or not 1 <= workers <= fetch.MAX_WORKERS:
+        raise ValueError(f'Expected 1 to {fetch.MAX_WORKERS} workers.')
+    if not math.isfinite(interval) or interval < MIN_INTERVAL:
+        raise ValueError(f'Expected a request interval of at least {MIN_INTERVAL} seconds.')
+    seeds = seed_links(urls, url_files)
+    if offline and (seeds or retry_failed):
+        raise ValueError('Offline mode scans the local cache only. Omit URLs and --retry-failed.')
+    root = Path(root).resolve()
+    folder = root / 'ranked'
+    db = folder / fetch.DB_NAME
+    if not db.is_file():
+        raise ValueError(f'Ranked database does not exist: {db}')
+    roster = json.loads((root / 'derived/roster.json').read_bytes())['characters']
+    names = sorted({normalized_name(row['name']) for cid, row in roster.items() if cid != 'common'})
+    if not names or not set(names) <= set(SFSTATS_CHARACTERS.values()):
+        raise ValueError('Expected purchased characters with recognized names.')
+    cache = folder / 'fetch-cache'
+    cache.mkdir(exist_ok=True)
+    (cache / 'pages').mkdir(exist_ok=True)
+    requester = _Requests(downloader or fetch.download_page, interval)
+    counts = Counter()
+    cache_stats = Counter()
+    issues = {}
+    passes = []
+    seen = set()
+
+    def record(result, url):
+        replay, status = result['replay_id'], result['status']
+        counts[status] += 1
+        if status in ('reused', 'imported', 'restored_cache'):
+            issues.pop(replay, None)
+            return
+        reason = result.get('reason') or result.get('failure', {}).get('reason')
+        report = result.get('report') or {}
+        issues[replay] = {'replay_id': replay, 'status': status, 'url': url,
+                          'reason': reason or report.get('missing') or report.get('status') or status}
+
+    # Keep one collector per cache. The per-operation index lock is released
+    # between pages, including while workers are downloading and rate limiting.
+    with (cache / 'fetch.lock').open('a+b') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with fetch.open_store(folder) as store:
+            for result, url in _cached(store, cache, cache_stats):
+                cache_stats[result['status']] += 1
+                record(result, url)
+                # Don't immediately repeat an import failure via a sibling or seed.
+                # A cache miss can still be repaired from a verified URL.
+                if result['status'] != 'cache_miss' and not (retry_failed and result['status'] == 'partial'):
+                    seen.add(result['replay_id'])
+            stage = 'seeds'
+            links = {key: url for key, url in seeds.items() if key not in seen}
+            while not offline and not requester.stop.is_set():
+                if not links:
+                    stage = 'siblings'
+                    links = {}
+                    # build_queue holds a read transaction through its scan.
+                    # Avoid blocking a simultaneous SQLite refresh commit.
+                    with fetch.index_lock(folder):
+                        discovered = ranked_queue.build_queue(folder, character_ids=names, order='diversity')
+                    for url in discovered:
+                        replay = fetch.replay_id(url)
+                        if replay not in seen:
+                            links.setdefault(replay, url)
+                    if not links:
+                        break
+                seen.update(links)
+                batch = Counter()
+                for result, url in _collect(store, cache, links, requester, workers,
+                                            retry_failed and stage == 'seeds'):
+                    batch[result['status']] += 1
+                    record(result, url)
+                passes.append({'stage': stage, 'statuses': dict(batch)})
+                links = {}
+        progress = ranked_tracks.refresh(root)
+    return {'offline': offline, 'seeds': len(seeds), 'requests': requester.sent,
+            'rate_limited': requester.stop.is_set(), 'cache': dict(cache_stats),
+            'passes': passes, 'operation_counts': dict(counts),
+            'issues': [issues[key] for key in sorted(issues)],
+            'unique_stored_tracks': progress['unique_stored_tracks'],
+            'qualified_character_references': len(progress['qualified_character_references']),
+            'controls': progress['controls']}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('root', type=Path, help='Build archive containing ranked/ and derived/roster.json')
+    parser.add_argument('urls', metavar='URL', nargs='*', help='Optional exact public seed links')
+    parser.add_argument('--url-file', type=Path, action='append', default=[],
+                        help='UTF-8 list of public seed links, one per line (repeatable)')
+    parser.add_argument('--workers', type=int, default=fetch.DEFAULT_WORKERS, choices=range(1, fetch.MAX_WORKERS + 1))
+    parser.add_argument('--interval', type=float, default=DEFAULT_INTERVAL,
+                        help='Seconds between request starts (default 1.0, minimum 0.5)')
+    parser.add_argument('--offline', action='store_true', help='Only consume local cache and refresh indexes')
+    parser.add_argument('--retry-failed', action='store_true', help='Retry failed/partial explicit seeds only')
+    args = parser.parse_intermixed_args()
+    try:
+        summary = run(args.root, args.urls, url_files=args.url_file, offline=args.offline,
+                      workers=args.workers, interval=args.interval, retry_failed=args.retry_failed)
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        parser.exit(1, f'{exc}\n')
+    print(json.dumps(summary, ensure_ascii=False, indent=2, allow_nan=False))
+    return int(bool(summary['issues'] or summary['rate_limited']))
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

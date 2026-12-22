@@ -1,0 +1,258 @@
+"""All ranked pipeline requests stay inside isolated, synthetic fixtures."""
+import fcntl
+from concurrent.futures import ThreadPoolExecutor
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tempfile
+from threading import Event, Lock
+import time
+import unittest
+from unittest.mock import Mock, patch
+from urllib.error import HTTPError
+
+from tools import ranked_pipeline as pipeline
+from tools.ranked_fetch import fetch_replays, replay_id
+from tools.ranked_store import RankedStore
+from tests.test_ranked_queue import ANCHOR, OTHER, game, group, url
+from tests.test_ranked_store import report
+
+
+LAST = 'LAST00001'
+BROKEN = 'BROKEN001'
+
+
+def page(anchor, *siblings, partial=False, extra=None):
+    raw = report(anchor)
+    raw['truncated'] = partial
+    doc = {'report': raw, 'sets': [group([game(anchor), *[game(rid) for rid in siblings]])]}
+    if extra:
+        doc['sets'].extend(extra)
+    return ('<link rel="canonical" href="' + url(anchor) + '"><script>' +
+            json.dumps(doc) + '</script>').encode()
+
+
+class RankedPipelineTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.folder = self.root / 'ranked'
+        self.folder.mkdir()
+        (self.root / 'derived').mkdir()
+        # Native IDs are deliberately unrelated to source IDs. Select by roster name.
+        (self.root / 'derived/roster.json').write_text(json.dumps(
+            {'characters': {'99': {'name': 'ingrid'}, 'common': {'name': 'common'}}}))
+        self.database = self.folder / 'ranked.sqlite3'
+        with RankedStore(self.database):
+            pass
+        self.download = Mock(side_effect=AssertionError('unexpected download'))
+
+    def inventory(self, *seeds, **options):
+        return pipeline.run(self.root, seeds, downloader=self.download, interval=0.5, **options)
+
+    def cache(self, rid, *siblings):
+        fetch_replays(self.folder, [url(rid)], download_only=True, downloader=lambda _: page(rid, *siblings))
+
+    def test_multi_pass_exact_siblings_dedup_purchased_filter_and_refresh(self):
+        self.cache(ANCHOR, OTHER)
+        # Restricted links and unowned-only ranked matches never enter discovery.
+        disallowed = group([game(OTHER), game('BLOCK0001', availability='requestable'),
+                            game('WRONG0001', chars=(1, 10))])
+        pages = {OTHER: page(OTHER, ANCHOR, LAST, extra=[disallowed]),
+                 LAST: page(LAST, ANCHOR, OTHER)}
+        starts = []
+
+        def download(link):
+            starts.append(time.monotonic())
+            return pages[replay_id(link)]
+
+        self.download.side_effect = download
+        with patch.object(pipeline.ranked_queue, 'build_queue', wraps=pipeline.ranked_queue.build_queue) as queue:
+            result = self.inventory()
+        self.assertEqual(queue.call_count, 3)
+        for call in queue.call_args_list:
+            self.assertEqual(call.kwargs, {'character_ids': ['ingrid'], 'order': 'diversity'})
+        self.assertEqual(result['cache'], {'restored_cache': 1})
+        self.assertEqual(result['requests'], 2)
+        self.assertGreaterEqual(starts[1] - starts[0], 0.48)
+        self.assertEqual(result['unique_stored_tracks'], 3)
+        self.assertEqual(result['qualified_character_references'], 3)
+        self.assertEqual(result['issues'], [])
+        self.assertEqual(result['controls']['unique_tracks'], 3)
+        self.assertEqual(json.loads((self.folder / 'progress.json').read_bytes())['unique_stored_tracks'], 3)
+        self.assertEqual(self.inventory()['requests'], 0)
+        self.assertEqual(self.download.call_count, 2)
+
+    def test_files_aliases_failure_isolation_and_retry_only_explicit(self):
+        source = self.root / 'seeds.txt'
+        source.write_text('\ufeff# Public links\n\n' + url(ANCHOR, 'alias') + '\n' + url(BROKEN) + '\n')
+        self.download.side_effect = lambda link: (page(ANCHOR, BROKEN) if link == url(ANCHOR) else b'no report')
+        result = self.inventory(url(ANCHOR), url(ANCHOR), url_files=[source, source])
+        self.assertEqual(result['seeds'], 2)
+        self.assertEqual(result['requests'], 2)
+        self.assertEqual(result['unique_stored_tracks'], 1)
+        self.assertEqual([(r['replay_id'], r['status']) for r in result['issues']], [(BROKEN, 'failed')])
+        self.assertEqual(self.inventory(url(BROKEN))['issues'][0]['status'], 'cached_failure')
+        self.assertEqual(self.inventory(retry_failed=True)['requests'], 0)
+        self.download.side_effect = lambda link: page(BROKEN, ANCHOR)
+        resumed = self.inventory(url(BROKEN), retry_failed=True)
+        self.assertEqual(resumed['unique_stored_tracks'], 2)
+        self.assertEqual(resumed['issues'], [])
+
+    def test_429_during_interval_blocks_unsent_and_other_discovery(self):
+        self.cache(ANCHOR, OTHER)
+
+        def limited(link):
+            time.sleep(0.03)
+            raise HTTPError(link, 429, 'Too Many Requests', {}, None)
+
+        self.download.side_effect = limited
+        result = self.inventory(url(BROKEN), url(LAST), url('WAIT00001'))
+        self.download.assert_called_once_with(url(BROKEN))
+        self.assertTrue(result['rate_limited'])
+        self.assertEqual(result['requests'], 1)
+        self.assertEqual(result['passes'][0]['statuses'], {'failed': 1, 'deferred': 2})
+        self.assertFalse((self.folder / 'fetch-cache' / (LAST + '.json')).exists())
+        self.assertEqual(result['unique_stored_tracks'], 1)
+        self.assertEqual(self.inventory(offline=True)['requests'], 0)
+        self.download.side_effect = lambda link: page(replay_id(link))
+        resumed = self.inventory(url(LAST))
+        self.assertEqual(resumed['requests'], 2)
+        self.assertEqual(resumed['unique_stored_tracks'], 3)
+
+    def test_concurrent_slow_downloads_and_lock_scope(self):
+        gate = Event()
+        count_lock = Lock()
+        live = peak = 0
+
+        def download(link):
+            nonlocal live, peak
+            with (self.folder / 'fetch-cache/fetch.lock').open('a+b') as stream, self.assertRaises(BlockingIOError):
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with count_lock:
+                live += 1
+                peak = max(peak, live)
+                if live == 2:
+                    gate.set()
+            self.assertTrue(gate.wait(5))
+            with count_lock:
+                live -= 1
+            return page(replay_id(link))
+
+        self.download.side_effect = download
+        result = self.inventory(url(ANCHOR), url(OTHER))
+        self.assertEqual(peak, 2)
+        self.assertEqual(result['unique_stored_tracks'], 2)
+        with (self.folder / 'fetch-cache/fetch.lock').open('a+b') as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_refresh_can_run_during_network_and_consumption_waits_for_its_lock(self):
+        downloading = Event()
+        release = Event()
+        cached = Event()
+        original = pipeline.fetch._consume
+
+        def download(link):
+            downloading.set()
+            self.assertTrue(release.wait(5))
+            return page(ANCHOR)
+
+        def consume(*args):
+            cached.set()
+            return original(*args)
+
+        self.download.side_effect = download
+        with patch.object(pipeline.fetch, '_consume', consume), ThreadPoolExecutor(max_workers=1) as pool:
+            task = pool.submit(self.inventory, url(ANCHOR))
+            self.assertTrue(downloading.wait(5))
+            with (self.folder / 'refresh.lock').open('a+b') as stream:
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                release.set()
+                self.assertTrue(cached.wait(5))
+                self.assertTrue((self.folder / 'fetch-cache' / (ANCHOR + '.json')).exists())
+                self.assertFalse(task.done())
+            self.assertEqual(task.result(timeout=5)['unique_stored_tracks'], 1)
+        self.download.assert_called_once()
+
+    def test_offline_cli_no_discovery_and_partial_cache_resume(self):
+        self.cache(ANCHOR, OTHER)
+        cli = [sys.executable, '-B', '-m', 'tools.ranked_pipeline', str(self.root), '--offline']
+        closed = subprocess.run(cli, capture_output=True, text=True, check=True, timeout=10)
+        result = json.loads(closed.stdout)
+        self.assertEqual(result['requests'], 0)
+        self.assertEqual(result['unique_stored_tracks'], 1)
+        self.assertFalse((self.folder / 'fetch-cache' / (OTHER + '.json')).exists())
+        fetch_replays(self.folder, [url(LAST)], download_only=True, downloader=lambda _: page(LAST, partial=True))
+        result = self.inventory(offline=True)
+        self.assertEqual(result['cache'], {'already_indexed': 1, 'partial': 1})
+        self.assertEqual(result['issues'][0]['status'], 'partial')
+        self.assertEqual(self.inventory(offline=True)['cache'], {'already_indexed': 1, 'already_partial': 1})
+        self.download.assert_not_called()
+
+    def test_interruption_recovery_and_invalid_input_never_requests(self):
+        bad = self.root / 'invalid.txt'
+        bad.write_text(url(OTHER) + '\nhttps://example.org/invalid\n')
+        with self.assertRaisesRegex(ValueError, 'line 2'):
+            self.inventory(url(ANCHOR), url_files=[bad])
+        for options in ({'interval': 0}, {'interval': float('nan')}, {'workers': 5}, {'offline': True}):
+            with self.assertRaises(ValueError):
+                pipeline.run(self.root, [url(ANCHOR)], downloader=self.download, **options)
+        self.download.assert_not_called()
+        self.download.side_effect = lambda link: page(replay_id(link))
+        with patch.object(RankedStore, 'ingest_report', side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.inventory(url(ANCHOR))
+        self.assertEqual(self.inventory(offline=True)['unique_stored_tracks'], 1)
+        self.download.assert_called_once()
+
+    def test_conflicting_pending_manifest_and_existing_report_never_qualify(self):
+        self.cache(ANCHOR)
+        raw = report(ANCHOR)
+        raw['timeline']['players'][0]['actions'][0][1] = 999
+        other = self.root / 'other.json'
+        other.write_text(json.dumps(raw))
+        with RankedStore(self.database) as store:
+            store.ingest_report(other, url(ANCHOR))
+        result = self.inventory(offline=True)
+        self.assertEqual(result['unique_stored_tracks'], 0)
+        self.assertEqual(result['issues'][0]['status'], 'needs_review')
+        self.download.assert_not_called()
+
+    def test_conflict_added_after_initial_index_remains_an_issue(self):
+        self.cache(ANCHOR)
+        self.assertEqual(self.inventory(offline=True)['unique_stored_tracks'], 1)
+        raw = report(ANCHOR)
+        raw['timeline']['players'][0]['actions'][0][1] = 999
+        other = self.root / 'other.json'
+        other.write_text(json.dumps(raw))
+        with RankedStore(self.database) as store:
+            store.ingest_report(other, url(ANCHOR))
+        for _ in range(2):
+            result = self.inventory(offline=True)
+            self.assertEqual(result['cache'], {'needs_review': 1})
+            self.assertEqual(result['issues'][0]['status'], 'needs_review')
+            self.assertEqual(result['unique_stored_tracks'], 0)
+        self.download.assert_not_called()
+
+    def test_one_failed_cache_import_is_not_repeated_by_seeds_or_siblings(self):
+        self.cache(ANCHOR, OTHER)
+        self.cache(OTHER, ANCHOR)
+        original = RankedStore.ingest_report
+        failed = []
+
+        def import_one(store, path, link):
+            if replay_id(link) == OTHER:
+                failed.append(link)
+                raise sqlite3.IntegrityError('temporary')
+            return original(store, path, link)
+
+        with patch.object(RankedStore, 'ingest_report', import_one):
+            result = self.inventory(url(OTHER))
+        self.assertEqual(failed, [url(OTHER)])
+        self.assertEqual(result['unique_stored_tracks'], 1)
+        self.assertEqual(result['issues'][0]['status'], 'failed')
+        self.assertEqual(self.inventory(offline=True)['unique_stored_tracks'], 2)
+        self.download.assert_not_called()
