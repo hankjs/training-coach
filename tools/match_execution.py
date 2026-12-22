@@ -485,6 +485,89 @@ def relative_readback(frames, samples, identity, offset):
                       'Mismatch categories describe input bits and rl_dir observations without inferring defense or attack effects.')
 
 
+def segmented_readback(frames, samples, side, global_offset, global_edges, mappings=None):
+    """Check input transition timing in uninterrupted decision stretches.
+
+    Segment boundaries use decision source continuity alone. Every offset is
+    scored on the same transitions with complete native readback coverage.
+    The global execution rows remain the primary report.
+    """
+    own = side - 1
+    native = {(r['round'], r['source']): r for r in frames}
+    decisions = {(r['round'], r['source']): r for r in samples}
+    audit.require(len(native) == len(frames) and len(decisions) == len(samples), 'ambiguous segmented readback clock')
+    segments = []
+    for key, row in sorted(decisions.items()):
+        if not row.get('decision'):
+            continue
+        if not segments or not audit.adjacent(segments[-1][-1], row):
+            segments.append([])
+        segments[-1].append(row)
+
+    # Recheck eligible global mismatch edges with the existing mapping and
+    # action-start rules, once for each independently supported local offset.
+    global_mismatches = {(r['round'], r['source']): r for r in global_edges if r['status'] == 'input_mismatch'}
+    by_offset = {}
+    reports = []
+    supplemental_counts = Counter()
+    for segment in segments:
+        transition_count, comparable_count = 0, 0
+        matched = Counter(dict.fromkeys(audit.OFFSETS, 0))
+        prior = None
+        for row in segment:
+            mask = row['decision'].get('relative_mask')
+            expected = (audit.expected_absolute(mask, row['players'][own].get('facing_right'))
+                        if audit.integer(mask) and mask >= 0 else None)
+            transition = prior is not None and expected is not None and prior != expected
+            prior = expected
+            if not transition:
+                continue
+            transition_count += 1
+            observed = {}
+            for offset in audit.OFFSETS:
+                later = native.get((row['round'], row['source'] + offset))
+                observed[offset] = later['players'][own].get('input_absolute') if later else None
+            if not all(audit.integer(value) and value >= 0 for value in observed.values()):
+                continue
+            comparable_count += 1
+            for offset, value in observed.items():
+                matched[offset] += value == expected
+
+        complete = [offset for offset in audit.OFFSETS if comparable_count and matched[offset] == comparable_count]
+        exact = complete[0] if comparable_count >= 3 and len(complete) == 1 else None
+        if comparable_count < 3:
+            status = 'insufficient_transitions'
+        elif not complete:
+            status = 'no_exact_offset'
+        elif exact is None:
+            status = 'ambiguous_exact_offsets'
+        else:
+            status = 'same_as_global' if exact == global_offset else 'different_from_global'
+        round_no, first, last = segment[0]['round'], segment[0]['source'], segment[-1]['source']
+        supplemental = []
+        if status == 'different_from_global':
+            if exact not in by_offset:
+                by_offset[exact] = {(r['round'], r['source']): r for r in edges(frames, samples, side, exact, mappings)}
+            for key, original in sorted(global_mismatches.items()):
+                if key[0] != round_no or not first <= key[1] <= last:
+                    continue
+                local = by_offset[exact][key]
+                supplemental.append(dict(global_edge=original, segment_edge=local))
+                supplemental_counts[local['status']] += 1
+        reports.append(dict(round=round_no, first_source=first, last_source=last, decision_frames=len(segment),
+                            transitions=transition_count, comparable_transitions=comparable_count,
+                            offsets={str(o): dict(compared=comparable_count, matched=matched[o],
+                                                  mismatched=comparable_count-matched[o]) for o in audit.OFFSETS},
+                            full_match_offsets=complete, unique_exact_offset=exact, status=status,
+                            supplemental_mismatch_edges=supplemental))
+    return dict(global_offset=global_offset, minimum_comparable_transitions=3, segments=reports,
+                supplemental_counts=dict(supplemental_counts),
+                scope='Segments are uninterrupted same-round decision source frames. Only changed expected absolute masks '
+                      'with a known previous consecutive decision and readback at every offset are scored. Unique exact '
+                      'offsets require at least three comparable transitions. Supplemental attack edges preserve original '
+                      'global mismatches and rerun the original execution start checks at the segment offset.')
+
+
 def run(root, mappings=None):
     result = []
     report = audit.run(root)
@@ -516,6 +599,7 @@ def run(root, mappings=None):
         record.update(delivery=dict(Counter(delivery(s) for s in data['samples'])),
                       offset=offsets[0], counts=dict(Counter(r['status'] for r in rows)),
                       relative_readback=relative_readback(data['frames'],data['samples'],identity,offsets[0]),
+                      segmented_readback=segmented_readback(data['frames'],data['samples'],identity['side'],offsets[0],rows,mappings),
                       motion_decisions=motion_rows,
                       motion_edges=dict(Counter(r['motion']['status'] for r in rows if 'motion' in r)),
                       motion_chains=dict(Counter(r['motion_chain'] for r in rows if 'motion_chain' in r)),

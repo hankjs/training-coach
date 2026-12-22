@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tools.match_execution import delivery, edges, motion_marker, MOTION, NormalMappings, relative_readback
+from tools.match_execution import (delivery, edges, motion_marker, MOTION, NormalMappings,
+                                   relative_readback, segmented_readback)
 from tools.cpu_match_audit import BUILD, expected_absolute
 
 
@@ -47,6 +48,75 @@ def mapping_fixture(root, character=1, style='classic', command='2+LP', mask=18,
 
 
 class ExecutionTests(unittest.TestCase):
+    def test_segmented_readback_splits_only_decision_gaps_and_rounds(self):
+        frames, samples = trace({1:130,4:256,13:130,16:256},
+                                {4:130,7:256,17:130,20:256},
+                                {4:(640,'ATCK'),7:(618,'ATCK'),17:(640,'ATCK'),20:(618,'ATCK')})
+        selected = [r for r in samples if r['source'] <= 8 or 12 <= r['source'] <= 20]
+        # A new round with identical source numbers cannot share decisions.
+        frames += [dict(deepcopy(r), round=1) for r in frames[:12]]
+        selected += [dict(deepcopy(r), round=1) for r in selected[:9]]
+        global_rows = edges(frames, selected, 1, 3)
+        original = deepcopy(global_rows)
+        result = segmented_readback(frames, selected, 1, 3, global_rows)
+        self.assertEqual(original, global_rows)
+        segs = result['segments']
+        self.assertEqual([(0,0,8),(0,12,20),(1,0,8)],
+                         [(s['round'],s['first_source'],s['last_source']) for s in segs])
+        self.assertEqual([3,4,3], [s['unique_exact_offset'] for s in segs])
+        self.assertEqual([4,4,4], [s['comparable_transitions'] for s in segs])
+        self.assertEqual('different_from_global', segs[1]['status'])
+        self.assertEqual({'observed_start':2},result['supplemental_counts'])
+        for pair, source in zip(segs[1]['supplemental_mismatch_edges'], (13,16)):
+            self.assertEqual('input_mismatch', pair['global_edge']['status'])
+            self.assertEqual(source, pair['global_edge']['source'])
+            self.assertEqual(('observed_start',source+4,4),
+                             tuple(pair['segment_edge'][k] for k in ('status','start','delay')))
+        self.assertEqual([], segs[0]['supplemental_mismatch_edges'])
+
+    def test_segmented_readback_requires_common_native_transitions_and_sufficient_evidence(self):
+        frames, samples = trace({1:130,4:256}, {4:130,7:256}, {})
+        samples = samples[:6]
+        # Missing native source 8 removes two transitions from the entire
+        # offset comparison, regardless of which candidate would match there.
+        frames = [r for r in frames if r['source'] != 8]
+        result = segmented_readback(frames, samples, 1, 3, edges(frames, samples, 1, 3))['segments'][0]
+        self.assertEqual(4, result['transitions'])
+        self.assertEqual(2, result['comparable_transitions'])
+        self.assertEqual({2}, {record['compared'] for record in result['offsets'].values()})
+        self.assertEqual('insufficient_transitions',result['status'])
+        self.assertIsNone(result['unique_exact_offset'])
+        self.assertEqual([],result['supplemental_mismatch_edges'])
+        no_previous = segmented_readback(frames,samples[1:2],1,3,[])['segments'][0]
+        self.assertEqual(0,no_previous['transitions'])
+        self.assertEqual([],no_previous['full_match_offsets'])
+        with self.assertRaises(ValueError):
+            segmented_readback(frames + frames, samples, 1, 3, [])
+
+    def test_segmented_readback_preserves_absolute_facing_changes_and_ambiguous_offsets(self):
+        frames, samples = trace({i:4 for i in range(10)}, {}, {})
+        for i in range(10):
+            # Decision-facing switches produce native absolute changes even
+            # though the emitted relative direction does not change.
+            samples[i]['players'][0]['facing_right'] = i % 3 != 0
+            frames[i]['players'][0]['input_absolute'] = 4 if i % 3 == 0 else 8
+        seg = segmented_readback(frames,samples[:9],1,0,[])['segments'][0]
+        self.assertEqual(5,seg['transitions'])
+        self.assertEqual(0,seg['unique_exact_offset'])
+        # Every decision change is separated enough that either offset reads
+        # the expected key. No unique timing can be inferred.
+        frames, samples = trace({2:130,3:130,8:256,9:256},
+                               {4:130,5:130,6:130,10:256,11:256,12:256}, {})
+        seg = segmented_readback(frames,samples[:12],1,2,[])['segments'][0]
+        self.assertIsNone(seg['unique_exact_offset'])
+        self.assertEqual('ambiguous_exact_offsets',seg['status'])
+        self.assertEqual([3,4],seg['full_match_offsets'])
+        frames, samples = trace({1:130,4:256}, {}, {})
+        seg = segmented_readback(frames,samples[:8],1,3,[])['segments'][0]
+        self.assertEqual(4,seg['comparable_transitions'])
+        self.assertEqual('no_exact_offset',seg['status'])
+        self.assertIsNone(seg['unique_exact_offset'])
+
     def test_relative_readback_observes_facing_and_direction_independently(self):
         identity=dict(side=2,player=dict(id=1,style=0),cpu=dict(id=10,style=0))
         frames=[]
