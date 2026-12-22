@@ -70,6 +70,28 @@ class RankedPipelineTests(unittest.TestCase):
         stats = json.loads((self.folder / 'progress.json').read_bytes())['characters']['ingrid']
         self.assertEqual(stats['assigned_player_matches'], {'1000000001': 10})
 
+    def test_quota_preparse_reuses_facts_across_runs_and_rechecks_originals(self):
+        self.cache(ANCHOR)
+        first = self.inventory(per_player=True, preparse=True)
+        self.assertEqual(first['unique_stored_tracks'], 1)
+        with patch.object(pipeline.ranked_queue, 'parse_source', side_effect=AssertionError('reparsed')):
+            self.assertEqual(self.inventory(per_player=True, preparse=True)['unique_stored_tracks'], 1)
+            with RankedStore(self.database) as store:
+                source = Path(store.reuse(ANCHOR)['local_path'])
+            source.write_bytes(b'changed')
+            after = self.inventory(per_player=True, preparse=True)
+            self.assertEqual(after['unique_stored_tracks'], 0)
+            self.assertEqual(after['requests'], 0)
+
+    def test_quota_parse_cache_write_failure_does_not_stop_collection(self):
+        self.cache(ANCHOR, OTHER)
+        self.download.side_effect = lambda link: page(replay_id(link))
+        with patch('tools.ranked_parse_cache.save', side_effect=OSError('cache unavailable')), \
+                self.assertLogs(pipeline.__name__, level='WARNING'):
+            result = self.inventory(per_player=True, preparse=True)
+        self.assertEqual(result['requests'], 1)
+        self.assertEqual(result['unique_stored_tracks'], 2)
+
     def test_parallel_history_only_skips_verified_indexed_receipts(self):
         self.cache(ANCHOR)
         self.inventory(offline=True)

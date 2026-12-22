@@ -13,7 +13,7 @@ import sqlite3
 from threading import Event, Lock, Thread
 import time
 
-from . import ranked_fetch as fetch, ranked_queue, ranked_tracks
+from . import ranked_fetch as fetch, ranked_parse_cache, ranked_queue, ranked_tracks
 from .ranked_store import SFSTATS_CHARACTERS, normalized_name
 
 
@@ -285,12 +285,24 @@ def run(root, urls=(), *, url_files=(), offline=False, workers=fetch.DEFAULT_WOR
                     passes.append({'stage': stage, 'statuses': dict(batch)})
 
             parse_cache = {}
+            persist_parsing = per_player and preparse
+            if persist_parsing:
+                try:
+                    parse_cache = ranked_parse_cache.load(folder)
+                except (OSError, ValueError, sqlite3.Error) as exc:
+                    logging.getLogger(__name__).warning('Rebuilding ranked parse cache: %s', exc)
             with _preparse_during(folder, parse_cache, preparse and not offline and (bool(seeds) or per_player)):
                 collect('seeds', seed_jobs())
             while per_player and not requester.stop.is_set():
                 # The planner closes its read snapshot before source parsing.
                 # Never run the unfiltered sibling search for a quota pass.
                 links = _quota_batch(folder, parse_cache, seen)
+                if persist_parsing:
+                    # Only write after a full plan, with the warmer joined.
+                    try:
+                        ranked_parse_cache.save(folder, parse_cache)
+                    except (OSError, ValueError, sqlite3.Error) as exc:
+                        logging.getLogger(__name__).warning('Could not save ranked parse cache: %s', exc)
                 if not links:
                     break
                 seen.update(links)
