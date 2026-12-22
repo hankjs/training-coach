@@ -154,7 +154,12 @@ def skip_measured_basics(jobs, qa, build):
     from .training_coverage import receipts, sequence
     if not (qa/'training-batch').is_dir():
         return jobs,0
-    known=receipts(qa,build,only_basics=True)
+    # A directional prefix or a non-basic chord cannot be a two-frame normal.
+    pairs={tuple(recipe['pair']) for args,recipe in jobs for t in recipe['trials']
+           if len(t['command'])==2 and t['command'][0][0] in capture.MASKS[args['style']]}
+    if not pairs:
+        return jobs,0
+    known=receipts(qa,build,only_basics=True,pairs=pairs)
     remaining=[]
     skipped=0
     for args,recipe in jobs:

@@ -69,3 +69,22 @@ class Coverage(unittest.TestCase):
         for slug,name in [('ryu','SA2 Shin Hashogeki（Lv2）'),('terry','SA2 Twin Geyser'),
                           ('zangief','(Rapid cancel version)Standing Light Punch')]:
             self.assertTrue(planner.blocked_reason(dict(name=name,slug=slug,category='Super Arts')))
+
+    def test_extended_only_avoids_unrelated_archives(self):
+        data,cfg=fixture()
+        _,jobs=batch.schedule(cfg,'steam-build:1',[1],['modern'],routes=planner.routes(data)['routes'],inputs=['6+L','j7-H'])
+        with tempfile.TemporaryDirectory() as d,patch.object(coverage,'receipts') as receipts:
+            root=Path(d)
+            (root/'training-batch').mkdir()
+            self.assertEqual(batch.skip_measured_basics(jobs,root,'steam-build:1'),(jobs,0))
+            receipts.assert_not_called()
+
+    def test_filtered_receipts_do_not_count_unrelated_raw(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            folder=root/'training-batch'
+            folder.mkdir()
+            (folder/('a'*64+'.json')).write_text('{"pair":[1,"classic",1,"classic"],"rows":[{"file":"absent"}]}')
+            self.assertFalse(coverage.receipts(root,'steam-build:1',only_basics=True,pairs={(1,'modern',1,'classic')}))
+            with self.assertRaisesRegex(ValueError,'capture location'):
+                coverage.receipts(root,'steam-build:1')

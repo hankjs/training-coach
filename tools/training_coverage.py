@@ -44,7 +44,7 @@ def reason(row,source):
     return '未支持的输入格式'
 
 
-def receipts(qa,build,*,only_basics=False,hashes=None):
+def receipts(qa,build,*,only_basics=False,hashes=None,pairs=None):
     """Read only committed groups. Recheck original bytes, input and clock before counting."""
     observed=defaultdict(set)
     if qa is None:
@@ -59,6 +59,8 @@ def receipts(qa,build,*,only_basics=False,hashes=None):
                 continue
             report=json.loads(f.read_bytes())
             cid,style,opponent,other=report['pair']
+            if pairs is not None and (cid,style,opponent,other) not in pairs:
+                continue
             trials=[]
             for r in report['rows']:
                 path=Path(r['file']).resolve()
