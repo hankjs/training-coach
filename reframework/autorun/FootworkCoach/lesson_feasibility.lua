@@ -66,15 +66,47 @@ local function resources(profile,me)
 end
 local function context(profile,s,side,situation)
     local me,other=s.players[side],s.players[3-side]
+    local impact=profile.opponent_phase=='impact_start'
+    local air=profile.opponent_phase=='air_start'
+    local approach=air or profile.opponent_phase=='dash_start'
+    if approach and (not s.context or s.context.mode~=2 or other.drive~=60000
+        or other.input_relative~=(air and 0 or 4) or me.input_relative~=0 or me.hp~=10000
+        or other.hp~=profile.target_hp)then return false,'接近方式或资源与实测不符'end
+    if impact and (not s.context or s.context.mode~=2 or other.drive~=60000 or other.action_frame~=0
+        or other.action_id~=profile.opponent_action_id or other.input_relative~=576 or me.input_relative~=0
+        or me.hp~=10000 or other.hp~=(profile.target_hp or 10000))then return false,'返 DI 起手或资源与实测不符'end
+    if profile.opponent_phase=='post_block' and (not situation.blocked_action
+        or profile.blocked_action~=situation.blocked_action or profile.guard_elapsed~=situation.guard_elapsed)then
+        return false,'格挡动作或恢复时点与实测不符'
+    end
+    if profile.observed_active then
+        if profile.observed_actions then
+            local actions=situation.observed_actions
+            if not actions or #actions~=#profile.observed_actions then return nil,'动作序列不完整'end
+            for i,id in ipairs(actions)do
+                if id~=profile.observed_actions[i]then return false,'动作分支与实测不符'end
+            end
+        end
+        local observed=situation.observed_active
+        if not observed or #observed~=#profile.observed_active then return nil,'攻击框记录不完整'end
+        for i,t in ipairs(observed)do
+            if t~=profile.observed_active[i]then return false,'攻击框时序与实测不符'end
+        end
+    end
+    if profile.opponent_style and other.style~=profile.opponent_style then return false,'对方操作方式与实测不符'end
+    -- Compare horizontal velocities in the recorded facing, independent of player slot.
+    local reflected=profile.own_facing_right~=nil and me.facing_right~=profile.own_facing_right
     if me.action_id~=profile.own_start_action_id or me.state_name~=profile.own_state
-        or other.state_name~=profile.opponent_state or situation.opponent_phase~=profile.opponent_phase then return false,'敌我状态不在本机测试范围'end
+        or other.state_name~=profile.opponent_state or (not impact and not approach and profile.opponent_phase~='post_block' and situation.opponent_phase~=profile.opponent_phase) then return false,'敌我状态不在本机测试范围'end
     if not bounds(me.action_frame,profile.own_frame_min,profile.own_frame_max)
         or not bounds(other.action_frame,profile.opponent_frame_min,profile.opponent_frame_max)then return false,'动作阶段已超出本机测试范围'end
     if not bounds(me.y,profile.own_y_min,profile.own_y_max)
         or not bounds(other.y,profile.opponent_y_min,profile.opponent_y_max)then return false,'目标高度不在本机测试范围'end
     for _,field in ipairs({'own_dx','opponent_dx','opponent_dy'})do
         if situation[field]==nil then return nil,'缺少连续位置观测'end
-        if not bounds(situation[field],profile[field..'_min'],profile[field..'_max'])then return false,'移动速度不在本机测试范围'end
+        local value=situation[field]
+        if reflected and field~='opponent_dy'and U.finite(value)then value=-value end
+        if not bounds(value,profile[field..'_min'],profile[field..'_max'])then return false,'移动速度不在本机测试范围'end
     end
     if type(me.facing_right)~='boolean'or not U.finite(me.x)or not U.finite(other.x)or me.x==other.x then return nil,'朝向未知'end
     if me.facing_right~=(other.x>me.x)then return false,'当前背向目标'end
@@ -131,6 +163,10 @@ function M.assess(s,side,topic,option,situation,profiles,legacy_range)
                 elseif p.window_kind=='hitstun'then f.window_frames=other.hitstun
                 elseif p.window_kind=='blockstun'then f.window_frames=other.blockstun end
                 f.window_basis=p.window_kind=='action_frame'and'local_tested_first_actionable_frame'or p.window_kind
+                if topic=='whiff'and p.observed_hits and p.window_kind=='action_frame'then
+                    f.window_basis='observed_back_walk'
+                elseif p.opponent_phase=='post_block'then f.window_basis='passive_guard_control'
+                end
                 if U.finite(f.window_frames)then f.slack_frames=f.window_frames-f.needed_frames end
                 if p.window_kind~='none'and not U.finite(f.window_frames)then
                     f.status='unknown';f.summary='剩余窗口未知';f.reason='缺少有限的实际窗口读数，不能把未知窗口视为足够'
@@ -143,6 +179,23 @@ function M.assess(s,side,topic,option,situation,profiles,legacy_range)
                     f.summary=(p.travel_frames>0 and('先移动 '..p.travel_frames..' 帧')or'原地距离已测')..
                         (p.window_kind=='none'and'；对方可选择应对'or'；窗口内')
                     f.reason='匹配本机测试的距离、动作阶段、移动趋势与资源；只适用于该测试上下文，取消或其他分支仍可能改变结果'
+                    if p.zero_stun_reaction then
+                        f.reaction=U.copy(p.zero_stun_reaction);f.reaction_move=p.own_action_id
+                    end
+                    if p.opponent_phase=='air_start' or p.opponent_phase=='dash_start' then
+                        local air=p.opponent_phase=='air_start'
+                        f.summary=(air and ('等 '..p.plan.steps[1].frames..'F 对空') or '立即截前冲')..' · 实测 '..table.concat(p.observed_hits,'+')
+                        f.reason=air and '对方前跳不出招时实测命中，跳攻和空中变招需另测' or '对方普通前冲时实测命中，不适用于绿冲'
+                        if air then f.reaction_delay=p.plan.steps[1].frames end
+                    end
+                    if p.impact_loss then
+                        f.summary='实测先损失 '..p.impact_loss..'，再打出 '..p.observed_hits[1]
+                        f.reason='同一距离在对方 DI 起手首帧输入，包含斗气迸放的停顿时间'
+                    end
+                    f.delayed_guard=p.delayed_guard
+                    if p.delay_test then f.delay_test=U.copy(p.delay_test)end
+                    if p.observed_hits then f.observed_hits=U.copy(p.observed_hits)end
+                    if p.observed_frames then f.observed_frames=U.copy(p.observed_frames)end
                     f.runtime_verified=true;f.applicable=true;f.own_ready=p.own_ready
                     f.counter_verified=false
                 end

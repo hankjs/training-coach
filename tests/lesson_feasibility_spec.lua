@@ -40,6 +40,43 @@ local function assess(p,s,previous,o)
  local profiles=loaded({p or profile()})
  return F.assess(s,1,(p or{}).topic or'whiff',o,situation,profiles:responses(s,1,{o})),situation
 end
+test('modern impact is restricted to the measured opener, gauges and position',function()
+ local p=profile()
+ p.topic='impact';p.style='modern';p.plan.style='modern';p.opponent_character=10;p.opponent_style='classic'
+ p.option_id='counter_di';p.own_action_id=855;p.opponent_action_id=855;p.opponent_state='SPECIAL'
+ p.opponent_frame_min=0;p.opponent_frame_max=0;p.opponent_phase='impact_start';p.distance_min=2
+ p.window_kind='none';p.opponent_ready_frame=nil;p.resources={drive_min=60000,drive_max=60000}
+ p.plan.steps={{relative_mask=4096,frames=1}}
+ p.impact_loss=400;p.observed_hits={960};p.startup_frames=112;p.observed_frames={112}
+ local s=snapshot();local a,b=s.players[1],s.players[2]
+ a.style='modern';a.input_relative=0;b.character=10;b.action_id=855;b.action_frame=0;b.input_relative=576;b.state_name='SPECIAL'
+ local o={id='counter_di',steps={{actions={['855']=true}}}}
+ local function check()return assess(p,s,snapshot(1),o).applicable end
+ assert(check());b.drive=50000;assert(not check());b.drive=60000
+ b.x=1.01;assert(not check());b.x=1
+ b.input_relative=0;assert(not check());b.input_relative=576
+ s.context.mode=24;assert(not check())
+ p.distance_min=1;assert(not pcall(loaded,{p}))
+end)
+test('post-block requires exact guard provenance and allows fractional own animation frames',function()
+ local s=snapshot();local p=profile()
+ s.players[1].state_name='SIT';s.players[1].action_frame=15.000244140625
+ p.own_state='SIT';p.own_frame_min=s.players[1].action_frame;p.own_frame_max=p.own_frame_min
+ p.topic='punish';p.opponent_phase='post_block';p.blocked_action=637;p.guard_elapsed=31
+ p.observed_hits={840};p.observed_frames={4}
+ p.delayed_guard=0;assert(not pcall(loaded,{p}));p.delayed_guard=5
+ local db=loaded({p});local situation=F.situation(s,1,nil,nil,snapshot(1))
+ local function check()return F.assess(s,1,p.topic,option,situation,db:responses(s,1,{option}))end
+ assert(not check().applicable)
+ situation.blocked_action=637;situation.guard_elapsed=31
+ local f=check();assert(f.applicable);eq(f.counter_verified,false);eq(f.window_basis,'passive_guard_control');eq(f.delayed_guard,5)
+ situation.guard_elapsed=30;assert(not check().applicable)
+ situation.guard_elapsed=31;situation.blocked_action=638;assert(not check().applicable)
+ p.delay_test={5,'miss','guard'};assert(not pcall(loaded,{p}))
+ p.delayed_guard=nil;assert(loaded({p}))
+ p.delay_test[2]='hit';assert(not pcall(loaded,{p}));p.delay_test=nil
+ p.blocked_action=nil;assert(not pcall(loaded,{p}))
+end)
 test('source-only options without a response contract cannot become usable by startup arithmetic',function()
  local s=snapshot();local situation=F.situation(s,1,nil,other_row,snapshot(1))
  local f=F.assess(s,1,'whiff',option,situation,{})
@@ -201,13 +238,20 @@ end)
 test('measured neutral cells trigger on entry once then rearm after leaving or a new opponent occurrence',function()
  local p=profile();p.topic='spacing';p.opponent_action_id=0;p.opponent_state='STAND';p.opponent_phase='neutral'
  p.opponent_frame_min=0;p.opponent_frame_max=99;p.window_kind='none';p.opponent_ready_frame=nil
+ p.observed_hits={400,400};p.observed_frames={4,22}
+ for _,frames in ipairs({{4},{4,4},{4,3},{3,22},{4,601}})do
+  local invalid=U.copy(p);invalid.observed_frames=frames
+  assert(not Profiles.validate{schema=Profiles.schema,profiles={invalid}})
+ end
+ local bad=U.copy(p);bad.observed_hits={-1}
+ assert(not Profiles.validate{schema=Profiles.schema,profiles={bad}})
  local a=Adviser.new({},curriculum(),{characters={}}):set_profiles(loaded({p}))
  local function neutral(frame,x,action_frame)
   local s=snapshot(frame);s.players[1].x=x or-1;s.players[2].state_name='STAND';s.players[2].action_id=0
   s.players[2].action_frame=action_frame or 0;return s
  end
  eq(a:update(neutral(1),1,{spacing=true},true),nil)
- local first=assert(a:update(neutral(2),1,{spacing=true},true));eq(first.topic,'spacing')
+ local first=assert(a:update(neutral(2),1,{spacing=true},true));eq(first.topic,'spacing');eq(first.options[1].feasibility.observed_hits[2],400);eq(first.options[1].feasibility.observed_frames[2],22)
  eq(first.options[1].id,'LP');eq(first.options[1].feasibility.status,'conditional');eq(first.options[1].feasibility.window_frames,nil)
  eq(a:update(neutral(3),1,{spacing=true},true),nil)
  eq(a:update(neutral(4,-2),1,{spacing=true},true),nil)
@@ -215,5 +259,116 @@ test('measured neutral cells trigger on entry once then rearm after leaving or a
  local again=assert(a:update(neutral(6),1,{spacing=true},true));assert(again.id~=first.id)
  eq(a:update(neutral(7,nil,1),1,{spacing=true},true),nil)
  local occurrence=assert(a:update(neutral(8),1,{spacing=true},true));assert(occurrence.id~=again.id)
+end)
+test('measured opponent controls and screen direction stay bound',function()
+ local p=profile();p.opponent_style='classic';p.own_facing_right=true
+ local s=snapshot();assert(assess(p,s).applicable)
+ s.players[2].style='modern';assert(not assess(p,s).applicable)
+ s.players[2].style='classic'
+ for _,v in ipairs(s.players)do v.x=-v.x;v.facing_right=not v.facing_right end
+ assert(not assess(p,s,s).applicable)
+ p.opponent_style='other';assert(not Profiles.validate{schema=Profiles.schema,profiles={p}})
+end)
+local function reach_fixture()
+ local model={build='steam-build:123',action=612,mask=16,command='弱',samples=3,sweep={{5,{{0,1,0,1}}}},
+  evidence_level='reference',runtime_verified=false,counter_verified=false}
+ local pack={schema=Profiles.schema,profiles={},reach={model}}
+ local p=Profiles.new(function()return pack end);assert(p:reload())
+ local s=snapshot();s.build_label=model.build
+ local a,b=s.players[1],s.players[2]
+ a.style='modern';a.action_id=11;a.input_absolute=0;a.state_name='FOOTWORK'
+ b.boxes={complete=true,errors=0,hurt={{left=-.05,right=.2,top=1,bottom=.5}}}
+ return p,s,pack
+end
+test('current opponent hurt rectangles change conditional reach without adding a response',function()
+ local p,s=reach_fixture()
+ local function show()return p:projection(s,1,{dx=0})end
+ assert(show().detail:find('弱 5F'))
+ eq(show().intersections[1].action,612);eq(show().intersections[1].frame,5)
+ local b=s.players[2].boxes
+ b.hurt[1].left=.1;assert(show().detail:find('未相交'));eq(#show().intersections,0)
+ b.hurt[1].left=-.1;b.hurt[1].bottom=2;b.hurt[1].top=3;assert(show().detail:find('未相交'))
+ eq(#p:responses(s,1),0);b.errors=1;eq(show(),nil)
+end)
+test('disputed intersections stay in the audit but disappear from live timing for the measured pose',function()
+ local p,s,pack=reach_fixture()
+ pack.reach[1].uncertain={{1,600,1.9}}
+ assert(p:reload())
+ local q=p:projection(s,1,{dx=0})
+ eq(#q.intersections,1);eq(#q.displayed,0);assert(q.detail:find('实测有偏差'))
+ s.players[2].action_id=601
+ eq(#p:projection(s,1,{dx=0}).displayed,1)
+ pack.reach[1].uncertain={{1,600,-1}};assert(not Profiles.validate(pack))
+end)
+test('unconditional crouch exclusions keep the original intersection for audit',function()
+ local traits=require('FootworkCoach/lesson_move_traits')
+ assert(traits.analyze({notes={'Cannot hit crouching opponents'}}).misses_crouch)
+ assert(not traits.analyze({notes={'Cannot hit crouching opponents at maximum distance'}}).misses_crouch)
+ local p,s=reach_fixture();local rules={['612']=true}
+ s.players[2].state_name='SIT'
+ local q=p:projection(s,1,{dx=0},rules)
+ eq(#q.intersections,1);eq(#q.displayed,0);assert(q.detail:find('蹲姿'))
+ s.players[2].state_name='STAND';eq(#p:projection(s,1,{dx=0},rules).displayed,1)
+end)
+test('projection respects player slot and reflects asymmetric rectangles around world origin',function()
+ local p,s=reach_fixture()
+ local before=p:projection(s,1,{dx=0})
+ local a,b=s.players[1],s.players[2]
+ s.players={b,a}
+ eq(p:projection(s,2,{dx=0}).detail,before.detail)
+ a.x,b.x=-a.x,-b.x;a.facing_right,b.facing_right=false,true
+ local h=b.boxes.hurt[1];h.left,h.right=-h.right,-h.left
+ local q=p:projection(s,2,{dx=0})
+ eq(q.detail,before.detail);eq(q.label,before.label);eq(h.left,-.2)
+ s.players={a,b};eq(p:projection(s,1,{dx=0}).detail,q.detail)
+ b.facing_right=false;eq(p:projection(s,1,{dx=0}),nil)
+end)
+test('only horizontal velocity changes sign across facing directions',function()
+ local p,s=profile(),snapshot()
+ p.own_facing_right=true;p.opponent_dx_min=-.2;p.opponent_dx_max=-.2
+ p.opponent_dy_min=.1;p.opponent_dy_max=.1
+ local me,other=s.players[1],s.players[2]
+ s.players={other,me};me.x,other.x=1,-1;me.facing_right,other.facing_right=false,true
+ local situation={own_dx=0,opponent_dx=.2,opponent_dy=.1,opponent_phase='recovery',own_can_act=true}
+ assert(F.context(p,s,2,situation));eq(situation.opponent_dx,.2)
+ situation.opponent_dx=-.2;eq(F.context(p,s,2,situation),false)
+ situation.opponent_dx=.2;situation.opponent_dy=-.1;eq(F.context(p,s,2,situation),false)
+end)
+test('projection respects mode build motion object and side boundaries',function()
+ local p,s=reach_fixture()
+ eq(p:projection(s,1,{dx=.01}),nil);eq(p:projection(s,2,{dx=0}),nil)
+ for _,change in ipairs({{paused=true},{objects={known=false}},{build_label='other'},{context={mode=2}}})do
+  local v=U.copy(s);for k,x in pairs(change)do v[k]=x end;eq(p:projection(v,1,{dx=0}),nil)
+ end
+end)
+test('invalid trajectories cannot add commands or claim verification',function()
+ local _,_,pack=reach_fixture()
+ for _,change in ipairs({{samples=2},{command='other'},{mask=128},{plan={}},{counter_verified=true},
+  {runtime_verified=true},{sweep={{5,{{1,0,0,1}}}}},{sweep={{5,{{0,1,0,1}}},{5,{{0,1,0,1}}}}}})do
+  local v=U.copy(pack);for k,x in pairs(change)do v.reach[1][k]=x end;assert(not Profiles.validate(v))
+ end
+ pack.reach[2]=pack.reach[1];assert(not Profiles.validate(pack))
+end)
+test('measured whiff effects require recovery and a measured window',function()
+ local p=profile();p.observed_frames={4,14};p.observed_hits={480,480}
+ p.observed_active={1,2,5};p.opponent_frame_max=7;p.opponent_style='classic'
+ local s=snapshot();local other=s.players[2];other.boxes={complete=true,errors=0,strike={}}
+ local db=loaded({p});local a=Adviser.new({},{}):set_profiles(db)
+ local function run(skip)
+  a:reset()
+  for frame=0,7 do
+   other.action_frame=frame;s.frame=frame+1
+   other.boxes.strike=(frame==1 or frame==2 or frame==5)and{{}}or{}
+   if frame~=skip then a:update(s,1,{whiff=true},false)end
+  end
+  local sit=a:situation(s,1,a.previous)
+  return F.assess(s,1,'whiff',option,sit,db:responses(s,1,{option}))
+ end
+ local f=run();eq(f.observed_hits[2],480);eq(f.observed_frames[1],4);eq(f.counter_verified,false)
+ eq(run(3).runtime_verified,false)
+ p.observed_active={1,5,5};assert(not Profiles.validate({schema=Profiles.schema,profiles={p}}));p.observed_active={1,2,5}
+ p.opponent_phase='active';assert(not Profiles.validate({schema=Profiles.schema,profiles={p}}))
+ p.opponent_phase='recovery';p.window_kind='none';p.opponent_ready_frame=nil
+ assert(not Profiles.validate({schema=Profiles.schema,profiles={p}}))
 end)
 print('lesson feasibility: '..n..' passed')

@@ -9,6 +9,7 @@ local Contact=require('FootworkCoach/contact')
 local Geometry=require('FootworkCoach/geometry')
 local Traits=require('FootworkCoach/lesson_move_traits')
 local Feasibility=require('FootworkCoach/lesson_feasibility')
+local Cancel=require('FootworkCoach/lesson_cancel')
 local M={};local A={};A.__index=A
 M.topics={{'whiff','差合'},{'punish','防后选择'},{'spacing','进退停步'},{'air','对空'},
     {'impact','返 DI'},{'dash','截前冲 / 绿冲'},{'confirm','命中确认'},{'pressure','压制与防守'},{'resource','资源与角落'},
@@ -27,7 +28,7 @@ function M.new(config,pack,commands)
 end
 function A:set_profiles(profiles)self.profiles=profiles;return self end
 function A:set_routes(routes)self.routes=routes;return self end
-function A:reset()self.previous=nil;self.motion=nil;self.spacing_cell=nil;self.starts={};self.blocked={};self.attacks={};self.retreat_stall={}end
+function A:reset()self.pressure=nil;self.cancel_sample=nil;self.projection=nil;self.previous=nil;self.motion=nil;self.spacing_cell=nil;self.starts={};self.blocked={};self.attacks={};self.retreat_stall={}end
 local function call(object,name,...)
     if not object or type(object[name])~='function'then return end
     local ok,value=pcall(object[name],object,...);if ok then return value end
@@ -69,7 +70,7 @@ function A:index(character)
     local c,key;if self.reference then c,key=self.reference:character(character)end
     if not c then return end
     if self.indexes[key]then return self.indexes[key]end
-    local index={character=c,actions={},normals={},templates={},plans={},rows={}}
+    local index={character=c,misses_crouch={},actions={},normals={},templates={},plans={},rows={}}
     local counts,source_notations={},{}
     for _,row in ipairs(c.moves)do
         index.actions[row.id]={}
@@ -80,7 +81,11 @@ function A:index(character)
         end
     end
     for action,link in pairs(c.action_links)do
-        if #link.moves==1 then index.actions[link.moves[1]][tostring(action)]=true end
+        if #link.moves==1 then
+            local id=link.moves[1]
+            index.actions[id][tostring(action)]=true
+            if Traits.analyze(index.rows[id]).misses_crouch then index.misses_crouch[tostring(action)]=true end
+        end
     end
     local catalog=self.commands and self.commands.characters[tostring(c.character_id)]
     for action,value in pairs(catalog and catalog.actions or{})do
@@ -229,6 +234,15 @@ end
 function A:situation(s,side,previous)
     local me,other=s.players[side],s.players[3-side]
     local out=Feasibility.situation(s,side,self:row(me),self:row(other),previous)
+    local active=call(self.profiles,'sweep',s,side,self.attacks and self.attacks[3-side])
+    if active then
+        out.observed_active=U.copy(active);out.observed_actions=U.copy(self.attacks[3-side].sequence);out.opponent_phase='recovery';out.timing_basis='measured_sweep'
+    end
+    local block=self.blocked and self.blocked[side]
+    if block and block.own_free==s.frame and not block.other_free and other.state_name=='ATCK'
+        and me.input_relative==10 and block.frame<s.frame then
+        out.blocked_action=block.action;out.guard_elapsed=s.frame-block.frame
+    end
     local motion=self.motion
     if out.opponent_dx==nil and motion and motion.frame==s.frame and motion.segment_key==s.segment_key
         and motion.battle_instance==s.battle_instance then
@@ -255,6 +269,9 @@ function A:make(s,side,topic,title,options,reason,previous)
     for _,option in ipairs(options)do
         if option.source_traits then
             local available,unknown=Traits.availability(option.source_traits,me)
+            if other.state_name=='SIT'and other.y==0 and option.source_traits.misses_crouch then
+                available=false;unknown='资料注明不能命中蹲姿'
+            end
             option.availability_unknown=unknown
             if not available then option.availability_unknown=unknown or'当前招式资源或状态不符'end
         end
@@ -315,6 +332,11 @@ function A:revalidate(point,s)
     if type(point._source_options)~='table'or #point._source_options>32 then return nil,'opportunity_candidates_unavailable'end
     local refreshed=self:make(s,point.side,point.topic,point.title,U.copy(point._source_options),
         point._source_reason or point.reason,self.previous)
+    if point.cancel_source then
+        local option=Cancel.option(self,s,point.side)
+        if not option or option.feasibility.profile_id~=point.cancel_source then return nil,'cancel_timing_changed'end
+        refreshed.options={option};refreshed.cancel_source=point.cancel_source
+    end
     refreshed.id=point.id;refreshed.timing=U.copy(point.timing)
     if refreshed.timing then
         refreshed.timing.own_can_act=refreshed.situation.own_can_act
@@ -336,12 +358,24 @@ function A:track(s,old)
         local started=not previous or p.action_id~=previous.action_id
             or(U.finite(p.action_frame)and U.finite(previous.action_frame)and p.action_frame<previous.action_frame)
             or(self.attacks[i]and(self.attacks[i].character~=p.character or self.attacks[i].style~=p.style))
+        local prior=self.attacks[i]
         if started then
             self.starts[i]=s.frame
             self.attacks[i]={action=p.action_id,first=s.frame,samples={},sample_count=0,separated=true,
                 row=self:row(p),character=p.character,style=p.style}
         end
         local a=self.attacks[i]
+        if started and previous and prior and prior.active_frames and not prior.contact
+            and prior.character==p.character and prior.style==p.style and p.action_frame==prior.last_frame+1 then
+            a.sequence=prior.sequence;a.active_frames=prior.active_frames;a.last_frame=prior.last_frame
+        end
+        if p.state_name=='ATCK'and p.boxes and p.boxes.complete and p.boxes.errors==0
+            and type(p.boxes.strike)=='table'and U.finite(p.action_frame)and p.action_frame<=600
+            and((started and p.action_frame==0)or(a.active_frames and p.action_frame==a.last_frame+1))then
+            a.active_frames=a.active_frames or{};a.last_frame=p.action_frame
+            a.sequence=a.sequence or{};a.sequence[#a.sequence+1]=p.action_id
+            if #p.boxes.strike>0 then table.insert(a.active_frames,p.action_frame)end
+        else a.active_frames=nil end
         local target=s.players[3-i];local target_before=old and old.players[3-i]
         if a and target_before then
             local contact=Contact.classify(target,target_before)
@@ -396,7 +430,41 @@ function A:update(s,side,topics,can_offer)
     self.previous={frame=s.frame,segment_key=s.segment_key,battle_instance=s.battle_instance,players={},
         objects=s.objects and{known=s.objects.known,count=s.objects.count}or nil}
     for i,p in ipairs(s.players)do local copy={};for _,k in ipairs(previous_fields)do copy[k]=p[k]end;self.previous.players[i]=copy end
-    if not old or not can_offer then return end
+    self.projection=nil
+    local cancel_index=Cancel.track(self,s,side,can_offer and topics and topics.confirm)
+    if not old or not can_offer then self.pressure=nil;return end
+    -- A blocked strike can still be in hitstop. Defer movement to the first
+    -- free frame of this attack only. A later block refreshes the evidence.
+    local pressed=self.pressure
+    self.pressure=nil
+    local pressure_ready=false
+    if topics.pressure then
+        if Contact.classify(other,old.players[3-side])=='block'then
+            if Observer.free(me)then pressure_ready=true
+            elseif me.state_name=='ATCK' and me.hitstun==0 and me.blockstun==0 then
+                self.pressure={side=side,first=self.starts[side],character=me.character,style=me.style}
+            end
+        elseif pressed and side==pressed.side and me.character==pressed.character and me.style==pressed.style
+            and me.hitstun==0 and me.blockstun==0 and other.hitstun==0
+            and not Contact.classify(other,old.players[3-side])then
+            if Observer.free(me)then pressure_ready=true
+            elseif me.state_name=='ATCK' and self.starts[side]==pressed.first then self.pressure=pressed end
+        end
+    end
+    if cancel_index==24 then
+        local option=Cancel.option(self,s,side)
+        if option then
+            local losses=table.concat(self.cancel_sample.entry.damage,'+')
+            local p=self:make(s,side,'confirm','站重脚命中 '..losses..' · 练习取消',{},
+                '同距离起手、逐段掉血、停顿和能量与本机记录一致。仅验证进入超必杀',old)
+            p.cancel_source=option.feasibility.profile_id;p.options={option}
+            return p
+        end
+    end
+    if topics.spacing then
+        local index=other.state_name=='SIT'and other.y==0 and self:index(me.character)
+        self.projection=call(self.profiles,'projection',s,side,self.motion.players[side],index and index.misses_crouch)
+    end
     local options,topic,title,reason,timing,geometry,projectile_traits
     local row=self.attacks[3-side]and self.attacks[3-side].row;local free=Observer.free(me)
     if not topics.spacing or not free or not Observer.free(other)then self.spacing_cell=nil end
@@ -447,16 +515,24 @@ function A:update(s,side,topics,can_offer)
         projectile_traits=Traits.analyze(row)
         options=self:trait_options(me,'projectile',projectile_traits)
         local guard=movement('guard','来不及确认时先防守','后 / 下后','物件归属、投射物段数与高低仍未确认；不保证每个物件都能靠防守处理')
+        -- At the training reset distance Ken's shot arrived after frame 28.
+        -- Bound the attempt, without inferring that any object is blockable.
+        guard.plan=Commands.direction('guard',60)
         if projectile_traits.projectile_guard=='standing'then
             guard.title='来源为中段弹候选：站防';guard.command='后（站防）'
             guard.condition='该来源明确写中段投射物，当前物件归属与招式变体仍需确认；不把中段交给蹲防'
         elseif projectile_traits.projectile_guard=='crouching'then
-            guard.title='来源为下段弹候选：蹲防';guard.command='下后（蹲防）';guard.plan=Commands.direction('crouch_guard',12)
+            guard.title='来源为下段弹候选：蹲防';guard.command='下后（蹲防）';guard.plan=Commands.direction('crouch_guard',60)
             guard.condition='该来源明确写下段投射物，当前物件归属与招式变体仍需确认；不把下段交给站防'
         end
         options[#options+1]=guard
         options[#options+1]=movement('stop','停步观察，避免盲目追入','松开方向','确认位置与后续后再接近，不把所有新增物件当成对手的弹')
         reason='当前对手招式的来源描述含飞行道具，且物件数实际增加；只提示应对候选，不宣称物件归属或预测轨迹'
+    elseif topics.whiff and free and call(self.profiles,'sweep',s,side,self.attacks[3-side])then
+        topic='whiff';title='收招打回'
+        options=self:normal_options(me)
+        options[#options+1]=movement('stop','先停步，保留位置','松开方向','距离或状态不同可以不追')
+        reason='攻击框出现的帧与训练场对照一致，未观察到接触。后退时点仅代表实测分支，仍需留意派生。'
     elseif topics.whiff and free and row and U.finite(row.startup)and U.finite(row.active)
         and U.finite(other.action_frame)and U.finite(other.action_total)
         and other.action_frame>=row.startup+row.active and other.action_total>other.action_frame
@@ -509,15 +585,15 @@ function A:update(s,side,topics,can_offer)
                 end end
                 if #options>0 then
                     self.spacing_serial=(self.spacing_serial or 0)+1
-                    topic='spacing';title='进入本机已测中立距离：双方均可选择'
+                    topic='spacing';title='已测中立距离 · 双方均可行动'
                     options[#options+1]=movement('stop','保留位置，观察对方','松开方向','双方都能行动；停步不等于差合成功')
                     options[#options+1]=movement('guard','需要时防守','后 / 下后','不把中立距离的可达选项说成保证命中')
-                    reason='本机课题已测此起始距离、移动趋势与敌我状态；这里没有强制确反窗口'
+                    reason='帧数为原地出招到首次命中。对方可防守或移动。'
                 end
             end
         end
     end
-    if not topic and topics.confirm and Contact.classify(other,old.players[3-side])=='hit'then
+    if not topic and topics.confirm and not cancel_index and Contact.classify(other,old.players[3-side])=='hit'then
         -- Only authored, version-bound follow-up paths may define this lesson.
         local profile=call(self.profiles,'lesson',s,side,'confirm')or(self.config.lessons and self.config.lessons[tostring(me.character)..':'..tostring(me.action_id)])
         if profile and profile.verified==true and profile.build==(s.build_label or self.config.build_label)and profile.style==me.style then
@@ -534,7 +610,7 @@ function A:update(s,side,topics,can_offer)
             reason='对手命中硬直实际增加；以下为离线来源后续，不预设取消时序、伤害或保证连上'
         end
     end
-    if not topic and topics.pressure and Contact.classify(other,old.players[3-side])=='block'then
+    if not topic and pressure_ready then
         topic='pressure';title='招式被防：看硬直与后续';options={movement('stop','先不追按，观察对方动作','松开方向','是否继续压制取决于实际帧差、间距和可取消路线'),movement('guard','准备防守','后 / 下后','不把被防一律判成丢失回合')}
         reason='观察到对方防御硬直上升，不凭基础帧表宣布必然优势'
     end

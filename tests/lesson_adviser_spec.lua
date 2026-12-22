@@ -297,6 +297,7 @@ test('projectile cue requires both a matching source action and an actual object
  local a=rich_adviser();local s=snapshot(1);s.objects={known=true,count=0};a:update(s,1,{projectile=true},true)
  s=snapshot(2);s.objects={known=true,count=1};s.players[2].action_id=900
  local p=a:update(s,1,{projectile=true},true);eq(p.topic,'projectile');assert(p.reason:find('不宣称物件归属',1,true))
+ eq(p.options[1].plan.steps[1].frames,60)
  local veil=find(p.knowledge_options,'Sun Veil');assert(veil.condition:find('Cannot absorb multi-hit or Super projectiles',1,true))
  assert(find(p.knowledge_options,'OD Sun Veil').availability_unknown)
  for _,kind in ipairs({'no_source','no_increase','unknown_objects'})do
@@ -424,5 +425,23 @@ end)
 test('per-frame action rows remain indexed while contact and active-frame sampling continue',function()
  local a=adviser();a.reference.recognize=function()error('allocating recognition query on simulation frame')end
  local cue=whiff_series(a);eq(cue.topic,'whiff');eq(cue.geometry.active_samples,3)
+end)
+test('pressure waits for the first free frame and drops interrupted moves',function()
+ local function run(change)
+  local a=adviser();local function tick(s)return a:update(s,1,{pressure=true},true)end
+  tick(snapshot(1))
+  local s=snapshot(2);local me=s.players[1]
+  me.state_name='ATCK';me.action_id=609;me.hitstop=9;s.players[2].blockstun=12
+  eq(tick(s),nil)
+  s.frame=3;me.hitstop=0;me.action_frame=14
+  if change then change(s)end
+  eq(tick(s),nil)
+  local p=tick(snapshot(4));eq(tick(snapshot(5)),nil);return p
+ end
+ local p=assert(run());eq(p.topic,'pressure');eq(#p.options,2)
+ eq(run(function(s)s.players[1].hitstun=3 end),nil)
+ eq(run(function(s)s.players[1].action_id=610 end),nil)
+ eq(run(function(s)s.players[2].hitstun=3 end),nil)
+ eq(run(function(s)s.segment_key='new'end),nil)
 end)
 print('lesson adviser: '..passed..' passed')

@@ -45,6 +45,7 @@ function M.analyze(row)
             if text:match('^primary anti%-air')or text:match('^main anti%-air')or text:match('^reliable anti%-air')
                 or text:match('^good anti%-air')or text:match('^anti%-air normal')then out.air_option=true;relevant=true end
             if text:match('^can only hit airborne opponents')then out.air_target_only=true;out.air_option=true;relevant=true end
+            if text:match('^cannot hit crouching opponents%.?$')then out.misses_crouch=true;add(out.limits,note)end
             if text:match('^can only hit grounded opponents')then out.ground_target_only=true end
             if text:match('^can only be performed during.*forward jump')then out.requires.air=true;out.requires.forward_jump=true end
             local qualifier=text:match('^%d+%-hit (.-)projectile')

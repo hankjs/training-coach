@@ -129,4 +129,19 @@ test('invalid control-side queries cannot raise or select a lesson',function()
  local p=load(pack());local s=snap();eq(p:range(s,nil),nil);eq(p:range(s,3),nil)
  eq(p:lesson(s,nil,'confirm'),nil);eq(p:mechanic(s,3,'raw_drive_rush'),nil)
 end)
+test('cancel requires a full trace, distinct evidence and matching damage',function()
+ local d=pack()
+ local e={build='steam-build:1',frame=29,sources={('a'):rep(64),('b'):rep(64),('c'):rep(64)},trace={},damage={400}}
+ for i=1,24 do
+  local stop=i==24 and 8 or 0
+  e.trace[i]={i==1 and 11 or 618,i-1,stop,60000,10000,i==24 and 265 or 4,0,stop,stop,
+    i==24 and 9600 or 10000,60000,1.9,2}
+ end
+ d.cancels={e}
+ assert(Profiles.validate(d))
+ e.damage[1]=800;eq(Profiles.validate(d),nil);e.damage[1]=400
+ e.sources[3]=e.sources[1];eq(Profiles.validate(d),nil);e.sources[3]=('c'):rep(64)
+ e.trace[24][9]=0;eq(Profiles.validate(d),nil);e.trace[24][9]=8
+ table.remove(e.trace,2);eq(Profiles.validate(d),nil)
+end)
 print('lesson profiles: '..passed..' passed')
