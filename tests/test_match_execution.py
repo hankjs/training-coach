@@ -1,7 +1,11 @@
 import unittest
 from copy import deepcopy
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from tools.match_execution import delivery, edges, motion_marker, MOTION
+from tools.match_execution import delivery, edges, motion_marker, MOTION, NormalMappings
+from tools.cpu_match_audit import BUILD, expected_absolute
 
 
 def trace(keys, native, starts):
@@ -9,7 +13,7 @@ def trace(keys, native, starts):
     for tick in range(26):
         action, state = starts.get(tick, (1, 'FOOTWORK'))
         player = dict(facing_right=True, hp=10000, action_id=action, state_name=state,
-                      action_frame=0, input_absolute=native.get(tick, 0))
+                      character=32,style='modern',action_frame=0, input_absolute=native.get(tick, 0))
         row = dict(round=0, source=tick, players=[player, player.copy()])
         frames.append(row)
         samples.append(dict(row, decision=dict(relative_mask=keys.get(tick, 0))))
@@ -30,7 +34,88 @@ def motion_sample(row, marker='ken-walk-fwd', right=True):
     return row
 
 
+def mapping_fixture(root, character=1, style='classic', command='2+LP', mask=18, action=622):
+    group = dict(character=character, style=style, command=command, jump_direction=None,
+                 mask_action_pairs=[[mask,action]], consistent=True, reference_conflict=False,
+                 observations=[dict(character=character,style=style,command=command,jump_direction=None,
+                                    relative_mask=mask,action=action,slot=2,facing_right=False,before_state='SIT',
+                                    absolute_mask=expected_absolute(mask,False),file='training.json',sha256='a'*64,
+                                    source_frame=15,segments=[dict(action_id=action,first=0,last=5)])])
+    path = root/'normal-mapping.json'
+    path.write_text(json.dumps(dict(build=BUILD,candidate_groups=1,motion_index_version='index',mappings=[group])))
+    return path
+
+
 class ExecutionTests(unittest.TestCase):
+    def test_mapping_binds_command_and_live_native_actor_at_observed_offset(self):
+        with TemporaryDirectory() as directory:
+            mappings = NormalMappings(mapping_fixture(Path(directory)))
+            frames,samples=trace({1:18},{5:18},{5:(622,'ATCK')})
+            for row in frames:
+                row['players'][0].update(character=1,style='classic',y=0,
+                                         input_relative=row['players'][0]['input_absolute'])
+            samples[1]['decision']['command']='2LP'
+            candidate=edges(frames,samples,1,4,mappings)[0]
+            self.assertEqual('observed_start',candidate['status'])
+            self.assertEqual((622,4,5),(candidate['expected'],candidate['delay'],candidate['start']))
+            self.assertEqual(622,candidate['normal_mapping']['observations'][0]['segments'][0]['action_id'])
+            self.assertEqual('2+LP',candidate['normal_mapping']['command'])
+            self.assertFalse(candidate['normal_mapping']['exact_slot_and_facing'])
+            self.assertEqual('a'*64,candidate['normal_mapping']['observations'][0]['sha256'])
+            self.assertEqual('unmapped',edges(frames,samples,1,4)[0]['status'])
+            self.assertEqual('input_mismatch',edges(frames,samples,1,3,mappings)[0]['status'])
+            samples[1]['decision']['command']='LP'
+            self.assertEqual('unmapped',edges(frames,samples,1,4,mappings)[0]['status'])
+            samples[1]['decision'].update(command='2+LP',relative_mask=130)
+            frames[5]['players'][0].update(input_absolute=130,input_relative=130)
+            self.assertEqual('command_mask_conflict',edges(frames,samples,1,4,mappings)[0]['status'])
+            samples[1]['decision']['relative_mask']=18
+            frames[5]['players'][0].update(input_absolute=18,input_relative=18,action_id=635)
+            self.assertEqual('no_start_in_window',edges(frames,samples,1,4,mappings)[0]['status'])
+            frames[5]['players'][0]['action_id']=622
+            for row in frames:
+                row['players'][0]['style']='modern'
+            samples[1]['decision']['command']='2+弱'
+            unknown = edges(frames,samples,1,4,mappings)[0]
+            self.assertEqual('unmapped',unknown['status'])
+            self.assertTrue(unknown['input_matched'])
+            self.assertIsNone(unknown['expected'])
+
+    def test_direct_start_needs_fresh_edge_pose_and_same_clock(self):
+        with TemporaryDirectory() as directory:
+            mappings=NormalMappings(mapping_fixture(Path(directory),command='6+LP',mask=20))
+            frames,samples=trace({1:20},{3:24},{3:(622,'ATCK')})
+            for row in frames:
+                row['players'][0].update(character=1,style='classic',y=0,input_relative=20 if row['source']==3 else 0)
+            samples[1]['decision']['command']='6+LP'
+            self.assertEqual('observed_start',edges(frames,samples,1,2,mappings)[0]['status'])
+            for tick, field, value, expected in (
+                    (2,'input_absolute',24,'native_edge_conflict'),
+                    (3,'input_relative',24,'native_edge_conflict'),
+                    (3,'facing_right',False,'native_actor_conflict'),
+                    (2,'state_name','DUCK_WALK','observed_start'),
+                    (2,'y',1,'native_pose_conflict'),
+                    (3,'action_frame',1,'no_start_in_window')):
+                altered=deepcopy(frames)
+                altered[tick]['players'][0][field]=value
+                self.assertEqual(expected,edges(altered,samples,1,2,mappings)[0]['status'])
+            altered=deepcopy(frames)
+            altered[1]['players'][1]['action_id']=2
+            self.assertEqual('native_decision_conflict',edges(altered,samples,1,2,mappings)[0]['status'])
+
+    def test_mapping_rejects_build_or_observation_mismatch(self):
+        with TemporaryDirectory() as directory:
+            path=mapping_fixture(Path(directory))
+            data=json.loads(path.read_bytes())
+            data['mappings'][0]['observations'][0]['character']=2
+            path.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError,'observation differs'):
+                NormalMappings(path)
+            data['build']='wrong'
+            path.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError,'build differs'):
+                NormalMappings(path)
+
     def test_motion_markers_are_bound_to_decision_and_hud_and_independent_of_start(self):
         frames,samples=trace({1:130},{4:130},{4:(640,'ATCK')})
         r=motion_sample(samples[1])

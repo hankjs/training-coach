@@ -1,10 +1,12 @@
-"""Link modern Ingrid decision edges to input readback and action starts, offline."""
+"""Link offline match decision edges to native readback and observed starts."""
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
+import json
 from pathlib import Path
+import re
 
 from . import cpu_match_audit as audit
-from .archive_io import encode, save
+from .archive_io import digest, encode, save
 
 # Observed in 26450656. Motion sequences, holds and unmapped commands stay separate.
 TECH = {True: 'throw-tech-3b9b78556eec-65df6bec74e8', False: 'throw-tech-e282b922e360-cb6d65bef273'}
@@ -18,6 +20,77 @@ MOTION = {
 HUD_FIELDS = ('topic', 'command', 'reason', 'profile_id', 'motion_id')
 MOTION_BINDING = ('character','style','facing_right','action_id','action_frame','state_name',
                   'x','y','input_absolute','input_relative','hp','hitstop','hitstun','blockstun')
+DIRECT_PRE_STATES = {'FOOTWORK', 'STAND', 'SIT', 'SITD', 'WALK', 'DUCK_WALK', 'JUMP', 'JUMPA', 'JUMPL', 'JUMP_NORM'}
+IDENTITY_FIELDS = ('character', 'style', 'facing_right')
+
+
+def normal_command(command):
+    if not isinstance(command, str):
+        return None
+    # Existing UI labels and archive notation represent the same single key.
+    command = ''.join(command.split()).replace('弱', 'L').replace('中', 'M').replace('强', 'H')
+    match = re.fullmatch(r'([12346])\+?([LMH][PK]?)', command)
+    return '+'.join(match.groups()) if match else command
+
+
+class NormalMappings:
+    """Read the reviewed training observations, retaining their original scope."""
+
+    def __init__(self, path):
+        raw = path.read_bytes()
+        data = json.loads(raw)
+        audit.require(data.get('build') == audit.BUILD, 'normal mapping build differs')
+        audit.require(data.get('candidate_groups') == len(data['mappings']), 'normal mapping group count differs')
+        self.source = dict(file=str(path.resolve()), sha256=digest(raw),
+                           motion_index_version=data['motion_index_version'])
+        self.groups = defaultdict(list)
+        for group in data['mappings']:
+            character, style, command = (group[k] for k in ('character', 'style', 'command'))
+            audit.require(audit.integer(character) and style in audit.STYLE.values()
+                          and isinstance(command, str) and group['observations'], 'invalid mapping identity')
+            observations = group['observations']
+            pairs = set()
+            for obs in observations:
+                mask, action = obs['relative_mask'], obs['action']
+                audit.require((obs['character'], obs['style'], obs['command'], obs['jump_direction']) ==
+                              (character, style, command, group['jump_direction'])
+                              and audit.integer(mask) and audit.integer(action)
+                              and mask >= 16 and action >= 0
+                              and obs['slot'] in (1, 2) and type(obs['facing_right']) is bool
+                              and obs['absolute_mask'] == audit.expected_absolute(mask, obs['facing_right'])
+                              and isinstance(obs['sha256'], str) and re.fullmatch(r'[a-f0-9]{64}', obs['sha256'])
+                              and isinstance(obs['file'], str) and audit.integer(obs['source_frame']),
+                              'mapping observation differs from input or identity')
+                pairs.add((mask, action))
+            audit.require(pairs == {tuple(p) for p in group['mask_action_pairs']}
+                          and group['consistent'] is (len(pairs)==1), 'mapping observation conflicts with summary')
+            self.groups[(character, style, normal_command(command))].append(group)
+        audit.require(path.read_bytes() == raw, 'normal mapping changed while reading')
+
+    def lookup(self, row, side):
+        decision = row['decision']
+        player = row['players'][side-1]
+        command = normal_command(decision.get('command'))
+        mask = decision['relative_mask']
+        groups = self.groups.get((player.get('character'), player.get('style'), command), [])
+        observations = [obs for group in groups for obs in group['observations']]
+        if not observations:
+            return dict(status='unmapped')
+        if any(not group['consistent'] for group in groups):
+            return dict(status='mapping_conflict')
+        if not all(obs['relative_mask'] == mask for obs in observations):
+            return dict(status='command_mask_conflict')
+        actions = {obs['action'] for obs in observations}
+        if len(actions) != 1:
+            return dict(status='mapping_conflict')
+        return dict(status='observed_training_candidate', command=command, action=next(iter(actions)),
+                    exact_slot_and_facing=any(obs['slot']==side and obs['facing_right'] is player.get('facing_right')
+                                              for obs in observations),
+                    reference_conflict=any(group['reference_conflict'] for group in groups),
+                    observations=[{k: obs[k] for k in ('slot', 'facing_right', 'jump_direction', 'before_state',
+                                                       'absolute_mask', 'file', 'sha256', 'source_frame', 'press_frames',
+                                                       'segments', 'first_strike_frame') if k in obs}
+                                  for obs in observations])
 
 
 def hud_comparison(row):
@@ -150,7 +223,34 @@ def delivery(row):
     return 'injected' if mask else 'neutral_passthrough'
 
 
-def edges(frames, samples, side, offset):
+def direct_start_status(row, before, at, same_clock, side, mapping):
+    """Check the actual match press independently of training's slot and timing."""
+    if before is None or same_clock is None:
+        return 'edge_unknown'
+    player, prior, now = (r['players'][side-1] for r in (row, before, at))
+    binding = (*IDENTITY_FIELDS, 'action_id', 'state_name', 'action_frame')
+    if any(p.get(k) is None or p[k] != q.get(k) for p,q in zip(row['players'],same_clock['players']) for k in binding):
+        return 'native_decision_conflict'
+    if any(p.get(k) != player[k] for p in (prior, now) for k in IDENTITY_FIELDS):
+        return 'native_actor_conflict'
+    if not audit.integer(prior.get('input_absolute')) or not audit.integer(now.get('input_relative')):
+        return 'edge_unknown'
+    if prior['input_absolute'] >= 16 or now['input_relative'] != row['decision']['relative_mask']:
+        return 'native_edge_conflict'
+    if not audit.number(prior.get('y')) or not audit.number(now.get('y')):
+        return 'native_pose_unknown'
+    air = mapping['command'].startswith('j.')
+    if (prior['state_name'] not in DIRECT_PRE_STATES or
+            any(y < 0 or (y > 0) != air for y in (prior['y'], now['y']))):
+        return 'native_pose_conflict'
+    if (now['action_id'] == mapping['action'] and now['state_name'] == 'ATCK'
+            and now['action_frame'] == 0 and (prior['action_id'] != now['action_id'] or
+                 audit.number(prior.get('action_frame')) and prior['action_frame'] > 0)):
+        return 'observed_start'
+    return 'no_start_in_window'
+
+
+def edges(frames, samples, side, offset, mappings=None):
     """Offsets refer to native input fields. A buffered super can start much later."""
     native = {(r['round'], r['source']): r for r in frames}
     decisions = {(r['round'], r['source']): r for r in samples}
@@ -168,16 +268,25 @@ def edges(frames, samples, side, offset):
             continue
         player, opponent = row['players'][me], row['players'][1-me]
         motion = motion_marker(row, side)
-        tech = (motion is None and mask == 144 and type(player['facing_right']) is bool
+        legacy_actor = (player.get('character'), player.get('style')) == (32, 'modern')
+        tech = (legacy_actor and motion is None and mask == 144 and type(player['facing_right']) is bool
                 and opponent.get('facing_right') is (not player['facing_right'])
                 and decision.get('profile_id') == TECH[player['facing_right']]
                 and player['action_id'] == 721 and opponent['action_id'] == 720
                 and player['state_name'] == 'HOLD' and opponent['state_name'] == 'CATCH')
-        target = 320 if tech else START.get(mask)
+        mapping = mappings.lookup(row, side) if mappings is not None else None
+        command = normal_command(decision.get('command'))
+        legacy_special = legacy_actor and ((mask == 36 and command == '6+SP') or
+                                          (mask == 288 and command == 'SP+H'))
+        target = 320 if tech else (START.get(mask) if legacy_actor and (mappings is None or legacy_special)
+                                   else mapping.get('action') if mapping else None)
         out = dict(delivery=delivery(row), round=round_no, source=t, mask=mask, expected=target, topic=decision.get('topic'),
                    profile_id=decision.get('profile_id'), previous_decision_known=prev is not None,
                    own_action=player['action_id'], opponent_action=opponent['action_id'],
                    opponent_frame=opponent['action_frame'], status='unknown')
+        if mapping is not None or not legacy_actor:
+            out.update(character=player.get('character'), style=player.get('style'), command=decision.get('command'),
+                       facing_right=player.get('facing_right'), slot=side, normal_mapping=mapping)
         if motion is not None:
             out['motion'] = motion
         if tech:
@@ -195,13 +304,16 @@ def edges(frames, samples, side, offset):
         absolute = a.get('input_absolute')
         out.update(readback_source=t+offset, input_matched=absolute == expected if audit.integer(absolute) else None,
                    observed=a['action_id'], observed_frame=a['action_frame'])
+        if mapping is not None or not legacy_actor:
+            out.update(expected_absolute=expected, observed_absolute=absolute, observed_relative=a.get('input_relative'),
+                       observed_state=a.get('state_name'))
         if not audit.integer(absolute):
             continue
         if not out['input_matched']:
             out['status'] = 'input_mismatch'
             continue
         if target is None:
-            out['status'] = 'unmapped'
+            out['status'] = mapping['status'] if mapping else 'unmapped'
             continue
         if prev is None:
             out['status'] = 'edge_unknown'
@@ -221,6 +333,16 @@ def edges(frames, samples, side, offset):
                 out.update(status='observed_tech', start=t+offset+1, delay=offset+1)
             else:
                 out['status'] = 'no_tech_in_window'
+            continue
+        if mapping is not None and mapping['status'] == 'observed_training_candidate':
+            out['status'] = ('delivery_conflict' if out['delivery']=='disagreement' else
+                             direct_start_status(row, native.get((round_no,t+offset-1)), at,
+                                                 native.get((round_no,t)), side, mapping))
+            if out['status'] == 'observed_start':
+                out.update(start=t+offset, delay=offset)
+            after = native.get((round_no, t+12))
+            if after:
+                out['hp_change_12'] = [after['players'][i]['hp'] - row['players'][i]['hp'] for i in (me,1-me)]
             continue
         # Never attribute a later independent press to this command.
         deadline = t + (20 if mask == 288 else offset)
@@ -250,23 +372,26 @@ def edges(frames, samples, side, offset):
     return rows
 
 
-def run(root):
+def run(root, mappings=None):
     result = []
     report = audit.run(root)
     for item in report['captures']:
-        player = item['identity']['player']
         offsets = item['best_observed_transition_offsets']
-        record = dict(id=item['id'], identity=item['identity'], sources=item['sources'])
+        record = dict(id=item['id'], identity=item['identity'], sources=item['sources'],
+                      offset_evidence=item['input_offset_stats'], observed_offset_candidates=offsets)
         result.append(record)
-        if not item['complete_match'] or player['id'] != 32 or player['style'] != 1 or len(offsets) != 1:
-            record['excluded'] = 'requires complete modern Ingrid capture and unique observed offset'
+        if not item['complete_match']:
+            record['excluded'] = 'requires complete native match capture'
+            continue
+        if len(offsets) != 1 or not item['input_offset_stats'][str(offsets[0])].get('transition_matched'):
+            record['excluded'] = 'requires unique observed transition offset with matching transitions'
             continue
         paths = [root / copy['file'] for source in item['sources']
                  for copy in (source, *source['duplicate_copies'])]
         _, identity, _, data, sources, missing, _ = audit.load_capture(root, paths)
         if sources != item['sources'] or missing or identity != item['identity']:
             raise ValueError('capture changed during analysis')
-        rows = edges(data['frames'], data['samples'], identity['side'], offsets[0])
+        rows = edges(data['frames'], data['samples'], identity['side'], offsets[0], mappings)
         motion_rows = []
         edge_locations = {(r['round'],r['source']) for r in rows}
         for sample in data['samples']:
@@ -284,8 +409,11 @@ def run(root):
                           if r.get('motion_chain')=='native_start_observed')),
                       edges=rows)
     return dict(build=audit.BUILD, captures=result, rejected=report['rejected'],
-                scope='Modern Ingrid only. Normal and anti-air starts checked on input readback, '
-                      'super observed up to 20 frames. HP changes may include other actions. '
+                normal_mapping=mappings.source if mappings is not None else None,
+                scope='Offline captures with a unique observed input transition offset. Direct normals use explicit character, '
+                      'style, command and native input observations when supplied; their training slot and facing remain explicit. '
+                      'Legacy start and throw-tech mappings apply to modern Ingrid only. '
+                      'Legacy super starts are observed up to 20 frames. HP changes may include other actions. '
                       'Motion labels distinguish observed candidate decisions from profile IDs and native starts. '
                       'No hit, combo, or causal claim.')
 
@@ -293,9 +421,11 @@ def run(root):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
+    parser.add_argument('--mapping', type=Path, help='reviewed native training normal-mapping.json')
+    parser.add_argument('--output', type=Path, help='execution report path (defaults to directory/match-execution.json)')
     args = parser.parse_args()
     root = args.directory.resolve()
-    result = run(root)
-    save(root/'match-execution.json', encode(result).encode())
+    result = run(root, NormalMappings(args.mapping) if args.mapping else None)
+    save(args.output or root/'match-execution.json', encode(result).encode())
     for record in result['captures']:
         print(record['id'], record.get('counts', record.get('excluded')))

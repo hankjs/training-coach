@@ -1,8 +1,12 @@
 import unittest
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from tools.match_contacts import classify, intervals, summarize, trace
-from tools.match_execution import edges as execution_edges
-from tests.test_match_execution import motion_sample
+from tools.match_contacts import classify, intervals, summarize, trace, run
+from tools.match_execution import edges as execution_edges, NormalMappings
+from tests.test_match_execution import motion_sample, mapping_fixture
+from tests.test_cpu_match_audit import boundary, BUILD
 
 
 def player(action=1, action_frame=0, state='FOOTWORK', **kwargs):
@@ -21,6 +25,52 @@ def contact_source(events):
 
 
 class MatchContactsTests(unittest.TestCase):
+    def test_roster_capture_recomputes_native_offset_and_contact_from_exact_mapping(self):
+        with TemporaryDirectory() as directory:
+            root=Path(directory)
+            mappings=NormalMappings(mapping_fixture(root))
+            frames,samples,boundaries=[],[],[]
+            for round_no, first in enumerate((10,40)):
+                initial=(0,round_no)
+                boundaries.extend([boundary(first-1,round_no,active=False,score=initial,fight_st=3),
+                                   boundary(first,round_no,score=initial),
+                                   boundary(first+12,round_no,active=False,finish=round_no==1,
+                                            score=(0,round_no+1),hp=[0,10000])])
+                for tick in range(first,first+13):
+                    own=player(character=1,style='classic',facing_right=False,x=1)
+                    other=player(character=10,style='classic')
+                    if first+5 <= tick <= first+8:
+                        own.update(action_id=622,state_name='ATCK',action_frame=tick-first-5)
+                    if tick==first+5:
+                        own.update(input_relative=18,input_absolute=18)
+                    if tick>=first+7:
+                        other.update(hp=9700,hitstun=max(0,14-(tick-first-7)))
+                    native=row(tick,other,own,round=round_no)
+                    native.update(native=dict(round=round_no,source=tick,fight_st=4,is_fight_end=False))
+                    frames.append(native)
+                    mask=18 if tick==first+3 else 0
+                    samples.append(dict(native, context=dict(mode=4,side=2,character=1,opponent=10,
+                                                            network_checked=True,network_battle=False),
+                                        decision=dict(topic='spacing',command='2+LP' if mask else '无',relative_mask=mask)))
+            identity=dict(mode=4,side=2,player=dict(ctrl=0,id=1,style=0),cpu=dict(ctrl=2,id=10,style=0,level=7))
+            command=dict(side=2,character=1,opponent=10,native_cpu_level=7,cpu_menu_level=8)
+            capture=dict(id='1',build=BUILD,chunk=1,identity=identity,command=command,
+                         frames=frames,samples=samples,boundaries=boundaries)
+            status=dict(id=1,state='idle',start_time=1,stop_time=2,start_round=0,start_source=10,
+                        identity=identity,command=command,paths=['match-1-1.json'],frames=len(frames),samples=len(samples))
+            (root/'match-1-1.json').write_text(json.dumps(capture))
+            (root/'match-status-1.json').write_text(json.dumps(status))
+            result=run(root,mappings)
+            self.assertEqual([],result['rejected'])
+            self.assertEqual(2,result['captures'][0]['native_readback_offset'])
+            self.assertEqual({'observed_start':2},result['captures'][0]['execution_counts'])
+            self.assertEqual({'1:hit':2},result['summary']['target_contacts'])
+            self.assertEqual(2,result['summary']['action_intervals'])
+            self.assertTrue(result['captures'][0]['intervals'][0]['linked_decisions'][0]['execution']['normal_mapping']['exact_slot_and_facing'])
+            legacy=run(root)
+            self.assertEqual({'unmapped':2},legacy['captures'][0]['execution_counts'])
+            self.assertEqual(0,legacy['summary']['action_intervals'])
+
     def test_contact_lua_stun_evidence_instead_of_health_alone(self):
         old=player()
         self.assertEqual(classify(player(hp=9000),old),'damage_unknown')
@@ -68,6 +118,7 @@ class MatchContactsTests(unittest.TestCase):
         frames=[row(10),row(11,player(1201,0,'SUPER')),row(12,player(1201,1,'SUPER'))]
         out=trace(frames+[row(13,player(1202,0,'SUPER'))],1,1,set())
         self.assertEqual(out['termination']['reason'],'next_attack_action')
+        self.assertTrue(out['termination']['subsequent_contacts_unknown'])
         self.assertEqual(out['observations'],[])
         self.assertEqual(out['termination']['exit_observations'],[])
         held=trace(frames+[row(13,player(721,0,'HOLD'))],1,1,set())

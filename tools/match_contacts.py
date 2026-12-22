@@ -118,7 +118,8 @@ def trace(frames, start_index, side, round_ends):
     return dict(start=compact(start), prior_to_start=compact(frames[start_index-1]),
                 last_in_action=compact(previous), frames_checked=index-start_index,
                 observations=contacts, first_contact_by_target=first, contacts_by_target=dict(counts),
-                termination=dict(reason=end, next_observed=compact(next_frame) if next_frame else None,
+                termination=dict(reason=end, subsequent_contacts_unknown=end=='next_attack_action',
+                                 next_observed=compact(next_frame) if next_frame else None,
                                  exact_round_terminal=(previous['round'],previous['source']) in round_ends,
                                  exit_is_round_terminal=bool(next_frame and audit.adjacent(previous,next_frame)
                                                              and (next_frame['round'],next_frame['source']) in round_ends),
@@ -228,8 +229,8 @@ def summarize(chains):
                 observed_exit_hp_loss=dict(exit_loss),observed_exit_hp_gain=dict(exit_gain))
 
 
-def run(root):
-    evidence=execution.run(root)
+def run(root, mappings=None):
+    evidence=execution.run(root, mappings)
     captures=[]
     all_chains=[]
     for item in evidence['captures']:
@@ -242,27 +243,31 @@ def run(root):
                       'capture source changed after execution analysis')
         frames,samples=data['frames'],data['samples']
         # Recompute the execution links against this exact read of the same bytes.
-        links=execution.edges(frames,samples,identity['side'],item['offset'])
+        links=execution.edges(frames,samples,identity['side'],item['offset'], mappings)
         audit.require(links==item['edges'], 'execution link set changed after source read')
         round_ends={(boundary['round'],boundary['source']) for boundary in data.get('boundaries',[]) if boundary.get('fight_st') in (5,6,7)}
         chains=intervals(frames,samples,links,identity['side'],round_ends)
         all_chains.extend(chains)
         captures.append(dict(id=run_id,identity=identity,command=command,sources=sources,native_checksum_manifest=manifest,
-                             native_readback_offset=item['offset'],delivery=item.get('delivery'),execution_counts=item['counts'],
+                             native_readback_offset=item['offset'],offset_evidence=item['offset_evidence'],
+                             delivery=item.get('delivery'),execution_counts=item['counts'],
                              summary=summarize(chains),intervals=chains))
     return dict(schema='footwork-coach.match-contacts.v1',build=audit.BUILD,captures=captures,rejected=evidence['rejected'],
+                normal_mapping=evidence['normal_mapping'],
                 summary=summarize(all_chains),scope='Contacts classified from both targets\' successive native HP and stun observations using the Lua contact rule. '
                 'Action intervals include the first native start frame through the last unchanged action/state/frame sequence. '
                 'The first changed frame is a separate exit observation; contacts there may also appear as a subsequent interval start. '
                 'Motion candidate counts describe intervals with an unambiguous recorded decision and HUD marker. '
-                'Counts label the target of the observation; attack origin, cause, cancel success and combo success remain unresolved.')
+                'An action change can precede the first strike of a multi-action command. Zero contacts do not prove a whiff. '
+                      'Counts label the target of the observation; attack origin, cause, cancel success and combo success remain unresolved.')
 
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory',type=Path)
     parser.add_argument('output',type=Path,nargs='?')
+    parser.add_argument('--mapping',type=Path,help='reviewed native training normal-mapping.json')
     args=parser.parse_args()
-    result=run(args.directory.resolve())
+    result=run(args.directory.resolve(),execution.NormalMappings(args.mapping) if args.mapping else None)
     save(args.output or args.directory/'match-contacts.json',encode(result).encode())
     print(result['summary'])
