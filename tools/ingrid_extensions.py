@@ -103,12 +103,24 @@ def _groups():
 
     # Forward/back unique attacks and followups with source-confirmed preceding
     # attacks. These cancel intervals are candidates, so probe three offsets.
+    # A complete neutral heavy whiff can be compared with the classic normal.
+    add('5-618', (618,), [[H, 2]])
     for direction, key, target in (('6', M, 661), ('6', H, 663), ('4', M, 670), ('4', H, 674), ('3', H, 643)):
         add(f'{direction}-{target}', (target,), [[DIRECTIONS[direction] + key, 2]])
     for delay in (8, 16, 24):
         add(f'670-to-671-delay{delay}', (671,), [[8 + M, 2], [0, delay], [M, 2]])
         add(f'674-to-675-delay{delay}', (675,), [[8 + H, 2], [0, delay], [H, 2]])
         add(f'j9-655-to-656-delay{delay}', (656,), [[5, 3], [0, 4], [H, 2], [0, delay], [H, 2]])
+
+    # Near standing Ken, from the native center reset (-1.5, 1.5).
+    # Previously measured forward walking: first frame 0.011699, then 0.047/F.
+    # Walk 37/48F gives a predicted starting gap of 1.2963/0.7793. Single
+    # attacks hit at nearby measured gaps, 670 on frame 8 with 11F hitstop,
+    # and 674 on frame 13 with 13F hitstop. Press again at elapsed 20/27F,
+    # the first resumed action frame in those captures. The new contact
+    # and followup still need native observation.
+    add('670-to-671-close', (671,), [[4, 37], [0, 16], [8 + M, 2], [0, 18], [M, 2]])
+    add('674-to-675-close', (675,), [[4, 48], [0, 16], [8 + H, 2], [0, 25], [H, 2]])
 
     # Modern manual super alternatives from the sprt profile.
     for input_motion, button, target in (('236236', L, 1200), ('214214', M, 1217), ('236236', H, 1287)):

@@ -3,7 +3,8 @@ import unittest
 
 from tools.ingrid_extensions import candidates, pending, recipes
 from tools.roster_commands import CATALOG
-from tools.special_trials import recipes as legacy_recipes
+from tools.special_trials import recipes as legacy_recipes, validate
+from tests.test_special_trials import trial
 
 
 class IngridExtensionsTests(unittest.TestCase):
@@ -31,7 +32,7 @@ class IngridExtensionsTests(unittest.TestCase):
                 self.assertFalse(mask & 1 and mask & 2)
                 self.assertFalse(mask & 4 and mask & 8)
             self.assertGreaterEqual(sequence[-1][0], 16)
-        self.assertEqual(len(seen), 79)
+        self.assertEqual(len(seen), 82)
 
     def test_airborne_setup_uses_documented_windows(self):
         plans = recipes()
@@ -77,6 +78,28 @@ class IngridExtensionsTests(unittest.TestCase):
         self.assertEqual(candidates(heavy['name']), (675,))
         jump = plans['ingrid-ext-j9-655-to-656-delay16']
         self.assertEqual(candidates(jump['name']), (656,))
+
+    def test_complete_heavy_and_close_followup_probes(self):
+        plans = recipes()
+        self.assertEqual(plans['ingrid-ext-5-618']['command'], [[256, 2]])
+        self.assertEqual(plans['ingrid-ext-5-618']['target'], 618)
+        # The existing 3H recipe already allows a complete neutral whiff.
+        self.assertEqual(plans['ingrid-ext-3-643']['command'], [[262, 2]])
+        self.assertEqual(plans['ingrid-ext-3-643']['tail'], 150)
+        medium = plans['ingrid-ext-670-to-671-close']
+        self.assertEqual(medium['command'], [[4, 37], [0, 16], [136, 2], [0, 18], [128, 2]])
+        self.assertEqual(candidates(medium['name']), (671,))
+        heavy = plans['ingrid-ext-674-to-675-close']
+        self.assertEqual(heavy['command'], [[4, 48], [0, 16], [264, 2], [0, 25], [256, 2]])
+        self.assertEqual(candidates(heavy['name']), (675,))
+        for name, parent in ((medium['name'], 670), (heavy['name'], 674)):
+            data = trial(name)
+            self.assertIsNone(validate(data)[-1])
+            presses = [i for i, frame in enumerate(data['frames'])
+                       if frame['players'][0]['input_relative'] >= 16]
+            for i in presses[:2]:
+                data['frames'][i]['players'][0]['action_id'] = parent
+            self.assertEqual(validate(data)[-1], presses[2])
 
     def test_super_aliases_and_pending_contexts(self):
         plans = recipes()
