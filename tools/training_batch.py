@@ -77,7 +77,8 @@ def wait_loaded(probe, build, pair, *, timeout=40):
             time.sleep(.12)
 
 
-def execute(config, grid, jobs, output, deck, transport, menu):
+def execute(config, grid, jobs, output, deck, transport, menu, *, restore_build=None):
+    batch_build=jobs[0][0]['build'] if jobs else restore_build
     refs = Path(config['refs'])
     require(refs.is_dir(),f'missing menu references: {refs}')
     output.mkdir(exist_ok=True,parents=True)
@@ -97,7 +98,7 @@ def execute(config, grid, jobs, output, deck, transport, menu):
     if recovery.exists():
         record = json.loads(recovery.read_bytes())
         pair = record['pair']
-        require(record['build']==jobs[0][0]['build'] and record['host']==config['host']
+        require(record['build']==batch_build and record['host']==config['host']
                 and pair[0] in grid and pair[1] in capture.MASKS and pair[2:]==[config['opponent'],'classic']
                 and type(record['guard']) is bool, 'invalid or incompatible pending menu recovery')
         original = (pair,record['guard'])
@@ -136,7 +137,7 @@ def execute(config, grid, jobs, output, deck, transport, menu):
             raise
     if original is not None:
         pair, guard = original
-        build = jobs[-1][0]['build']
+        build = batch_build
         save(progress,encode(dict(status='restoring',build=build,pair=pair,guard=guard)).encode())
         current = probe(build)['pair']
         if current != pair:
@@ -146,6 +147,25 @@ def execute(config, grid, jobs, output, deck, transport, menu):
         probe(build,pair)
         recovery.unlink()
     return results
+
+
+def skip_measured_basics(jobs, qa, build):
+    # Use only sealed captures with a matching build, slot, opponent and duration.
+    from .training_coverage import receipts, sequence
+    if not (qa/'training-batch').is_dir():
+        return jobs,0
+    known=receipts(qa,build,only_basics=True)
+    remaining=[]
+    skipped=0
+    for args,recipe in jobs:
+        done=known.get((args['character'],args['style'],'training-batch'),set())
+        labels=[t['route'] for t in recipe['trials']
+                if (sequence(t['command']),t['tail'],*recipe['pair'][2:]) not in done]
+        skipped+=len(recipe['trials'])-len(labels)
+        if labels:
+            options=dict(args,routes=labels)
+            remaining.append((options,capture.plan(**options)))
+    return remaining,skipped
 
 
 def main(argv=None):
@@ -167,7 +187,10 @@ def main(argv=None):
         if args.compare or args.masks or args.action not in ('run','plan'):
             parser.error('--official is for plan/run without masks or normal comparison')
         from .official_routes import routes as expand
-        routes=expand(json.loads(args.official.read_bytes()))['routes']
+        catalog=expand(json.loads(args.official.read_bytes()))
+        routes=catalog['routes']
+        print('Official input candidates:',len(routes),'including probes without a source:',
+              sum(not r['sources'] for r in routes),'deferred branches:',len(catalog['deferred']),flush=True)
     config = json.loads(args.config.read_bytes())
     styles = [args.style] if args.style else None
     grid,jobs = schedule(config,capture.BUILD,args.only,styles,args.masks,routes,args.inputs)
@@ -185,6 +208,11 @@ def main(argv=None):
     grid,jobs = schedule(config,build,args.only,styles,args.masks,routes,args.inputs)
     output = (args.output or Path(config['output']))/build.split(':')[1]/'qa'/('training-routes' if args.official else 'training-batch')
     output.mkdir(parents=True,exist_ok=True)
+    if args.official:
+        jobs,skipped=skip_measured_basics(jobs,output.parent,build)
+        print('Verified identical basic inputs skipped:',skipped,flush=True)
+        if not jobs and not (output/'restore-pending.json').exists():
+            return
     if args.action=='run' and args.compare:
         check_baseline(args.compare,output/'training.sqlite3')
     with deck:
@@ -193,7 +221,7 @@ def main(argv=None):
             print(encode(capture.probe_current(transport,output,build=build)))
             return
         from . import training_menu
-        paths = execute(config,grid,jobs,output,deck,transport,training_menu)
+        paths = execute(config,grid,jobs,output,deck,transport,training_menu,restore_build=build)
     count = export(paths,output)
     if args.compare:
         compare(args.compare,output/'training.sqlite3',output/'changes.csv')

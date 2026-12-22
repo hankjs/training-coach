@@ -13,7 +13,7 @@ import re
 from .roster_commands import BUTTONS, DIRECTIONS, CHARGES, MOTIONS, _buttons, _motion_steps
 
 MODERN = {'L':16, 'M':128, 'H':256, 'SP':32}
-MOTIONS_ALLOWED = MOTIONS | set(CHARGES) | {'','1','2','3','4','5','6','360'}
+MOTIONS_ALLOWED = MOTIONS | set(CHARGES) | {'[4]','[2]'} | {'','1','2','3','4','5','6','360'}
 JUMPS = {'(During a jump) ': '789', '(During a forward jump) ': '9',
          '(During a backward jump) ': '7', '(During a neutral jump) ': '8',
          '(During a neutral or forward jump) ': '89'}
@@ -22,25 +22,40 @@ GROUPS = {'Special Moves', 'Super Arts', 'Unique Attacks', 'Normal Moves'}
 
 def expand(style, text):
     """Concrete notation only. Never infer assist, combo or hold timing."""
-    if text=='5 / 6+SP+H':
-        for direction in '56':
-            yield from expand(style,direction+'+SP+H')
-        return
     jumps = ''
     for prefix, directions in JUMPS.items():
         if text.startswith(prefix):
             jumps, text = directions, text[len(prefix):]
             break
-    match = re.fullmatch(r'(?:(\[\d\]\d+|\d+)\+)?([A-Z]+(?:\+[A-Z]+)*)',text)
+    text=re.sub(r'(?<=\d)(?=[A-Z])','+',text)
+    if ' / ' in text:
+        if jumps:
+            return
+        if re.fullmatch(r'\d(?: / \d)+\+[A-Z+]+',text):
+            dirs,buttons=text.split('+',1)
+            branches=[d+'+'+buttons for d in dirs.split(' / ')]
+        elif re.fullmatch(r'(?:\[\d\])?\d+\+[A-Z+]+ / [A-Z+]+',text):
+            first,other=text.split(' / ')
+            branches=[first,first.split('+')[0]+'+'+other]
+        elif text=='4+P+P+P / 4+K+K+K':
+            branches=text.split(' / ')
+        else:
+            return
+        options=[list(expand(style,branch)) for branch in branches]
+        if all(options):
+            for group in options:
+                yield from group
+        return
+    match = re.fullmatch(r'(?:(\[\d\]\d*|\d+)\+)?([A-Z]+(?:\+[A-Z]+)*)',text)
     if not match:
         return
     motion, buttons = match[1] or '', match[2]
-    if motion not in MOTIONS_ALLOWED or (jumps and motion in CHARGES):
+    if (motion not in MOTIONS_ALLOWED and not (jumps and motion=='8')) or (jumps and motion.startswith('[')):
         return
     if style=='modern':
         parts=buttons.split('+')
-        if buttons=='ATK+ATK':
-            groups=combinations(('L','M','H'),2)
+        if buttons in ('ATK','ATK+ATK','ATK+ATK+ATK'):
+            groups=combinations(('L','M','H'),len(parts))
         elif len(set(parts))!=len(parts) or not all(b in MODERN for b in parts):
             return
         else:
@@ -59,7 +74,12 @@ def expand(style, text):
         for jump in jumps or ['']:
             label=('j'+jump+'-' if jump else '')+(motion+'+' if motion else '')+'+'.join(group)
             steps=([[DIRECTIONS[jump],3],[0,9]] if jump else [])
-            steps+=_motion_steps(motion,sum(keys[k] for k in group))
+            chord=sum(keys[k] for k in group)
+            if motion in ('[4]','[2]'):
+                direction=DIRECTIONS[motion[1]]
+                steps.extend([[direction,60],[direction+chord,2]])
+            else:
+                steps+=_motion_steps(motion,chord)
             yield label,steps+[[0,1]]
 
 
@@ -73,6 +93,25 @@ def command(style, label):
     raise ValueError('unsupported input '+label)
 
 
+def blocked_reason(row):
+    if row['category'] not in GROUPS:
+        return '该分类未纳入'
+    if row['name'].startswith(('(Rapid cancel version)','(Perfect timing)')):
+        return '需要前招或精确时机'
+    if row.get('slug')=='ryu' and 'Shin Hashogeki' in row['name'] and re.search('Lv[23]',row['name']):
+        return '蓄力阶段'
+    if row.get('slug')=='terry' and re.search('(Twin|Triple) Geyser',row['name']):
+        return '超必杀命中后派生'
+    if ('Hold' in (row.get('alternate') or {}).get('command','') and
+            re.search(r'Charged|Perfect|Lv[23]',row['name'])):
+        return '需要按住或精确时机'
+    if re.search(r'Cyclone Lariat\((Charged|Movement)\)|Physical counter version',row['name']):
+        return '需要蓄力、移动或反击'
+    if row.get('command_uncertain'):
+        return '输入分组不确定'
+    return ''
+
+
 def routes(data):
     records={}
     deferred=[]
@@ -82,8 +121,6 @@ def routes(data):
         if not cid or style not in ('modern','classic'):
             continue
         styles.add((cid,style))
-        if row['category'] not in GROUPS:
-            continue
         for field,source in [('primary',row),('alternate',row.get('alternate'))]:
             if not source:
                 continue
@@ -94,9 +131,10 @@ def routes(data):
             if len(conditions)==1 and conditions[0]+' ' in JUMPS and not text.startswith(conditions[0]):
                 text=conditions[0]+' '+text
             blocked=any(c+' ' not in JUMPS for c in conditions) or len(conditions)>1
-            options=[] if row.get('command_uncertain') or blocked else list(expand(style,text))
+            reason=blocked_reason(row)
+            options=[] if reason or blocked else list(expand(style,text))
             if not options:
-                deferred.append(dict(ref,character=cid,style=style))
+                deferred.append(dict(ref,character=cid,style=style,reason=reason or ('前置条件' if blocked else '指令待核')))
             for label,steps in options:
                 key=(cid,style,label)
                 rec=records.setdefault(key,dict(character=cid,style=style,label=label,steps=steps,sources=[]))

@@ -230,3 +230,15 @@ class BatchTests(unittest.TestCase):
             self.assertEqual(collect.call_count,1)
             menu.read_guard.assert_called_once()
             self.assertEqual(menu.restore_guard.call_args.args[-1],True)
+
+    def test_resume_with_all_inputs_filtered_still_restores(self):
+        deck,menu=Mock(),Mock()
+        pair=self.recipe['pair']
+        pending=self.out/'restore-pending.json'
+        pending.write_text(json.dumps(dict(pair=pair,build=cap.BUILD,host=self.cfg['host'],guard=True)))
+        with patch.object(cap,'probe_current',return_value=dict(pair=pair,result={})),patch.object(cap,'_ready'), \
+             patch.object(cap,'capture_current') as collect:
+            batch.execute(self.cfg,self.grid,[],self.out,deck,None,menu,restore_build=cap.BUILD)
+            self.assertFalse(pending.exists())
+            collect.assert_not_called()
+            menu.restore_guard.assert_called_once()
