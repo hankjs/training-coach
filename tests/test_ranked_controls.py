@@ -7,15 +7,18 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from tools.archive_io import digest
 from tools.ranked_controls import (ArchiveEvidence, classify_event, classic_matches, index_evidence, load_catalog,
                                    load_move_reference,
                                    materialize, modern_paths, normalize_classic)
-from tools.normal_control_evidence import trace
+from tools.normal_control_evidence import pair, trace
+from tools.motion_index import normal_blocks, schedule
 from tools.ranked_store import RankedStore
 from tools.ranked_tracks import materialize as materialize_tracks
 from tests.test_ranked_store import match, player, report, URL
+from tests.test_special_trials import trial as special_trial
 
 
 def catalog_row(classic, modern=None, support='classic_modern'):
@@ -223,21 +226,24 @@ class ArchiveEvidenceTests(unittest.TestCase):
         self.assertFalse(self.verifier(dict(row, damage_transfer_allowed=True)))
         self.assertFalse(self.verifier(dict(row, same_action_clock=False)))
 
-    def native_measure(self, origin, *, bad_walk=False, complete=True, kind='measure'):
+    def native_measure(self, origin, *, bad_walk=False, complete=True, kind='measure',
+                       duration=10, total=35, different_body=False):
         start = 5
         mask = 256
         action = 612
         boxes = dict(complete=True, errors=0, source='collision_infos', hurt=[],
                      strike=[dict(left=0, right=1, bottom=0, top=1, type_flag=0)])
         data = {'trial': {'walk': 1, 'wait': 3, 'mask': mask}, 'frames': []}
-        for i in range(35):
-            attack = i >= start and (i < 15 or not complete)
+        for i in range(total):
+            attack = i >= start and (i < start + duration or not complete)
             key = mask if start <= i < start+2 else 4 if i == 1 and not bad_walk else 0
             actor = dict(character=32, style='modern', action_id=action if attack else 11,
                          action_frame=i-start if attack else 0, state_name='ATCK' if attack else 'FOOTWORK',
                          input_relative=key, input_absolute=8 if key == 4 else key,
                          x=0, y=0, hp=1000, drive=60000, super=0, hitstop=0, hitstun=0, blockstun=0,
                          facing_right=True, boxes=boxes)
+            if different_body and i == start + 1:
+                actor['boxes'] = dict(boxes, strike=[dict(left=0, right=2, bottom=0, top=1, type_flag=0)])
             target = dict(actor, character=10, style='classic', facing_right=False, x=2,
                           input_relative=0, input_absolute=0, state_name='FOOTWORK', action_id=11)
             data['frames'].append(dict(players=[actor, target], source_frame=100+i, frame=10+i,
@@ -252,8 +258,72 @@ class ArchiveEvidenceTests(unittest.TestCase):
         self.verifier.files[sha] = (filename, kind)
         return trace(data, 1, start, action, mask, 'H', sha)
 
-    def observation(self, traces, complete=True):
-        return {'style': 'modern', 'command': 'H', 'slot': 1, 'actions': [612],
+    def native_classic(self, origin, duration):
+        steps = [(0, 16)] + [step for _, block in normal_blocks('stand') for step in block]
+        trial = dict(kind='normals', pose='stand', wait=16, total=sum(n for _, n in steps),
+                     steps=[dict(relative_mask=mask, frames=n) for mask, n in steps])
+        boxes = dict(complete=True, errors=0, source='collision_infos', hurt=[],
+                     strike=[dict(left=.5, right=1.5, bottom=0, top=1, type_flag=0)])
+        data = dict(trial=trial, summary={'status': 'completed'}, frames=[])
+        starts = {}
+        for i, (label, offset, mask) in enumerate(schedule(trial)):
+            attack = label in ('LP', 'LK') and offset < duration
+            if attack and offset == 0:
+                starts[label] = (i, mask)
+            a = dict(character=32, style='modern', action_id=11, action_frame=0,
+                     state_name='FOOTWORK', input_relative=0, input_absolute=0, x=-1.5,
+                     y=0, hp=1000, drive=60000, super=0, hitstop=0, hitstun=0, blockstun=0,
+                     facing_right=True, boxes=boxes)
+            b = dict(a, style='classic', action_id=612 if attack else 11,
+                     action_frame=offset if attack else 0, state_name='ATCK' if attack else 'FOOTWORK',
+                     x=1.5, facing_right=False, input_relative=mask, input_absolute=mask)
+            data['frames'].append(dict(players=[a, b], source_frame=100+i, frame=10+i,
+                                       build_label='B', battle_instance=origin, segment_key='segment', round=1,
+                                       paused=i == 0, recording_playing=False, objects={'known': True, 'count': 0},
+                                       context=dict(mode=2, training_verified=True, network_checked=True,
+                                                    network_battle=False)))
+        payload = json.dumps(data).encode()
+        sha = digest(payload)
+        filename = origin + '.json'
+        (self.root / 'raw' / filename).write_bytes(payload)
+        self.verifier.files[sha] = (filename, 'normals')
+        return [trace(data, 2, start, 612, mask, command, sha)
+                for command, (start, mask) in starts.items()]
+
+    def native_ground_special(self, origin, name, command):
+        data = special_trial(name)
+        action = data['trial']['target']
+        boxes = dict(complete=True, errors=0, source='collision_infos', hurt=[],
+                     strike=[dict(left=0, right=1, bottom=0, top=1, type_flag=0)])
+        start = next(i for i, f in enumerate(data['frames'])
+                     if f['players'][0]['input_relative'] >= 16)
+        for i, frame in enumerate(data['frames']):
+            attack = start <= i < start + 10
+            a, b = frame['players']
+            mask = a['input_relative']
+            a.update(style='modern', action_id=action if attack else 1,
+                     action_frame=i-start if attack else 0, state_name='ATCK' if attack else 'FOOTWORK',
+                     input_absolute=(mask & ~12) | ((mask & 4) << 1) | ((mask & 8) >> 1),
+                     y=0, hp=1000, drive=60000, super=0, hitstop=0, hitstun=0, blockstun=0,
+                     facing_right=True, boxes=boxes)
+            b.update(style='classic', action_frame=0, state_name='FOOTWORK', y=0, hp=1000,
+                     drive=60000, super=0, hitstop=0, hitstun=0, blockstun=0,
+                     facing_right=False, boxes=boxes)
+            frame.update(source_frame=100+i, frame=10+i, build_label='B', battle_instance=origin,
+                         segment_key='segment', round=1, recording_playing=False,
+                         objects={'known': True, 'count': 0},
+                         context=dict(mode=2, training_verified=True, network_checked=True,
+                                      network_battle=False))
+        payload = json.dumps(data).encode()
+        sha = digest(payload)
+        filename = origin + '.json'
+        (self.root / 'raw' / filename).write_bytes(payload)
+        self.verifier.files[sha] = (filename, 'special')
+        return trace(data, 1, start, action, data['frames'][start]['players'][0]['input_relative'],
+                     command, sha)
+
+    def observation(self, traces, complete=True, command='H', action=612):
+        return {'style': 'modern', 'command': command, 'slot': 1, 'actions': [action],
                 'complete': complete, 'sources': [t['sha'] for t in traces], 'traces': traces}
 
     def test_rechecks_raw_input_plan_and_clipped_segment(self):
@@ -267,6 +337,56 @@ class ArchiveEvidenceTests(unittest.TestCase):
         self.assertFalse(self.verifier.normal_observation(self.observation([one, wrong_kind]), 32, 612))
         self.assertFalse(self.verifier.normal_observation(self.observation([one, clipped]), 32, 612))
         self.assertTrue(self.verifier.normal_observation(self.observation([one, clipped], complete=False), 32, 612))
+
+    def test_rechecks_5h_and_3h_ground_special_capture(self):
+        for name, command, action in (('ingrid-ext-5-618', 'H', 618),
+                                      ('ingrid-ext-3-643', '3+H', 643)):
+            one = self.native_ground_special(name+'-one', name, command)
+            two = self.native_ground_special(name+'-two', name, command)
+            evidence = self.observation([one, two], command=command, action=action)
+            self.assertTrue(self.verifier.normal_observation(evidence, 32, action))
+            evidence['command'] = 'j.H'
+            self.assertFalse(self.verifier.normal_observation(evidence, 32, action))
+
+    def test_rechecks_unselected_prefix_root_claims_and_reuses_capture_reads(self):
+        self.verifier.catalog['ingrid'] = ('32', {})
+        classic, other_classic = self.native_classic('classic', duration=31)
+        one = self.native_measure('good1', duration=31, total=37)
+        two = self.native_measure('good2', duration=31, total=37)
+        prefix = self.native_measure('changed-prefix', complete=False, different_body=True)
+        row = pair('ingrid', 'B', [classic], [one, prefix, two])
+        modern = row['observations'][1]
+        self.assertEqual(modern['sources'], sorted([one['sha'], two['sha']]))
+        self.assertTrue(row['same_action_clock'])
+        self.assertFalse(row['same_actor_motion_and_boxes'])
+        with patch.object(self.verifier, 'read', wraps=self.verifier.read) as read:
+            self.assertTrue(self.verifier(row))
+            self.assertEqual(read.call_count, 4)
+            self.assertTrue(self.verifier(pair('ingrid', 'B', [other_classic], [one, prefix, two])))
+            self.assertEqual(read.call_count, 4)
+        for field in ('same_action_clock', 'same_actor_motion_and_boxes', 'same_opponent',
+                      'damage_transfer_allowed'):
+            self.assertFalse(self.verifier(dict(row, **{field: not row[field]})))
+        forged = json.loads(json.dumps(row))
+        forged['observations'][1]['body'] = one['body']
+        self.assertFalse(self.verifier(forged))
+        forged = json.loads(json.dumps(row))
+        forged['observations'][1]['reviewed_traces'].pop(1)
+        self.assertFalse(self.verifier(forged))
+        forged = json.loads(json.dumps(row))
+        forged['observations'][1]['reviewed_traces'][1]['input_mask'] = 128
+        self.assertFalse(self.verifier(forged))
+        legacy = json.loads(json.dumps(row))
+        for observation in legacy['observations']:
+            del observation['reviewed_traces']
+        self.assertFalse(self.verifier(legacy))
+        legacy['same_action_clock'] = False
+        self.assertTrue(self.verifier(legacy))
+        legacy['same_actor_motion_and_boxes'] = True
+        self.assertFalse(self.verifier(legacy))
+        self.verifier.normal.clear()
+        (self.root / 'raw' / 'changed-prefix.json').write_text('{}')
+        self.assertFalse(self.verifier(row))
 
 
 class MaterializeTests(unittest.TestCase):

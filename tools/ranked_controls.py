@@ -252,65 +252,58 @@ class ArchiveEvidence:
         return summary == observation
 
     def normal_observation(self, observation, character_id, action):
-        from .normal_control_evidence import modern_notation, trace, validate_measure
-        from .motion_index import normal_blocks, samples
-        from .special_trials import validate as validate_special
+        from .normal_control_evidence import capture_observations, summary
 
+        reviewed = observation.get('reviewed_traces')
+        legacy = 'reviewed_traces' not in observation
         traces = observation.get('traces') or []
         sources = observation.get('sources') or []
         if not traces or sorted(t['sha'] for t in traces) != sorted(sources):
+            return False
+        if not legacy and (not isinstance(reviewed, list) or not reviewed):
             return False
         style = observation.get('style')
         side = observation.get('slot')
         command = observation.get('command')
         if (style, side) not in (('classic', 2), ('modern', 1)):
             return False
+        records = []
+        seen = set()
         origins = set()
-        for row in traces:
-            key = (row['sha'], style, side, row['input_source_frame'], row['input_mask'], command, action)
-            if key not in self.normal:
-                data, kind = self.read(row['sha'])
-                indexes = [i for i, frame in enumerate(data['frames'])
-                           if frame['source_frame'] == row['input_source_frame']]
-                if len(indexes) != 1:
-                    return False
-                start = indexes[0]
-                if style == 'classic':
-                    if kind != 'normals':
-                        return False
-                    pose = 'jump' if command.startswith('j.') else 'crouch' if command.startswith('2+') else 'stand'
-                    steps = dict(normal_blocks(pose)).get(command) or []
-                    masks = [mask for mask, _ in steps if mask & ~15]
-                    if not masks or masks[0] != row['input_mask']:
-                        return False
-                    if data['trial']['pose'] != pose:
-                        return False
-                    for i, actor, _, movement, *_ in samples(data, self.build, kind):
-                        if i == start and actor == side and movement != command:
-                            return False
-                else:
-                    if kind not in ('measure', 'special') or modern_paths(modern_notation(
-                            row['input_mask'], kind == 'special')) != modern_paths(command):
-                        return False
-                    if kind == 'measure':
-                        if not validate_measure(data, self.build, start, row['input_mask']):
-                            return False
-                    else:
-                        slot, recipe, button, _, observed = validate_special(data)
-                        if (slot != side or recipe != 'ingrid-ext-j8-' + command[-1].lower()
-                                or start != button or observed != start):
-                            return False
-                        for _ in samples(data, self.build, kind):
-                            pass
-                self.normal[key] = trace(data, side, start, action, row['input_mask'], command, row['sha'])
-            actual = self.normal[key]
-            if (not actual or actual['character'] != character_id or actual['style'] != style
-                    or actual['actions'][0] != action or any(actual.get(k) != row.get(k) for k in
-                    ('segments', 'frames', 'complete', 'input_source_frame', 'input_mask'))
-                    or (not actual['complete'] and (style == 'classic' or observation.get('complete') is not False))):
+        for row in traces if legacy else reviewed:
+            sha = row['sha']
+            if sha in seen:
+                return False
+            seen.add(sha)
+            if sha not in self.normal:
+                self.normal[sha] = []
+                data, kind = self.read(sha)
+                self.normal[sha] = capture_observations(data, self.build, kind, sha)
+            matching = [r for r in self.normal[sha]
+                        if r['style'] == style and r['slot'] == side and r['command'] == command
+                        and r['character'] == character_id and r['actions'][0] == action
+                        and r['input_source_frame'] == row['input_source_frame']
+                        and r['input_mask'] == row['input_mask']]
+            if len(matching) != 1:
+                return False
+            actual = matching[0]
+            if (actual['origin'] in origins or style == 'classic' and not actual['complete']
+                    or legacy and (any(actual.get(k) != row.get(k) for k in ('segments', 'frames', 'complete'))
+                                   or (not actual['complete'] and observation.get('complete') is not False))):
                 return False
             origins.add(actual['origin'])
-        return len(origins) >= (2 if style == 'modern' else 1)
+            records.append(actual)
+        if len(records) < (2 if style == 'modern' else 1):
+            return False
+        rebuilt = summary(records)
+        if legacy:
+            if (observation.get('actions') != records[0]['actions']
+                    or any(observation.get(k) is not None and observation[k] != rebuilt[k]
+                           for k in ('clock', 'body', 'opponent', 'frames', 'samples'))):
+                return False
+        elif rebuilt != observation:
+            return False
+        return records
 
     def __call__(self, row):
         if not self.build or row.get('build') != self.build:
@@ -318,16 +311,34 @@ class ArchiveEvidence:
         name = normalized_name(row.get('character'))
         cid, _ = self.catalog.get(name, (None, {}))
         action = row['action_id']
-        classic = normalize_classic(row['classic'])
-        modern = modern_paths(row.get('modern'))
         observations = row.get('observations')
         if not cid or not isinstance(observations, list) or not observations:
             return False
         conflict = row.get('evidence_kind') == 'observed_conflict'
         try:
             if row.get('evidence_strength') == 'native_input_readback_repeated_modern':
-                if not all(self.normal_observation(o, int(cid), action) for o in observations):
+                from .normal_control_evidence import pair
+
+                if (conflict or len(observations) != 2
+                        or any(not isinstance(o, dict) for o in observations)
+                        or [o.get('style') for o in observations] != ['classic', 'modern']):
                     return False
+                records = [self.normal_observation(o, int(cid), action) for o in observations]
+                if not all(records):
+                    return False
+                rebuilt = pair(name, self.build, *records)
+                if not rebuilt:
+                    return False
+                if all('reviewed_traces' in o for o in observations):
+                    return row == rebuilt
+                # Legacy summaries omit unselected source coordinates. Keep only
+                # their observed route when all promoted outcome claims are false.
+                rebuilt['same_actor_motion_and_boxes'] = False
+                rebuilt['same_action_clock'] = False
+                if row.get('same_opponent') is False:
+                    rebuilt['same_opponent'] = False
+                rebuilt['observations'] = observations
+                return row == rebuilt
             else:
                 if name != 'ingrid' or not all(self.special_observation(o) for o in observations):
                     return False
@@ -341,15 +352,6 @@ class ArchiveEvidence:
                         if 'body_by_source' not in supplied and observed['body'] is not None:
                             observed.pop('body_by_source')
                 return row in candidates
-            if conflict:
-                return any(o['style'] == 'classic' and normalize_classic(o['command']) == classic
-                           and o['actions'][0] != action and o['actions'] == row['observed_action_ids']
-                           for o in observations)
-            classic_obs = [o for o in observations if o['style'] == 'classic'
-                           and normalize_classic(o['command']) == classic and o['actions'][0] == action]
-            modern_obs = [o for o in observations if o['style'] == 'modern'
-                          and modern_paths(o['command']) == modern and o['actions'][0] == action]
-            return bool(classic_obs and modern_obs)
         except (OSError, ValueError, TypeError, KeyError, IndexError):
             return False
 

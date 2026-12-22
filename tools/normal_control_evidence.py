@@ -2,6 +2,7 @@
 import argparse
 import csv
 from collections import defaultdict
+from contextlib import closing, ExitStack
 from itertools import groupby
 import json
 from pathlib import Path
@@ -14,6 +15,11 @@ from .special_trials import validate as validate_special
 
 MODERN = {16: 'L', 128: 'M', 256: 'H'}
 DIRECT = {0: '', 2: '2+', 6: '3+'}
+SPECIAL_NORMALS = {
+    'ingrid-ext-j8-l': 'j.L', 'ingrid-ext-j8-m': 'j.M', 'ingrid-ext-j8-h': 'j.H',
+    'ingrid-ext-5-618': 'H', 'ingrid-ext-3-643': '3+H',
+}
+MEMORY_SNAPSHOT_LIMIT = 384 * 1024 * 1024
 
 
 def modern_notation(mask, airborne):
@@ -24,6 +30,26 @@ def modern_notation(mask, airborne):
     if airborne:
         return 'j.' + button if direction == 0 else None
     return DIRECT[direction] + button if direction in DIRECT else None
+
+
+def special_normal_notation(recipe, mask):
+    expected = SPECIAL_NORMALS.get(recipe)
+    if expected is not None and modern_notation(mask, expected.startswith('j.')) == expected:
+        return expected
+    return None
+
+
+def validate_special_normal(data, build, start, mask, command):
+    """Recheck the exact direct-normal recipe and its native button readback."""
+    slot, recipe, button, _, observed = validate_special(data)
+    if (slot != 1 or start != button or observed != start
+            or special_normal_notation(recipe, mask) != command):
+        return False
+    for row in samples(data, build, 'special'):
+        *_, loss, drive, super_meter, hitstop, hitstun, blockstun, hurt, strike = row
+        if loss or hitstop or hitstun or blockstun:
+            return False
+    return True
 
 
 def trace(data, side, start, action, mask, notation, sha):
@@ -72,7 +98,7 @@ def trace(data, side, start, action, mask, notation, sha):
                 actions=[r['action_id'] for r in segments], segments=segments,
                 frames=len(attack), complete=stop < len(players), loss=0,
                 button_to_start=0, clock=digest(encode(clock).encode()),
-                body=digest(encode(body).encode()))
+                body=digest(encode(body).encode()), clock_track=clock, body_track=body)
 
 
 def read_source(root, file, sha):
@@ -110,6 +136,52 @@ def validate_measure(data, build, start, mask):
                        for p, original in ((a, actor), (b, target)))):
             return False
     return True
+
+
+def capture_observations(data, build, kind, sha):
+    """Recover every direct normal in a validated raw capture in one read."""
+    if kind == 'normals':
+        pose = data['trial']['pose']
+        masks = {command: mask for command, steps in normal_blocks(pose)
+                 for mask, _ in steps if mask & ~15}
+        result = []
+        for row in samples(data, build, kind):
+            start, side, _, command, _, _, action, action_frame = row[:8]
+            mask = masks.get(command)
+            if side != 2 or action_frame != 0 or mask is None:
+                continue
+            actor = data['frames'][start]['players'][1]
+            if actor['input_relative'] != mask or actor['state_name'] != 'ATCK':
+                continue
+            record = trace(data, side, start, action, mask, command, sha)
+            if record and record['complete'] and record['style'] == 'classic':
+                result.append(record)
+        return result
+
+    if kind == 'measure':
+        trial = data['trial']
+        start = trial['walk'] + trial['wait'] + 1
+        mask = trial['mask']
+        command = modern_notation(mask, False)
+        if command is None or not validate_measure(data, build, start, mask):
+            return []
+    elif kind == 'special':
+        recipe = data['trial']['name']
+        if recipe not in SPECIAL_NORMALS:
+            return []
+        start = next((i for i, f in enumerate(data['frames'])
+                      if f['players'][0]['input_relative'] & ~15), None)
+        if start is None:
+            return []
+        mask = data['frames'][start]['players'][0]['input_relative']
+        command = special_normal_notation(recipe, mask)
+        if command is None or not validate_special_normal(data, build, start, mask, command):
+            return []
+    else:
+        return []
+    action = data['frames'][start]['players'][0]['action_id']
+    record = trace(data, 1, start, action, mask, command, sha)
+    return [record] if record and record['style'] == 'modern' else []
 
 
 def classic_observations(root, db, build, actors):
@@ -158,26 +230,27 @@ def classic_observations(root, db, build, actors):
 
 def modern_candidates(db, action, cid):
     """Only the actual controlled side, at its observed first action frame."""
-    return db.execute("""
+    marks = ','.join('?' for _ in SPECIAL_NORMALS)
+    return db.execute(f"""
         SELECT o.file,o.sha,o.kind,o.idx,o.input_relative,o.source_frame,c.recipe
         FROM observed o LEFT JOIN commands c ON c.capture=o.capture
         WHERE o.side=1 AND o.character=? AND o.action=? AND o.action_frame=0
             AND ((o.kind='measure') OR
                 (o.kind='special' AND c.slot=1 AND c.button_idx=o.idx
-                    AND c.recipe IN ('ingrid-ext-j8-l','ingrid-ext-j8-m','ingrid-ext-j8-h')))
+                    AND c.recipe IN ({marks})))
             AND (o.input_relative & ~15) IN (16,128,256)
             AND NOT EXISTS(SELECT 1 FROM samples s WHERE s.capture=o.capture
                 AND (s.loss>0 OR s.hitstop>0 OR s.hitstun>0 OR s.blockstun>0))
         ORDER BY o.capture
-        """, (cid, action))
+        """, (cid, action, *SPECIAL_NORMALS))
 
 
 def modern_observations(root, db, build, cid, action):
     """Independent raw recordings with a single direct modern button press."""
     observations = defaultdict(list)
     for file, sha, kind, start, mask, source_frame, recipe in modern_candidates(db, action, cid):
-        notation = modern_notation(mask, kind == 'special')
-        if notation is None or (kind == 'special' and recipe != 'ingrid-ext-j8-' + notation[-1].lower()):
+        notation = special_normal_notation(recipe, mask) if kind == 'special' else modern_notation(mask, False)
+        if notation is None:
             continue
         data = read_source(root, file, sha)
         initial = data['frames'][0]
@@ -188,11 +261,8 @@ def modern_observations(root, db, build, cid, action):
                 if not validate_measure(data, build, start, mask):
                     continue
             else:
-                slot, _, button, _, observed = validate_special(data)
-                if slot != 1 or start != button or observed != start:
+                if not validate_special_normal(data, build, start, mask, notation):
                     continue
-                for _ in samples(data, build, 'special'):
-                    pass
             observation = trace(data, 1, start, action, mask, notation, sha)
         except ValueError:
             # E.g. a reach sample with contact or an incomplete strike is
@@ -208,28 +278,46 @@ def modern_observations(root, db, build, cid, action):
     return {notation: rows for notation, rows in observations.items() if len(rows) >= 2}
 
 
+def matches_segment(reference, other, kind):
+    """A partial recording may confirm a prefix of a complete observation."""
+    if other['frames'] > reference['frames']:
+        return False
+    if other['complete'] and (not reference['complete'] or other['frames'] != reference['frames']):
+        return False
+    track = kind + '_track'
+    if other['frames'] == reference['frames']:
+        return other[kind] == reference[kind]
+    return other[track] == reference[track][:other['frames']]
+
+
 def summary(rows):
     variants = defaultdict(list)
     for r in rows:
         variants[(r['clock'], r['body'], r['complete'])].append(r)
     selected = sorted(rows, key=lambda r: (r['complete'], r['frames']), reverse=True)[:2]
-    repeated = [group for group in variants.values() if len(group) >= 2]
+    repeated = [group for group in variants.values() if len(group) >= 2 and group[0]['complete']]
+    if not repeated and not any(r['complete'] for r in rows):
+        repeated = [group for group in variants.values() if len(group) >= 2]
     if repeated:
-        selected = max(repeated, key=lambda group: (group[0]['complete'], group[0]['frames']))[:2]
+        selected = max(repeated, key=lambda group: group[0]['frames'])[:2]
     first = selected[0]
-    stable_clock = len({r['clock'] for r in rows}) == 1
-    stable_body = len({r['body'] for r in rows}) == 1
+    stable_clock = all(matches_segment(first, r, 'clock') for r in rows)
+    stable_body = all(matches_segment(first, r, 'body') for r in rows)
     return dict(style=first['style'], command=first['command'], slot=first['slot'],
                 sources=sorted(r['sha'] for r in selected), samples=len(selected),
                 reviewed_samples=len(rows), actor_segment_variants=[
                     dict(samples=len(group), example_sha=group[0]['sha'],
-                         segments=group[0]['segments'], complete=group[0]['complete'])
+                         segments=group[0]['segments'], complete=group[0]['complete'],
+                         same_clock_prefix=matches_segment(first, group[0], 'clock'),
+                         same_body_prefix=matches_segment(first, group[0], 'body'))
                     for group in variants.values()],
                 opponent=first['opponent'], opponents=sorted({r['opponent'] for r in rows}),
-                actions=first['actions'], frames=min(r['frames'] for r in rows),
-                complete=all(r['complete'] for r in rows), loss=0, button_to_start=0,
+                actions=first['actions'], frames=min(r['frames'] for r in selected),
+                complete=all(r['complete'] for r in selected), loss=0, button_to_start=0,
                 clock=first['clock'] if stable_clock else None,
                 body=first['body'] if stable_body else None,
+                reviewed_traces=[{k: r[k] for k in ('sha', 'input_source_frame', 'input_mask')}
+                                 for r in rows],
                 traces=[{k: r[k] for k in ('sha', 'segments', 'frames', 'complete',
                                            'input_source_frame', 'input_mask')} for r in selected])
 
@@ -278,23 +366,23 @@ def collect(root, db, build):
 def run(root):
     root = Path(root).resolve()
     meta = json.loads((root/'derived'/'motion-index.json').read_bytes())
-    # The archive can reside on slower external storage. SQLite backup
-    # obtains a consistent snapshot for local queries, including any WAL,
-    # and the temporary file is removed when this read-only job ends.
-    with tempfile.TemporaryDirectory(dir=root, prefix='.normal-control-') as directory:
-        path = Path(directory)/'motion.sqlite3'
-        source = sqlite3.connect((root/meta['file']).as_uri()+'?mode=ro', uri=True)
-        destination = sqlite3.connect(path)
-        try:
-            source.backup(destination)
-        finally:
-            destination.close()
-            source.close()
-        db = sqlite3.connect(path.as_uri()+'?mode=ro', uri=True)
-        try:
-            return collect(root, db, meta['build'])
-        finally:
-            db.close()
+    # Query a consistent snapshot (including WAL) without random reads from
+    # the external drive. Larger archives fall back to a temporary disk copy.
+    with ExitStack() as stack:
+        uri = (root/meta['file']).as_uri()+'?mode=ro'
+        source = stack.enter_context(closing(sqlite3.connect(uri, uri=True)))
+        source.execute('BEGIN')
+        pages, = source.execute('PRAGMA page_count').fetchone()
+        page_size, = source.execute('PRAGMA page_size').fetchone()
+        path = ':memory:'
+        if pages * page_size > MEMORY_SNAPSHOT_LIMIT:
+            directory = stack.enter_context(tempfile.TemporaryDirectory(dir=root, prefix='.normal-control-'))
+            path = Path(directory)/'motion.sqlite3'
+        db = stack.enter_context(closing(sqlite3.connect(path)))
+        source.backup(db)
+        source.close()
+        db.execute('PRAGMA query_only=ON')
+        return collect(root, db, meta['build'])
 
 
 if __name__ == '__main__':

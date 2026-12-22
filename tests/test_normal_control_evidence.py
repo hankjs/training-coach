@@ -1,6 +1,12 @@
+import json
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-from tools.normal_control_evidence import modern_notation, pair, trace
+from tools.normal_control_evidence import modern_notation, pair, run, special_normal_notation, trace
 
 
 def recording(complete=True, mask=128, action=615, airborne=False):
@@ -22,6 +28,34 @@ def recording(complete=True, mask=128, action=615, airborne=False):
 
 
 class NormalControlEvidenceTest(unittest.TestCase):
+    def test_wal_snapshot_is_read_only_and_disk_fallback_is_removed(self):
+        for limit, memory in ((384 * 1024 * 1024, True), (0, False)):
+            with self.subTest(memory=memory), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root/'derived').mkdir()
+                (root/'derived'/'motion-index.json').write_text(json.dumps({'build': 'B', 'file': 'motion.sqlite3'}))
+                with closing(sqlite3.connect(root/'motion.sqlite3')) as writer:
+                    writer.execute('PRAGMA journal_mode=WAL')
+                    writer.execute('CREATE TABLE frames(id)')
+                    writer.execute('INSERT INTO frames VALUES (1)')
+                    writer.commit()
+                    self.assertTrue((root/'motion.sqlite3-wal').is_file())
+
+                    def collect_snapshot(_, db, build):
+                        self.assertEqual(build, 'B')
+                        self.assertEqual(db.execute('PRAGMA database_list').fetchone()[2] == '', memory)
+                        writer.execute('INSERT INTO frames VALUES (2)')
+                        writer.commit()
+                        with self.assertRaises(sqlite3.OperationalError):
+                            db.execute('INSERT INTO frames VALUES (3)')
+                        return db.execute('SELECT id FROM frames').fetchall()
+
+                    with patch('tools.normal_control_evidence.MEMORY_SNAPSHOT_LIMIT', limit), \
+                            patch('tools.normal_control_evidence.collect', side_effect=collect_snapshot):
+                        self.assertEqual(run(root), [(1,)])
+                    self.assertEqual(writer.execute('SELECT id FROM frames').fetchall(), [(1,), (2,)])
+                    self.assertEqual(list(root.glob('.normal-control-*')), [])
+
     def test_notation_uses_only_direct_modern_buttons(self):
         self.assertEqual(modern_notation(128, False), 'M')
         self.assertEqual(modern_notation(130, False), '2+M')
@@ -30,6 +64,11 @@ class NormalControlEvidenceTest(unittest.TestCase):
         self.assertIsNone(modern_notation(32, False))
         self.assertIsNone(modern_notation(16 | 128, False))
         self.assertIsNone(modern_notation(130, True))
+        self.assertEqual(special_normal_notation('ingrid-ext-5-618', 256), 'H')
+        self.assertEqual(special_normal_notation('ingrid-ext-3-643', 262), '3+H')
+        self.assertEqual(special_normal_notation('ingrid-ext-j8-h', 256), 'j.H')
+        self.assertIsNone(special_normal_notation('ingrid-ext-5-618', 262))
+        self.assertIsNone(special_normal_notation('ingrid-ext-674-to-675-close', 256))
 
     def test_raw_action_onset_and_partial_segment(self):
         data = recording(complete=False)
@@ -73,3 +112,27 @@ class NormalControlEvidenceTest(unittest.TestCase):
         self.assertFalse(result['same_actor_motion_and_boxes'])
         another['actions'] = [618]
         self.assertIsNone(pair('ingrid', 'build', [c], [m, another]))
+
+    def test_two_complete_traces_keep_matching_partial_prefix(self):
+        m = trace(recording(), 1, 1, 615, 128, 'M', 'modern1')
+        c = dict(m, style='classic', slot=2, command='MK', sha='classic',
+                 origin=('classic', 'segment', 1))
+        full = dict(m, sha='modern2', origin=('instance', 'second', 100))
+        data = recording()
+        data['frames'] = data['frames'][:3]
+        data['frames'][0]['segment_key'] = 'third'
+        prefix = trace(data, 1, 1, 615, 128, 'M', 'modern3')
+        result = pair('ingrid', 'build', [c], [m, prefix, full])
+        self.assertTrue(result['same_actor_motion_and_boxes'])
+        modern = result['observations'][1]
+        self.assertTrue(modern['complete'])
+        self.assertEqual(modern['sources'], ['modern1', 'modern2'])
+        self.assertEqual(modern['reviewed_samples'], 3)
+        self.assertEqual(modern['reviewed_traces'], [
+            {'sha': row['sha'], 'input_source_frame': row['input_source_frame'],
+             'input_mask': row['input_mask']} for row in (m, prefix, full)])
+        self.assertEqual(len(modern['actor_segment_variants']), 2)
+        prefix['body_track'][1] = ('different',)
+        result = pair('ingrid', 'build', [c], [m, prefix, full])
+        self.assertTrue(result['same_action_clock'])
+        self.assertFalse(result['same_actor_motion_and_boxes'])
