@@ -10,6 +10,7 @@ import unittest
 
 from tools.archive_io import digest
 from tools.ranked_controls import (ArchiveEvidence, classify_event, classic_matches, index_evidence, load_catalog,
+                                   load_move_reference,
                                    materialize, modern_paths, normalize_classic)
 from tools.normal_control_evidence import trace
 from tools.ranked_store import RankedStore
@@ -43,12 +44,24 @@ def event(action=904, label='236LP', *, side=1, related=None, confidence='high',
             'id': f'event-{side}-{action}', 'mechanic': mechanic}
 
 
+def fat_row(classic, modern, mechanic='normal', character='Ingrid', key='Standing kick', group='normal'):
+    return {'character': character, 'group': group, 'key': key, 'name': key,
+            'raw': {'numCmd': classic, 'ezCmd': modern, 'moveType': mechanic},
+            'status': 'reference_only', 'runtime_action_id': None, 'game_build_verified': False}
+
+
+def fat_document(*rows):
+    return {'schema': 1, 'source': {'repository': 'https://github.com/D4RKONION/FAT',
+                                   'commit': 'a'*40, 'not_verified_against_installed_game': True},
+            'moves': list(rows)}
+
+
 class ClassificationTests(unittest.TestCase):
     def setUp(self):
         self.catalog, _ = load_catalog(command_catalog())
 
-    def classify(self, source, mode='classic', evidence=None):
-        return classify_event(source, 'ingrid', mode, self.catalog, evidence or {})
+    def classify(self, source, mode='classic', evidence=None, references=None):
+        return classify_event(source, 'ingrid', mode, self.catalog, evidence or {}, references)
 
     def test_normalization_preserves_motion_strength_charge_and_followup(self):
         cases = {'5MK': 'MK', 'MK': 'MK', '2MK': '2+MK', '236LP': '236+LP',
@@ -109,6 +122,67 @@ class ClassificationTests(unittest.TestCase):
         self.assertEqual(result['modern_candidates'], [])
         self.assertEqual(self.classify(event(986, '214MP+HP'), evidence=index_evidence([conflict]))['reason'],
                          'unverified_condition_conflict_requires_review')
+
+    def test_reference_fallback_requires_exact_base_command_and_unique_path(self):
+        data = fat_document(fat_row('5LK', 'M'), fat_row('5HK', 'H'), fat_row('236LP', 'qcf+L', 'special'),
+                            fat_row('2LP', 'd+L'), fat_row('5LP', 'Auto L'), fat_row('2MK', 'd+L (chain)'),
+                            fat_row('8HK', 'u+H'), fat_row('214LP', 'SP / qcb+L', 'special'),
+                            fat_row('214MP', 'qcb+L', 'special'), fat_row('214HP', 'qcb+H', 'special', key='Stock (2)'),
+                            fat_row('2HP', 'd+H'), fat_row('2HP', 'd+H', key='Duplicate'),
+                            fat_row('3MK', 'df+M', group='Super Install'))
+        references, sha = load_move_reference(data)
+        self.assertEqual(set(references), {('ingrid', 'LK'), ('ingrid', 'HK'), ('ingrid', '236+LP'), ('ingrid', '2+LP')})
+        source = event(612, '5LK', mechanic='normal')
+        result = self.classify(source, references=references)
+        self.assertEqual(result['classification'], 'dual_mode_candidate')
+        self.assertEqual(result['reason'], 'fat_reference_exact_command_candidate')
+        self.assertEqual(result['modern_candidates'], ['M'])
+        self.assertEqual(result['reference_candidate']['source_sha256'], sha)
+        self.assertEqual(result['reference_candidate']['ezCmd'], 'M')
+        self.assertIn('fat_reference_only_current_build_and_action_unverified', result['caveats'])
+        self.assertEqual(self.classify(event(613, '5HK', mechanic='normal'), references=references)['classification'],
+                         'classic_only_candidate')
+        self.assertEqual(self.classify(event(614, '2LP', mechanic='normal'), mode='modern', references=references)['classification'],
+                         'modern_only_candidate')
+        self.assertEqual(self.classify(event(904, '236LP'), references=references)['modern_candidates'], ['SP'])
+        self.assertEqual(self.classify(event(612, '5LK', mechanic='normal', confidence='low'), references=references)['classification'],
+                         'pending')
+        self.assertEqual(self.classify(event(612, '5LK', mechanic='special'), references=references)['classification'], 'pending')
+        self.assertEqual(self.classify(event(612, '5HK', mechanic='normal'), references=references)['classification'], 'pending')
+        other, _ = load_move_reference(fat_document(fat_row('5LK', 'M', character='Ken')))
+        self.assertEqual(self.classify(source, references=other)['classification'], 'pending')
+        evidence = {'character': 'ingrid', 'classic': 'LK', 'action_id': 612, 'modern': 'H'}
+        self.assertEqual(self.classify(source, references=references,
+                                      evidence=index_evidence([evidence], verifier=lambda _: True))['modern_candidates'], ['H'])
+        self.assertEqual(self.classify(source, references=references,
+                                      evidence=index_evidence([evidence]))['classification'], 'pending')
+        self.catalog['ingrid'][1]['612']['modern'] = 'unrecognized input'
+        self.assertEqual(self.classify(source, references=references)['classification'], 'pending')
+
+    def test_reference_reverse_conflict_and_conditional_action_ids(self):
+        conditional = fat_row('236LK', 'qcf+L', 'special')
+        conditional['raw']['extraInfo'] = ['Cannot be used while SA2 is active on screen']
+        refs, _ = load_move_reference(fat_document(fat_row('2HP', 'd+H'), fat_row('2HK', 'd+H'),
+                                                   fat_row('5LK', 'L'), conditional))
+        self.assertEqual(set(refs), {('ingrid', 'LK')})
+        refs, _ = load_move_reference(fat_document(fat_row('2HP', 'd+H'), fat_row('2HK', 'd+H / Auto H')))
+        self.assertEqual(refs, {})
+        refs, _ = load_move_reference(fat_document(fat_row('236MK', 'qcf+M', 'special'),
+                                                   fat_row('236HK', 'qcf+M', 'special')))
+        self.assertEqual(refs, {})
+        refs, _ = load_move_reference(fat_document(fat_row('5LK', 'L')))
+        self.catalog['ingrid'][1].update({'615': catalog_row('LK'), '900': catalog_row('LK')})
+        result = self.classify(event(612, '5LK', mechanic='normal', related=[612, 615]), references=refs)
+        self.assertIn('fat_same_classic_command_multiple_action_ids_unverified', result['caveats'])
+        self.assertIn('fat_reference_preconditions_unverified', result['caveats'])
+        for source in (event(900, '5LK', mechanic='normal'),
+                       event(612, '5LK', mechanic='normal', related=[612, 900]),
+                       event(612, '5LK', mechanic='normal', related=[612, 999])):
+            self.assertEqual(self.classify(source, references=refs)['classification'], 'pending')
+        conflict = {'character': 'ingrid', 'classic': 'LK', 'action_id': 615, 'modern': None,
+                    'evidence_kind': 'observed_conflict', 'observed_action_ids': [700]}
+        self.assertEqual(self.classify(event(612, '5LK', mechanic='normal', related=[612, 615]), references=refs,
+                                      evidence=index_evidence([conflict]))['classification'], 'pending')
 
 
 class ArchiveEvidenceTests(unittest.TestCase):
@@ -245,6 +319,21 @@ class MaterializeTests(unittest.TestCase):
         with closing(sqlite3.connect(self.output)) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM mapping_evidence').fetchone()[0], 1)
             self.assertEqual(db.execute('SELECT source_verified FROM condition_evidence').fetchone()[0], 1)
+
+    def test_reference_provenance_stored_without_native_evidence(self):
+        self.add('FIRST', player('1000000001', 32, 1), player('1000000002', 10),
+                 [event(612, '5LK', mechanic='normal')])
+        materialize_tracks(self.store, ['ingrid'])
+        data = fat_document(fat_row('5LK', 'L'))
+        result = materialize(self.source, self.output, catalog=command_catalog(), characters=[32], reference=data)
+        self.assertEqual(result['fat_reference_events'], 1)
+        self.assertEqual(result['verified_condition_evidence'], 0)
+        with closing(sqlite3.connect(self.output)) as db:
+            provenance, native, damage, timing, execution = db.execute('''SELECT reference_candidate_json,
+                native_action_verified,damage_transfer_allowed,frame_transfer_allowed,auto_execution_allowed
+                FROM ranked_control_events''').fetchone()
+            self.assertEqual(json.loads(provenance)['source_sha256'], result['fat_reference_sha256'])
+            self.assertEqual((native, damage, timing, execution), (0, 0, 0, 0))
 
     def test_invalid_track_keeps_existing_derived_db_intact(self):
         self.add('FIRST', player('1000000001', 32, 1), player('1000000002', 10), [event()])

@@ -20,7 +20,7 @@ from .archive_io import digest, encode
 from .import_sfstats import SCHEMA as OBSERVATION_SCHEMA
 from .ranked_inventory import integer
 from .ranked_store import SFSTATS_CHARACTERS, normalized_name, selected_character
-from .roster_commands import CATALOG
+from .roster_commands import CATALOG, _classify as classify_native_command
 
 
 BUTTON_ORDER = ('LP', 'MP', 'HP', 'LK', 'MK', 'HK')
@@ -31,6 +31,12 @@ DIRECTION_ONLY = re.compile(r'>?(?:J\.)?\d+')
 STATE_MECHANICS = {'block', 'hitstun', 'knockdown', 'throw_tech', 'jump', 'dash', 'backdash',
                    'drive_parry', 'drive_rush', 'drive_impact', 'drive_reversal'}
 MODERN_BUTTONS = ('AUTO', 'SP', 'L', 'M', 'H', 'ANY')
+MOVE_REFERENCE = CATALOG.with_name('move_reference.json')
+FAT_DIRECTIONS = {'db': '1', 'd': '2', 'df': '3', 'b': '4', 'f': '6'}
+FAT_MOTIONS = {'qcf': '236', 'qcb': '214', 'f,d,df': '623', 'b,d,db': '421',
+               'hcb': '63214', 'hcf': '41236', 'd,d': '22'}
+FAT_PRECONDITION = re.compile(r'\b(?:cannot be used|can only be used|only (?:available|usable|accessible)|'
+                              r'unavailable|must (?:have|be in)|only works (?:while|when|during|after))\b', re.I)
 
 
 def normalize_classic(value):
@@ -92,6 +98,92 @@ def modern_paths(value):
         keys = [button for button in MODERN_BUTTONS if button in keys]
         result.append(followup + ('j.' if air else '') + (motion if motion and motion != '5+' else '') + '+'.join(keys))
     return tuple(dict.fromkeys(result))
+
+
+def fat_explicit_route(ez):
+    """Recognize a concrete ground route independently of its claimed classic input."""
+    if not isinstance(ez, str):
+        return None
+    match = re.fullmatch(r'(?:(db|d|df|b|f)\+)?([LMH])', ez)
+    if match:
+        direction, button = match.groups()
+        return FAT_DIRECTIONS[direction] + '+' + button if direction else button
+    motion, _, button = ez.partition('+')
+    if motion in FAT_MOTIONS and button in ('L', 'M', 'H'):
+        return FAT_MOTIONS[motion] + '+' + button
+    return None
+
+
+def fat_modern_path(classic, mechanic, raw):
+    """Only single, unconditional ground inputs, with explicit special strength."""
+    if raw.get('moveType') != mechanic:
+        return None
+    route = fat_explicit_route(raw.get('ezCmd'))
+    if not route:
+        return None
+    if mechanic == 'normal':
+        if (re.fullmatch(r'(?:[12346]\+)?(?:LP|MP|HP|LK|MK|HK)', classic)
+                and re.fullmatch(r'(?:[12346]\+)?[LMH]', route)):
+            return route
+    elif mechanic == 'special':
+        match = re.fullmatch(r'(22|236|214|623|421|63214|41236)\+([LMH])[PK]', classic)
+        if match and route == match[1] + '+' + match[2]:
+            return route
+    return None
+
+
+def load_move_reference(path):
+    """Index exact base-move command pairs; ambiguous duplicates are withheld."""
+    if path is None:
+        return {}, None
+    if isinstance(path, dict):
+        data = path
+        payload = encode(data).encode()
+    else:
+        payload = Path(path).read_bytes()
+        data = json.loads(payload)
+    source = data.get('source', {})
+    if (data.get('schema') != 1 or source.get('repository') != 'https://github.com/D4RKONION/FAT'
+            or source.get('not_verified_against_installed_game') is not True
+            or not re.fullmatch(r'[0-9a-f]{40}', source.get('commit') or '')):
+        raise ValueError('Unsupported FAT move reference or missing provenance.')
+    sha = digest(payload)
+    groups = defaultdict(list)
+    reverse = defaultdict(set)
+    for row in data['moves']:
+        if row.get('group') != 'normal':
+            continue
+        raw = row.get('raw') or {}
+        classic = normalize_classic(raw.get('numCmd'))
+        character = normalized_name(row.get('character'))
+        if classic and character:
+            groups[(character, classic)].append(row)
+            ez = raw.get('ezCmd')
+            if isinstance(ez, str):
+                for route in ez.split(' / '):
+                    path = fat_explicit_route(route)
+                    if path:
+                        reverse[(character, path)].add(classic)
+    result = {}
+    for key, rows in groups.items():
+        if len(rows) != 1:
+            continue
+        row = rows[0]
+        raw = row['raw']
+        mechanic = raw.get('moveType')
+        if (row.get('status') != 'reference_only' or row.get('runtime_action_id') is not None
+                or row.get('game_build_verified') is not False
+                or any(c in (row.get('name') or '') + (row.get('key') or '') for c in '()>')
+                or any(FAT_PRECONDITION.search(note) for note in (raw.get('extraInfo') or []) if isinstance(note, str))):
+            continue
+        path = fat_modern_path(key[1], mechanic, raw)
+        if path and len(reverse[(key[0], path)]) == 1:
+            result[key] = {'source': 'FAT_reference_only', 'source_sha256': sha,
+                           'source_commit': source['commit'], 'row_sha256': digest(encode(row).encode()),
+                           'character': row['character'], 'group': row['group'], 'key': row['key'],
+                           'numCmd': raw['numCmd'], 'ezCmd': raw['ezCmd'], 'mechanic': mechanic,
+                           'modern': path}
+    return result, sha
 
 
 class ArchiveEvidence:
@@ -293,7 +385,7 @@ def load_catalog(path):
     return by_name, digest(payload)
 
 
-def classify_event(event, character, source_mode, catalog, evidence):
+def classify_event(event, character, source_mode, catalog, evidence, references=None):
     """Check the independently supplied source label and named-character action."""
     action = integer(event.get('actionId'), 1)
     action_ids = event.get('actionIds')
@@ -312,7 +404,8 @@ def classify_event(event, character, source_mode, catalog, evidence):
               'source_classic_normalized': classic, 'catalog_classic': entry.get('classic') if entry else None,
               'catalog_modern': entry.get('modern') if entry else None,
               'catalog_support': entry.get('support') if entry else None,
-              'modern_candidates': [], 'condition_evidence': evidence_rows, 'caveats': []}
+              'modern_candidates': [], 'condition_evidence': evidence_rows, 'reference_candidate': None,
+              'caveats': []}
 
     def finish(classification, reason):
         result['classification'] = classification
@@ -339,6 +432,7 @@ def classify_event(event, character, source_mode, catalog, evidence):
                       'unverified_condition_conflict_requires_review')
     catalog_paths = modern_paths(entry.get('modern'))
     support = entry.get('support')
+    related_paths = set()
     for related in action_ids:
         if related == action:
             continue
@@ -347,6 +441,7 @@ def classify_event(event, character, source_mode, catalog, evidence):
             result['caveats'].append('related_action_id_unmapped')
             continue
         other_paths = modern_paths(other.get('modern'))
+        related_paths.update(other_paths)
         if (not classic_matches(classic, normalize_classic(other.get('classic')))
                 or other.get('support') != support
                 or (other_paths and catalog_paths and not set(other_paths) & set(catalog_paths))):
@@ -390,6 +485,29 @@ def classify_event(event, character, source_mode, catalog, evidence):
         return finish('dual_mode_candidate', reason)
     if support == 'classic_only':
         return finish('classic_only_candidate', 'explicit_catalog_classic_only_no_modern_route')
+    reference = (references or {}).get((character, classic))
+    raw_modern = entry.get('modern')
+    # The roster probe planner already identifies unannotated conditional IDs.
+    # A reference must not override those preconditions or missing/conflicting
+    # evidence for another action in the same source event.
+    reference_group = reference and all(
+        related_entry and normalize_classic(related_entry.get('classic')) == classic
+        and classify_native_command(related, classic)[0] in ('normal', 'ground')
+        and not evidence.get((character, classic, related))
+        and (related_entry.get('modern') is None or isinstance(related_entry['modern'], str)
+             and (not related_entry['modern'].strip() or modern_paths(related_entry['modern'])))
+        for related in action_ids for related_entry in (actions.get(str(related)),))
+    if (reference and mechanic == reference['mechanic'] and classic == normalize_classic(entry.get('classic'))
+            and (raw_modern is None or isinstance(raw_modern, str) and not raw_modern.strip()) and reference_group
+            and (not related_paths or related_paths == {reference['modern']})):
+        result['modern_candidates'] = [reference['modern']]
+        result['reference_candidate'] = reference
+        result['caveats'].append('fat_reference_only_current_build_and_action_unverified')
+        result['caveats'].append('fat_reference_preconditions_unverified')
+        if any(other_id != str(action) and normalize_classic(other.get('classic')) == classic
+               for other_id, other in actions.items()):
+            result['caveats'].append('fat_same_classic_command_multiple_action_ids_unverified')
+        return finish('dual_mode_candidate', 'fat_reference_exact_command_candidate')
     return finish('pending', 'catalog_lists_both_modes_but_modern_input_path_missing')
 
 
@@ -412,7 +530,8 @@ CREATE TABLE control_mappings(
     source_label TEXT, label_confidence TEXT, source_confidence TEXT, mechanic TEXT,
     catalog_character_id TEXT, source_classic_normalized TEXT, catalog_classic TEXT,
     catalog_modern TEXT, catalog_support TEXT, modern_candidates_json TEXT NOT NULL,
-    classification TEXT NOT NULL, reason TEXT NOT NULL, caveats_json TEXT NOT NULL
+    classification TEXT NOT NULL, reason TEXT NOT NULL, caveats_json TEXT NOT NULL,
+    reference_candidate_json TEXT
 );
 CREATE TABLE control_events(
     replay_id TEXT NOT NULL, source_event_index INTEGER NOT NULL, side INTEGER NOT NULL,
@@ -441,6 +560,7 @@ SELECT e.*, s.character, s.source_character_id, s.source_mode, s.qualified, s.co
        m.source_label, m.label_confidence, m.source_confidence, m.mechanic,
        m.catalog_character_id, m.source_classic_normalized, m.catalog_classic, m.catalog_modern,
        m.catalog_support, m.modern_candidates_json, m.classification, m.reason, m.caveats_json,
+       m.reference_candidate_json,
        0 AS native_action_verified, 0 AS damage_transfer_allowed, 0 AS frame_transfer_allowed,
        0 AS auto_execution_allowed
 FROM control_events e
@@ -464,8 +584,9 @@ def store_mapping(db, mapping, cache):
               'source_confidence', 'mechanic', 'catalog_character_id', 'source_classic_normalized',
               'catalog_classic', 'catalog_modern', 'catalog_support')]
     values += [encode(mapping['modern_candidates']), mapping['classification'], mapping['reason'], encode(mapping['caveats'])]
+    values.append(json_value(mapping['reference_candidate']))
     mapping_id = db.execute('''INSERT INTO control_mappings VALUES (
-        NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''', [signature, *values]).lastrowid
+        NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''', [signature, *values]).lastrowid
     for row in mapping['condition_evidence']:
         body = encode(row)
         evidence_id = digest(body.encode())
@@ -511,7 +632,7 @@ def read_track(row):
     return doc
 
 
-def build_index(source, output, catalog, catalog_sha, evidence, characters):
+def build_index(source, output, catalog, catalog_sha, evidence, characters, references, reference_sha):
     refs = defaultdict(dict)
     for row in source.execute('SELECT character,replay_id,player_sides_json FROM ranked_refs'):
         if row['character'] in characters:
@@ -522,6 +643,8 @@ def build_index(source, output, catalog, catalog_sha, evidence, characters):
     cohorts = Counter()
     output.executescript(SCHEMA)
     output.execute('INSERT INTO settings VALUES (?,?)', ('catalog_sha256', catalog_sha))
+    if reference_sha:
+        output.execute('INSERT INTO settings VALUES (?,?)', ('fat_move_reference_sha256', reference_sha))
     output.execute('INSERT INTO settings VALUES (?,?)', ('scope', 'source observations and conditional input candidates only'))
     output.execute('INSERT INTO settings VALUES (?,?)', ('native_action_damage_frame_execution_verified', 'false'))
     for row in source.execute('SELECT * FROM ranked_tracks ORDER BY replay_id'):
@@ -544,7 +667,7 @@ def build_index(source, output, catalog, catalog_sha, evidence, characters):
                 continue
             side = event['player']
             character, player, qualified, _, _ = sides[side]
-            mapping = classify_event(event, character, player['source_controls'], catalog, evidence)
+            mapping = classify_event(event, character, player['source_controls'], catalog, evidence, references)
             mapping_id = store_mapping(output, mapping, cache)
             output.execute('INSERT INTO control_events VALUES (?,?,?,?,?,?,?,?,?,?,?)',
                            (replay, index, side, integer(event.get('round')), json_value(event.get('id')),
@@ -560,13 +683,15 @@ def build_index(source, output, catalog, catalog_sha, evidence, characters):
             'source_sides': output.execute('SELECT count(*) FROM control_sides').fetchone()[0],
             'source_events': sum(counts.values()), 'classifications': dict(counts), 'source_modes': dict(modes),
             'source_events_by_cohort': dict(cohorts), 'unique_mappings': len(cache), 'catalog_sha256': catalog_sha,
+            'fat_reference_sha256': reference_sha,
+            'fat_reference_events': output.execute('SELECT count(*) FROM ranked_control_events WHERE reference_candidate_json IS NOT NULL').fetchone()[0],
             'used_condition_evidence': output.execute('SELECT count(*) FROM condition_evidence').fetchone()[0],
             'verified_condition_evidence': output.execute('SELECT count(*) FROM condition_evidence WHERE source_verified=1').fetchone()[0],
             'native_alignment_verified': False, 'auto_execution_allowed': False}
 
 
 def materialize(ranked_db, controls_db, *, catalog=CATALOG, condition_evidence=None, characters=None,
-                evidence_verifier=None):
+                evidence_verifier=None, reference=MOVE_REFERENCE):
     """Read the existing ranked DB once and atomically replace an independent derived DB."""
     source_path = Path(ranked_db).resolve()
     destination = Path(controls_db).resolve()
@@ -575,6 +700,7 @@ def materialize(ranked_db, controls_db, *, catalog=CATALOG, condition_evidence=N
     if not source_path.is_file():
         raise ValueError('Missing ranked_tracks database.')
     command_catalog, catalog_sha = load_catalog(catalog)
+    references, reference_sha = load_move_reference(reference)
     rows = condition_evidence or []
     if isinstance(rows, dict):
         rows = [row for group in rows.values() for row in group]
@@ -599,7 +725,8 @@ def materialize(ranked_db, controls_db, *, catalog=CATALOG, condition_evidence=N
         source.execute('BEGIN')
         output.execute('PRAGMA foreign_keys=ON')
         with output:
-            result = build_index(source, output, command_catalog, catalog_sha, evidence, selected)
+            result = build_index(source, output, command_catalog, catalog_sha, evidence, selected, references,
+                                 reference_sha)
         output.close()
         os.replace(temporary, destination)
         return result
@@ -616,6 +743,8 @@ def main():
     parser.add_argument('root', type=Path, help='Ranked folder or build archive containing ranked/')
     parser.add_argument('--output', type=Path, help='Independent derived SQLite output path')
     parser.add_argument('--catalog', type=Path, default=CATALOG)
+    parser.add_argument('--reference', type=Path, default=MOVE_REFERENCE,
+                        help='Local, reference-only FAT move command catalog')
     parser.add_argument('--evidence', type=Path, action='append', default=[],
                         help='JSON list of local condition evidence records (repeatable)')
     args = parser.parse_args()
@@ -634,7 +763,8 @@ def main():
                 raise ValueError('Each condition evidence file must contain a JSON list.')
             evidence.extend(rows)
         result = materialize(folder / 'ranked.sqlite3', args.output or folder / 'controls.sqlite3',
-                             catalog=args.catalog, condition_evidence=evidence, characters=characters)
+                             catalog=args.catalog, condition_evidence=evidence, characters=characters,
+                             reference=args.reference)
     except (OSError, ValueError, sqlite3.Error, zlib.error) as exc:
         parser.exit(1, f'{exc}\n')
     print(json.dumps(result, ensure_ascii=False, indent=2))
