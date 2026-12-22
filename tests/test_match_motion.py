@@ -78,6 +78,23 @@ class MatchMotionTests(unittest.TestCase):
         self.assertEqual(row['reason'], 'native_input_transition_unconfirmed')
         self.assertNotIn('observed_offset', row['native_delay'])
 
+    def test_missing_or_invalid_native_readback_is_unresolved(self):
+        for index in (3,4):
+            for value in ('missing',None,False):
+                frames=match_frames()
+                player=frames[index]['players'][0]
+                if value=='missing':
+                    del player['input_absolute']
+                else:
+                    player['input_absolute']=value
+                row=motion.match_edges(frames,match_samples(frames),1)[0]
+                self.assertEqual('decision_unresolved',row['status'])
+                self.assertEqual('native_input_transition_unconfirmed',row['reason'])
+                self.assertNotIn('observed_offset',row['native_delay'])
+                self.assertNotIn('contact_result',row)
+                self.assertIs(row['native_delay']['previous_readback_absolute' if index==3 else 'observed_absolute'],
+                              None if value=='missing' else value)
+
     def test_training_anchor_and_mirror_comparison(self):
         match = match_frames()
         original = motion.match_edges(match, match_samples(match), 1)[0]

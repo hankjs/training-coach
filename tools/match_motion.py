@@ -42,7 +42,7 @@ def snapshot(row, side, origin, previous=None):
     current = dict(location=audit.location(row), relative_frame=row['source'] - origin['source'],
                    distance=distance, signed_distance=(ps[1]['x'] - ps[0]['x'])*axis,
                    players=[{**audit.compact_player(p), 'facing_right': p['facing_right'],
-                             'input_absolute': p['input_absolute'],
+                             'input_absolute': p.get('input_absolute'),
                              'position_change': [(p['x'] - base['x'])*axis, p['y'] - base['y']],
                              'qa_motion': p.get('qa_motion')}
                             for p, base in zip(ps, anchor)])
@@ -148,12 +148,13 @@ def match_edges(frames, samples, side, round_ends=()):
         previous_facing = pair(decision_index[(key[0], t-1)], side)[0]['facing_right']
         previous_absolute = audit.expected_absolute(previous_mask, previous_facing)
         expect = audit.expected_absolute(mask, own['facing_right'])
-        before_input = pair(frames[before], side)[0]['input_absolute']
-        seen = pair(frames[start], side)[0]['input_absolute']
+        before_input = pair(frames[before], side)[0].get('input_absolute')
+        seen = pair(frames[start], side)[0].get('input_absolute')
         row['native_delay'] = dict(previous_decision_mask=previous_mask, previous_expected_absolute=previous_absolute,
                                    previous_readback_absolute=before_input, expected_absolute=expect,
                                    observed_absolute=seen, readback_source=t+OFFSET)
-        if previous_absolute == expect or previous_absolute != before_input or seen != expect:
+        if (not all(audit.integer(value) for value in (previous_absolute,expect,before_input,seen))
+                or previous_absolute == expect or previous_absolute != before_input or seen != expect):
             row['reason'] = 'native_input_transition_unconfirmed'
             continue
         row['native_delay']['observed_offset'] = OFFSET
