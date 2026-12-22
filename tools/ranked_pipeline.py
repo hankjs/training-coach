@@ -65,6 +65,41 @@ class _Requests:
             raise
 
 
+def _quota_history(store, cache, stats, paths, workers):
+    """Verify already indexed receipts concurrently, serially repair the rest.
+
+    The collector holds fetch.lock. Take a short metadata snapshot and release
+    SQLite before reading any pages. Planning and publication recheck sources.
+    """
+    with fetch.index_lock(cache.parent):
+        known = {rid: (sha, source, json.loads(row)) for rid, sha, source, row in store.db.execute("""
+            SELECT replay_id,source_sha256,sources.path,reports.row_json
+            FROM reports JOIN candidates USING(replay_id,source_sha256)
+            JOIN sources ON sources.sha256=reports.source_sha256""")}
+
+    def inspect(path):
+        rid = path.stem
+        if rid not in known:
+            return None
+        sha, source, report = known[rid]
+        if report.get('conflicting_source_hashes'):
+            return None
+        record = fetch.read_record(path, rid)
+        if (not record or record['status'] != 'page_cached' or record.get('import_failure')
+                or record['sha256'] != sha or not ranked_tracks._check_source((sha, source))[1]):
+            return None
+        return 'already_indexed' if report['source_complete'] else 'already_partial'
+
+    pending = []
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for path, status in zip(paths, pool.map(inspect, paths)):
+            if status:
+                stats[status] += 1
+            else:
+                pending.append(path)
+    return pending
+
+
 def _cached(store, cache, stats, paths):
     """Consume only the pre-download snapshot, never a worker's new manifest."""
     for path in paths:
@@ -147,13 +182,35 @@ def _preparse_during(folder, parse_cache, enabled):
             thread.join()
 
 
+def _quota_batch(folder, parse_cache, seen):
+    from .ranked_plan import build_plan
+
+    # The planner reserves both eligible sides against one global replay ID.
+    # Keep its interleaved order and independently enforce the ID at dispatch.
+    links = {}
+    for item in build_plan(folder, parse_cache=parse_cache, exclude=frozenset(seen)):
+        url = item['url']
+        replay = fetch.replay_id(url)
+        if item['replay_id'] != replay:
+            raise ValueError('Quota plan URL and replay ID disagree.')
+        if replay not in seen:
+            links.setdefault(replay, url)
+    return links
+
+
 def run(root, urls=(), *, url_files=(), offline=False, workers=fetch.DEFAULT_WORKERS,
-        interval=DEFAULT_INTERVAL, retry_failed=False, downloader=None, preparse=False):
+        interval=DEFAULT_INTERVAL, retry_failed=False, downloader=None, preparse=False,
+        per_player=False, sha_workers=1):
     """Use the build archive root containing derived/roster.json and ranked/."""
     if type(workers) is not int or not 1 <= workers <= fetch.MAX_WORKERS:
         raise ValueError(f'Expected 1 to {fetch.MAX_WORKERS} workers.')
     if not math.isfinite(interval) or interval < MIN_INTERVAL:
         raise ValueError(f'Expected a request interval of at least {MIN_INTERVAL} seconds.')
+    if type(sha_workers) is not int or not 1 <= sha_workers <= ranked_tracks.MAX_SHA_WORKERS:
+        raise ValueError('Invalid SHA worker count.')
+    if per_player and (offline or urls or url_files or retry_failed):
+        raise ValueError('Per-player collection uses verified local candidates only. '
+                         'Omit explicit seeds, --offline and --retry-failed.')
     seeds = seed_links(urls, url_files)
     if offline and (seeds or retry_failed):
         raise ValueError('Offline mode scans the local cache only. Omit URLs and --retry-failed.')
@@ -194,6 +251,8 @@ def run(root, urls=(), *, url_files=(), offline=False, workers=fetch.DEFAULT_WOR
         with fetch.open_store(folder) as store:
             fetch._recover_pages(cache)
             history = sorted(cache.glob('*.json'))
+            if per_player and sha_workers > 1:
+                history = _quota_history(store, cache, cache_stats, history, sha_workers)
 
             def seed_jobs():
                 # Submit only new IDs before the expensive historical checks.
@@ -226,9 +285,18 @@ def run(root, urls=(), *, url_files=(), offline=False, workers=fetch.DEFAULT_WOR
                     passes.append({'stage': stage, 'statuses': dict(batch)})
 
             parse_cache = {}
-            with _preparse_during(folder, parse_cache, preparse and not offline and bool(seeds)):
+            with _preparse_during(folder, parse_cache, preparse and not offline and (bool(seeds) or per_player)):
                 collect('seeds', seed_jobs())
-            while not offline and not requester.stop.is_set():
+            while per_player and not requester.stop.is_set():
+                # The planner closes its read snapshot before source parsing.
+                # Never run the unfiltered sibling search for a quota pass.
+                links = _quota_batch(folder, parse_cache, seen)
+                if not links:
+                    break
+                seen.update(links)
+                with _preparse_during(folder, parse_cache, preparse):
+                    collect('per_player', links.items())
+            while not offline and not per_player and not requester.stop.is_set():
                 links = {}
                 # build_queue holds a read transaction through its scan.
                 # Avoid blocking a simultaneous SQLite refresh commit.
@@ -243,7 +311,7 @@ def run(root, urls=(), *, url_files=(), offline=False, workers=fetch.DEFAULT_WOR
                     break
                 seen.update(links)
                 collect('siblings', links.items())
-        progress = ranked_tracks.refresh(root)
+        progress = ranked_tracks.refresh(root, sha_workers=sha_workers)
     return {'offline': offline, 'seeds': len(seeds), 'requests': requester.sent,
             'rate_limited': requester.stop.is_set(), 'cache': dict(cache_stats),
             'passes': passes, 'operation_counts': dict(counts),
@@ -266,11 +334,15 @@ def main():
     parser.add_argument('--retry-failed', action='store_true', help='Retry failed/partial explicit seeds only')
     parser.add_argument('--preparse', action='store_true', help='Warm source parsing during long seed downloads')
     parser.add_argument('--gzip', action='store_true', help='Negotiate gzip transport for public requests')
+    parser.add_argument('--per-player', action='store_true',
+                        help='Interleave purchased characters and refill only verified top-50 player gaps')
+    parser.add_argument('--sha-workers', type=int, default=1, choices=range(1, ranked_tracks.MAX_SHA_WORKERS + 1))
     args = parser.parse_intermixed_args()
     try:
         summary = run(args.root, args.urls, url_files=args.url_file, offline=args.offline,
                       workers=args.workers, interval=args.interval, retry_failed=args.retry_failed,
-                      preparse=args.preparse, downloader=fetch.download_page_gzip if args.gzip else None)
+                      preparse=args.preparse, downloader=fetch.download_page_gzip if args.gzip else None,
+                      per_player=args.per_player, sha_workers=args.sha_workers)
     except (OSError, ValueError, sqlite3.Error) as exc:
         parser.exit(1, f'{exc}\n')
     print(json.dumps(summary, ensure_ascii=False, indent=2, allow_nan=False))

@@ -57,6 +57,64 @@ class RankedPipelineTests(unittest.TestCase):
     def cache(self, rid, *siblings):
         fetch_replays(self.folder, [url(rid)], download_only=True, downloader=lambda _: page(rid, *siblings))
 
+    def test_per_player_caps_siblings_and_reuses_across_runs(self):
+        siblings = [f'QUOTA{i:04}' for i in range(12)]
+        self.cache(ANCHOR, *siblings)
+        self.download.side_effect = lambda link: page(replay_id(link))
+        with patch.object(pipeline.ranked_queue, 'build_queue', side_effect=AssertionError('unbounded discovery')):
+            result = self.inventory(per_player=True, workers=4, sha_workers=2)
+            self.assertEqual(result['requests'], 9)
+            self.assertEqual(result['unique_stored_tracks'], 10)
+            self.assertEqual(len({call.args[0] for call in self.download.call_args_list}), 9)
+            self.assertEqual(self.inventory(per_player=True)['requests'], 0)
+        stats = json.loads((self.folder / 'progress.json').read_bytes())['characters']['ingrid']
+        self.assertEqual(stats['assigned_player_matches'], {'1000000001': 10})
+
+    def test_parallel_history_only_skips_verified_indexed_receipts(self):
+        self.cache(ANCHOR)
+        self.inventory(offline=True)
+        self.cache(OTHER)
+        with patch.object(pipeline, '_cached', wraps=pipeline._cached) as fallback:
+            result = self.inventory(per_player=True, sha_workers=3)
+            self.assertEqual([p.stem for p in fallback.call_args.args[3]], [OTHER])
+        self.assertEqual(result['cache']['already_indexed'], 1)
+        self.assertEqual(result['requests'], 0)
+        with patch.object(pipeline.ranked_tracks, '_check_source', return_value=('bad', False)), \
+                patch.object(pipeline, '_cached', wraps=pipeline._cached) as fallback:
+            self.inventory(per_player=True, sha_workers=3)
+            self.assertEqual({p.stem for p in fallback.call_args.args[3]}, {OTHER, ANCHOR})
+
+    def test_per_player_replans_unfilled_slot_without_repeating_partial(self):
+        self.cache(ANCHOR, OTHER, LAST)
+        batches = [[OTHER, OTHER], [OTHER, LAST], []]
+        self.download.side_effect = lambda link: page(replay_id(link), partial=replay_id(link) == OTHER)
+
+        def plan(folder, *, parse_cache, exclude):
+            self.assertEqual(folder, self.folder.resolve())
+            return [dict(replay_id=rid, url=url(rid)) for rid in batches.pop(0)]
+
+        with patch('tools.ranked_plan.build_plan', side_effect=plan) as planner:
+            result = self.inventory(per_player=True)
+        self.assertEqual(planner.call_count, 3)
+        self.assertIn(OTHER, planner.call_args_list[1].kwargs['exclude'])
+        self.assertEqual([call.args[0] for call in self.download.call_args_list], [url(OTHER), url(LAST)])
+        self.assertEqual(result['unique_stored_tracks'], 2)
+        self.assertEqual([row['stage'] for row in result['passes']], ['per_player', 'per_player'])
+
+    def test_per_player_rejects_unscoped_requests_and_stops_on_limit(self):
+        for kwargs in (dict(offline=True), dict(retry_failed=True), dict(url_files=['unknown.txt']),
+                       dict(sha_workers=0)):
+            with self.assertRaises(ValueError):
+                self.inventory(per_player=True, **kwargs)
+        with self.assertRaises(ValueError):
+            self.inventory(url(OTHER), per_player=True)
+        self.cache(ANCHOR, OTHER, LAST)
+        self.download.side_effect = HTTPError(url(OTHER), 429, 'Too Many Requests', {}, None)
+        result = self.inventory(per_player=True, workers=1)
+        self.assertTrue(result['rate_limited'])
+        self.assertEqual(result['requests'], 1)
+        self.assertEqual(self.download.call_count, 1)
+
     def test_new_seed_publishes_during_old_scan_without_being_rescanned(self):
         self.cache(ANCHOR, OTHER)
         cache = self.folder / 'fetch-cache'
