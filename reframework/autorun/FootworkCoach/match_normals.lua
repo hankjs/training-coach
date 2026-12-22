@@ -1,6 +1,6 @@
 -- Single ordinary-attack candidates for the purchased roster outside Ingrid.
 -- Classic data describes a measured training onset and first strike shape.
--- Modern controls are source-reference candidates using Classic geometry.
+-- Prefer the native Modern first strike over the source-reference fallback.
 local U=require('FootworkCoach/util')
 local Data=require('FootworkCoach/match_normal_data')
 local M={}
@@ -14,7 +14,10 @@ end
 for _,rows in pairs(Data.characters)do
     for _,row in ipairs(rows)do
         row.classic=command(row[1],classic)
-        if row[4]~=0 then row.modern=command(row[4],modern)end
+        if row[4]~=0 then
+            row.modern=command(row[4],modern)
+            row.modern.measured=row[6]~=nil
+        end
         row.crouch=row[1]%16==2
     end
 end
@@ -52,19 +55,21 @@ function M.select(rows,me,other,window)
     local best,chosen
     for _,row in ipairs(rows)do
         local candidate=row[me.style]
-        if candidate and row.crouch==crouch and (not window or row[3]<=window)then
-            for _,box in ipairs(row[5])do
+        local native=me.style=='modern' and row[6]
+        local startup=native and native[2] or row[3]
+        if candidate and row.crouch==crouch and (not window or startup<=window)then
+            for _,box in ipairs(native and native[3] or row[5])do
                 furthest=math.max(furthest,box[2])
-                if not best or row[3]<best[3]then
+                if not best or startup<best then
                     for _,hurt in ipairs(boxes.hurt)do
                         if overlaps(box,hurt,me)then
-                            best,chosen=row,candidate;break
+                            best,chosen=startup,candidate;break
                         end
                     end
                 end
             end
         end
     end
-    return chosen,best and best[3],gap>furthest and furthest>0
+    return chosen,best,gap>furthest and furthest>0
 end
 return M

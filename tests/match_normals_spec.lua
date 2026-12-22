@@ -24,7 +24,7 @@ local styles={'classic','modern'}
 local stances={'STAND','SIT'}
 local function mapped(id,style,mask)
     for _,r in ipairs(Data.characters[id])do
-        if (style=='classic' and r[1] or r[4])==mask then return true end
+        if (style=='classic' and r[1] or r[4])==mask then return r end
     end
 end
 check('every purchased non-Ingrid character has twelve classic and six unique source-modern keys',function()
@@ -41,6 +41,27 @@ check('every purchased non-Ingrid character has twelve classic and six unique so
     end
     eq(count,#ids)
 end)
+check('Modern native geometry and startup are independent from Classic fallback',function()
+    local normals=require('FootworkCoach/match_normals')
+    local me,other=player(1,'modern',0,true),player(10,'classic',1,true)
+    local r={16,600,4,16,{{0,.4,0,1}},{601,7,{{0,1,0,1}}},modern={16},classic={16},crouch=false}
+    eq(normals.select({r},me,other,6),nil)
+    local choice,startup=normals.select({r},me,other,7)
+    eq(choice,r.modern);eq(startup,7)
+    me.style='classic';eq(normals.select({r},me,other),nil)
+    me.style='modern';r[6]=nil;eq(normals.select({r},me,other),nil)
+end)
+check('Ken Modern standing medium uses observed five-frame attack, not the eight-frame reference',function()
+    local normals=require('FootworkCoach/match_normals')
+    local r=mapped(10,'modern',128)
+    eq(r[2],612);eq(r[3],8);eq(r[6][1],604);eq(r[6][2],5)
+    local me,other=player(10,'modern',0,true),player(10,'classic',.85,false)
+    local choice,startup=normals.select({r},me,other,5)
+    eq(choice,r.modern);eq(startup,5)
+    other=player(10,'classic',1.3,false)
+    eq(normals.select({r},me,other),nil)
+    me.style='classic';eq(normals.select({r},me,other),r.classic)
+end)
 check('all characters choose a mapped one-button response on both sides and facings, then release',function()
     for _,id in ipairs(ids)do for _,style in ipairs(styles)do for _,stance in ipairs(stances)do
         for side=1,2 do for _,right in ipairs({true,false})do
@@ -49,7 +70,10 @@ check('all characters choose a mapped one-button response on both sides and faci
             assert(mapped(id,style,result.relative_mask),'unmapped '..id..' '..style..' '..stance..' '..result.relative_mask)
             eq(result.topic,'spacing');eq(result.profile_id,nil);eq(result.motion_id,nil)
             eq(result.relative_mask%16,stance=='SIT' and 2 or 0)
-            if style=='modern' then assert(result.reason:find('现代按键参考待实测',1,true))end
+            if style=='modern' then
+                local measured=mapped(id,style,result.relative_mask)[6]
+                assert(result.reason:find(measured and '现代训练映射' or '现代按键参考待实测',1,true))
+            end
             assert(Runtime.digital(result.relative_mask,right,style)>0)
             eq(p:decide(s,side,{spacing=true}),result)
             s.frame=2;eq(p:decide(s,side,{spacing=true}).relative_mask,result.relative_mask)

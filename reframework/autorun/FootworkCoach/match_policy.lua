@@ -213,7 +213,7 @@ function P:roster_normal(s,side,topics,point,me,other,rows,descending,incoming)
         end
     end
     if not command then return guard('等待已启用的普通技条件',airborne)end
-    reason=reason..(me.style=='classic' and '，经典训练映射' or '，现代按键参考待实测')
+    reason=reason..(me.style=='classic' and '，经典训练映射' or command.measured and '，现代训练映射' or '，现代按键参考待实测')
     local first=self:start({steps={{relative_mask=command[1],frames=2},{relative_mask=0,frames=1}}},
         topic,command[2],reason,me,topics)
     if first then self.sequence.normal=true end

@@ -2,8 +2,8 @@
 
 Use the first complete observation per classic command. Project each original
 strike rectangle relative to the start position, keeping separate rectangles.
-Modern keys are source-reference candidates only. This compiler does not use native
-Modern observations. Check those separately during match analysis.
+Prefer native Modern observations when available. Use the source-reference
+binding with Classic geometry only for unobserved keys.
 """
 import argparse
 import collections
@@ -49,6 +49,15 @@ def rounded_rect(box, origin, facing):
 def compile_data(root, mapping_path, knowledge):
     mapping = json.loads(mapping_path.read_bytes())
     assert mapping['build'] == BUILD
+    measured, fingerprint = {}, None
+    if 'modern_direct' in mapping:
+        if __package__:
+            from .modern_normal_audit import verified_modern
+        else:
+            import sys
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+            from tools.modern_normal_audit import verified_modern
+        measured, fingerprint = verified_modern(root, mapping)
     curriculum = json.loads(knowledge.read_bytes())['curriculum']
     source_rows = collections.defaultdict(list)
     for row in mapping['mappings']:
@@ -94,13 +103,19 @@ def compile_data(root, mapping_path, knowledge):
              '-- Each row: Classic mask, observed action, first strike startup, candidate Modern mask (0 if absent), rectangles.',
              '-- Mapping motion index: '+mapping['motion_index_version'],
              'return {build='+repr(BUILD)+', characters={']
+    if measured:
+        lines[1] = f'-- Modern training: {len(measured)} keys, 1P facing right from neutral. Sorted SHA digest {fingerprint}'
+        lines.insert(4, '-- Optional field 6: Modern onset action, startup, rectangles. Missing uses Classic reference.')
     def seq(values):
         return '{'+','.join(seq(v) if isinstance(v,list) else str(v) for v in values)+'}'
     for cid, rows in sorted(by_char.items()):
         assert len(rows) == 12 and len({r[0] for r in rows}) == 12 and len({r[3] for r in rows if r[3]}) == 6
         lines.append(f'    [{cid}]={{ -- {rows[0][-1]}')
-        lines.extend('        '+seq(list(row[:-1]))+',' for row in sorted(rows))
+        for row in sorted(rows):
+            native = measured.pop((cid, row[3]), None)
+            lines.append('        '+seq(list(row[:-1])+([native] if native else []))+',')
         lines.append('    },')
+    assert not measured, 'unbound Modern measurement'
     lines.append('}}')
     return '\n'.join(lines)+'\n'
 
