@@ -69,6 +69,9 @@ class ClassificationTests(unittest.TestCase):
                  '214+HP+MP': '214+MP+HP', '>8': '>8', '4Throw': '4+THROW'}
         for value, expected in cases.items():
             self.assertEqual(normalize_classic(value), expected)
+        self.assertEqual(normalize_classic('4KKK'), '4+LK+MK+HK')
+        self.assertEqual(normalize_classic('>j.2PPP'), '>j.2+LP+MP+HP')
+        self.assertEqual(normalize_classic('22KK'), '22+KK')
         self.assertIsNone(normalize_classic('unsupported nonsense'))
         self.assertTrue(classic_matches('214+MP+HP', '214+PP'))
         self.assertFalse(classic_matches('214+PP', '214+MP+HP'))

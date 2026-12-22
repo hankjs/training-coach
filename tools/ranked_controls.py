@@ -54,7 +54,10 @@ def normalize_classic(value):
     if not match:
         return None
     prefix, motion, keys = match.groups()
-    keys = keys.split('+')
+    # Exactly three strengths exist per family. A double or single
+    # unspecified strength, by contrast, cannot identify a unique chord.
+    keys = ([k for k in BUTTON_ORDER if k.endswith(keys[0])]
+            if keys in ('PPP', 'KKK') else keys.split('+'))
     if len(keys) > 1:
         if len(set(keys)) != len(keys) or not all(k in BUTTON_ORDER for k in keys):
             return None
