@@ -367,6 +367,9 @@ def change(driver, old, new, style, grid, refs, *, opponent=10):
         match(im,images,'char-grid-first',(362,194,482,232),22)
         match(im,images,'char-grid-first',(300,262,423,282),25)
     wait_screen(driver,prefix+'-return-confirm',check_confirm)
+    # The dialog can look recognizable while its opening animation still
+    # consumes the confirmation key. Check another complete frame before F.
+    wait_screen(driver,prefix+'-return-confirm-ready',check_confirm)
     driver.key('F')
     wait_screen(driver,prefix+'-grid',lambda im:check_grid(im,images,cells,old),timeout=12)
     cursor=old
@@ -412,7 +415,9 @@ def change(driver, old, new, style, grid, refs, *, opponent=10):
         require(option_row(im,cpu=True)==0, 'expected CPU outfit option')
         match(im,images,'first-ken-option',(560,315,841,337),40)
     im=wait_screen(driver,prefix+'-p2-option',check_cpu_option)
-    box=(725,342,775,357)
+    # Interior color swatches have the same RGB values on selected and
+    # unselected rows, unlike the animated text/highlight surrounding them.
+    box=(751,347,771,353)
     if difference(im,images['first-ken-option'],box)>18:
         previous_color=im
         def check_cpu_color(im):

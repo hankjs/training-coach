@@ -171,6 +171,10 @@ class TrainingMenuTests(unittest.TestCase):
         changed=(180,160,170)
         previous=grid_screen(17,cpu=True,cpu_option=1,color=changed)
         desired=grid_screen(17,cpu=True,cpu_option=1)
+        # Selecting the color row changes the surrounding UI without
+        # changing the actual swatches.
+        for frame in (previous,desired):
+            ImageDraw.Draw(frame).rectangle((725,342,750,356),fill='white')
         for actual in (desired,previous):
             with self.subTest(changed=actual is desired):
                 images=self.change_images()
@@ -207,6 +211,16 @@ class TrainingMenuTests(unittest.TestCase):
         for name in ('return-menu-entry','grid','grid-target','p1-option','style-highlight','style-changed','style-verified','p2-grid','p2-option'):
             self.assertEqual(4 if name in ('style-highlight','style-verified') else 2,driver.shots.count('char-17-'+name))
         self.assertTrue(all(call.args==(.05,) for call in self.sleep.call_args_list))
+
+    def test_return_confirmation_requires_a_second_matching_frame(self):
+        images=self.change_images()
+        wrong=screen()
+        ImageDraw.Draw(wrong).rectangle((362,194,481,231),fill='white')
+        images['char-17-return-confirm-ready']=wrong
+        driver=Driver(images)
+        with self.assertRaises(menu.MenuError):
+            menu.change(driver,1,17,'modern',GRID,self.refs)
+        self.assertEqual([('ESC',),('F',)],driver.keys)
 
     def test_guard_transition_waits_for_target_row_and_value(self):
         random=self.refs_images['guard-random-reference']

@@ -22,10 +22,10 @@ def send(keyboard,keys):
   title=subprocess.check_output(['xdotool','getactivewindow','getwindowname'],env=dict(os.environ,DISPLAY=':1'),timeout=1)
   if title.rstrip(b'\\n')!=b'Street Fighter 6': raise RuntimeError('game lost focus')
   try:
-   keyboard.write(e.EV_KEY,allowed[k],1);keyboard.syn();time.sleep(.08)
+   keyboard.write(e.EV_KEY,allowed[k],1);keyboard.syn();time.sleep(.12)
   finally:
    keyboard.write(e.EV_KEY,allowed[k],0);keyboard.syn()
-  time.sleep(.20)
+  time.sleep(.28)
 def serve():
  keyboard=None
  try:
