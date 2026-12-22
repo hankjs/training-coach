@@ -249,6 +249,18 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
             self.last_retreat=s.frame;self.retreat_until=s.frame+8
         end
         if self.retreat_until and s.frame<self.retreat_until then return output(8,'spacing','后走','短时保持生命领先下的间距')end
+        -- Against sustained forward walk, all 7 observed 663 starts transitioned
+        -- to DAMAGE before contact. Never extend this to a retreat or an
+        -- explicitly verified response. Use native displacement on entry.
+        local before=other.previous_x or old_other and old_other.x
+        if calibrated(s,side,me,other) and other.action_id==9 and other.state_name=='WALK'
+            and other.facing_right==not me.facing_right and U.finite(before)
+            and U.finite(other.action_frame) and other.action_frame>=1
+            and math.abs((other.x-before)*(me.facing_right and 1 or -1)+.047)<.00001
+            and (not old_other or old_other.action_id==9 and old_other.state_name=='WALK'
+                and old_other.facing_right==other.facing_right) then
+            return guard('对手正在接近，先防守')
+        end
         return self:attack(moves.long,'spacing','较远距离前重攻击候选',me,topics)
     end
     if d>2.5 and enabled(topics,'projectile')and not incoming

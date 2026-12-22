@@ -186,4 +186,25 @@ test('measured throw tech binds both participants and only starts on catch entry
     end
     eq(play(715,7),144);eq(play(715,nil),10);eq(play(716,7),10)
 end)
+test('Ken walking in suppresses slow fallback 663 only in the measured matchup',function()
+    local function run(left,approach,level,history,phase)
+        local s=snap(1,2.2)
+        s.context={mode=3,network_battle=false,cpu_level=level}
+        local a,b=s.players[1],s.players[2]
+        if left then a.x,b.x=b.x,a.x;a.facing_right=false;b.facing_right=true end
+        b.action_id=9;b.state_name='WALK';b.action_frame=phase or 2
+        local change=(left and -1 or 1)*approach
+        local policy=Policy.new()
+        if history then
+            b.x=b.x+change;policy:decide(s,1,{spacing=false})
+            s.frame=2;b.x=b.x-change
+        else b.previous_x=b.x+change end
+        return policy:decide(s,1).relative_mask
+    end
+    for _,left in ipairs({true,false})do
+        eq(run(left,.047,7),10);eq(run(left,.047,7,true),10)
+        eq(run(left,.01175,7,false,0),260);eq(run(left,.047,7,false,0),260)
+        eq(run(left,-.032,7),260);eq(run(left,0,7),260);eq(run(left,.047,6),260)
+    end
+end)
 print(passed..' passed')
