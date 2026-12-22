@@ -223,3 +223,36 @@ test('a lesson command cannot substitute another action, style or hold time in a
     reject(p.plan.steps[1],'frames',1);reject(p.plan.steps[2],'relative_mask',16)
     reject(p.plan,'build','other');reject(p,'own_action_id',618)
 end)
+test('only actual automatic walk inputs qualify the measured heavy on the first free tick',function()
+    for _,kind in ipairs({'auto','hint'})do
+        local f=setup(3,false)
+        f.fighters[2].AILevel=7
+        local live=f.live
+        local snapshot=f.adapter.snapshot
+        function f.adapter:snapshot()
+            local s=snapshot(self)
+            local a,b=s.players[1],s.players[2]
+            local t=f.frame-3
+            a.x=.047*t;b.x=1.98960068
+            a.action_id=t< -1 and 1 or 9;a.action_frame=t< -1 and 10 or t+1
+            a.state_name=t< -1 and 'FOOTWORK' or 'WALK';a.input_relative=t< -1 and 0 or 4
+            b.action_id=5;b.action_frame=t+4;b.input_relative=10;b.state_name=t<0 and 'SITD' or 'SIT'
+            return s
+        end
+        f.adapter.input_snapshot=f.adapter.snapshot
+        assert(live:enable(kind))
+        local function send()return live:deliver(assert(live:request(88,0)),0)end
+        if kind=='auto' then assert(not send())end
+        for i=1,3 do
+            f.frame=i
+            if kind=='hint' then live:observe(f.adapter:snapshot())
+            else assert(send()==(i==3 and 128 or 8))end
+        end
+        if kind=='auto' then
+            assert(live.decision.motion_id=='ken-walk-heavy' and live.decision.relative_mask==256)
+            f.frame=4;assert(send()==nil and live.decision.relative_mask==0 and live.active==kind)
+        else
+            assert(not live.decision.motion_id and live.decision.relative_mask==260)
+        end
+    end
+end)

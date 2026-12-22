@@ -346,4 +346,80 @@ test('near guard clock runs during knockdown and preserves the observed frame 24
         eq(p:decide(s,1,{pressure=true}).relative_mask,af<24 and 10 or af==24 and 18 or 0)
     end
 end)
+local function movement_frame(kind,t,dir)
+    local heavy=kind=='heavy'
+    local approach=kind=='fwd'
+    local d=heavy and 1.98960068 or approach and 1.37855103 or 1.35130112
+    local s=snap(10+t,d)
+    s.context={mode=3,cpu_level=7,network_battle=false}
+    s.objects={known=true,count=0}
+    local a,b=s.players[1],s.players[2]
+    a.facing_right=dir==1;b.facing_right=dir==-1
+    a.x=heavy and dir*.047*t or 0
+    b.x=dir*(d+(approach and -.047*t or heavy and 0 or t<0 and -.008 or 0))
+    local sit=heavy and b or a
+    sit.state_name=t<0 and 'SITD' or 'SIT';sit.action_id=5;sit.action_frame=4+t;sit.input_relative=10
+    local walk=heavy and a or b
+    walk.state_name='WALK';walk.action_id=(approach or heavy) and 9 or 13
+    walk.action_frame=(heavy and 1 or approach and 2 or 0)+t
+    walk.input_relative=walk.action_id==9 and 4 or 8
+    if walk.action_frame<0 then
+        walk.state_name='FOOTWORK';walk.action_id=1;walk.action_frame=10+t;walk.input_relative=0
+    end
+    return s
+end
+test('movement selects one measured attempt at T on both facings, followed by release',function()
+    for _,dir in ipairs({1,-1})do
+        for _,kind in ipairs({'heavy','fwd','back'})do
+            local p=Policy.new()
+            for t=-2,-1 do
+                eq(p:decide(movement_frame(kind,t,dir),1).relative_mask,kind=='heavy' and 4 or 10)
+            end
+            local s=movement_frame(kind,0,dir)
+            if dir==1 then
+                local old=movement_frame(kind,-1,dir)
+                for i,v in ipairs(s.players)do v.previous_x=old.players[i].x;v.previous_y=0 end
+            end
+            local row=p:decide(s,1)
+            eq(row.motion_id,'ken-walk-'..kind);eq(row.profile_id,nil)
+            eq(row.relative_mask,kind=='heavy' and 256 or 130)
+            eq(p:decide(s,1),row)
+            local release=p:decide(movement_frame(kind,1,dir),1)
+            eq(release.relative_mask,0);eq(release.motion_id,nil)
+        end
+    end
+end)
+test('unknown or inconsistent movement never delays the ordinary response',function()
+    local function heavy(t)return movement_frame('heavy',t,1)end
+    for _,case in ipairs({'new','gap','hint','distance','object','unknown','previous','mask','phase','stun','queue','build','mode','topic','prior','stopped','lead','retreat','partial'})do
+        local p=Policy.new()
+        if case~='new' then
+            local first=heavy(-2)
+            if case=='queue'then first.players[1].state_name='SITD' end
+            p:decide(first,1,nil,nil,case=='hint')
+            local last=heavy(-1)
+            if case=='prior'then last.players[2].input_relative=18
+            elseif case=='stopped'then last.players[2].hitstop=1 end
+            p:decide(last,1,nil,nil,case=='hint')
+        end
+        local s=heavy(0);local a,b=s.players[1],s.players[2]
+        if case=='partial'then a.previous_x=-.047
+        elseif case=='lead'then b.hp=9000
+        elseif case=='retreat'then p.retreat_until=12
+        elseif case=='gap' then s.frame=s.frame+1
+        elseif case=='distance'then b.x=b.x+.001
+        elseif case=='object'then s.objects.count=1
+        elseif case=='unknown'then s.objects=nil
+        elseif case=='previous'then a.previous_x=0
+        elseif case=='mask'then b.input_relative=2
+        elseif case=='phase'then a.action_frame=2
+        elseif case=='stun'then b.hitstop=2
+        elseif case=='build'then s.build_label='unknown'
+        elseif case=='mode'then s.context.cpu_level=6 end
+        local row=p:decide(s,1,case=='topic' and {} or nil,nil,case=='hint')
+        eq(row.motion_id,nil)
+        if case=='lead' or case=='retreat' then eq(row.relative_mask,8) end
+        if case=='new' or case=='gap' or case=='hint' or case=='queue' then eq(row.relative_mask,260)end
+    end
+end)
 print(passed..' passed')

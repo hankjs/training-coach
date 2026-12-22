@@ -33,7 +33,7 @@ function P:reset()
     self.frame=nil;self.me=nil;self.other=nil;self.binding=nil;self.cached=nil;self.sequence=nil
     self.last_attack=nil;self.hit_frame=nil;self.last_shot=nil;self.last_retreat=nil;self.last_guard=nil
     self.last_impact=nil;self.last_cancel=nil;self.contact=nil;self.guard_until=nil;self.retreat_until=nil
-    self.heavy_start=nil;self.pending=nil;self.forward_pending=nil
+    self.heavy_start=nil;self.pending=nil;self.forward_pending=nil;self.queued_mask=nil
 end
 function P:next_step(me,topics)
     local q=self.sequence
@@ -79,6 +79,45 @@ local function calibrated(s,side,me,other)
     return c and c.mode==3 and c.network_battle==false and c.cpu_level==7 and side==1
         and me.character==32 and me.style=='modern' and other.character==10 and other.style=='classic'
         and s.build_label==build
+end
+-- Discrete reach observations only (session-20261222-d2, dual-timing-review).
+-- The second points are original CPU observations, not interpolated ranges.
+-- The same T state produced hits and blocks. Never assign a verified profile.
+local function moved(p,old,dx)
+    return old and old.hitstun==0 and old.hitstop==0 and old.blockstun==0 and old.facing_right==p.facing_right and old.y==0 and p.y==0
+        and (p.previous_x==nil or p.previous_x==old.x)
+        and (p.previous_y==nil or p.previous_y==0)
+        and math.abs((p.x-old.x)*(p.facing_right and 1 or -1)-dx)<.000001
+end
+local function crouched(p,old)
+    return p.action_id==5 and p.state_name=='SIT' and p.action_frame==4
+        and p.input_relative==10 and moved(p,old,0)
+        and old.action_id==5 and old.state_name=='SITD' and old.action_frame==3 and old.input_relative==10
+end
+local function walking(p,old,frame)
+    return p.action_id==9 and p.state_name=='WALK' and p.action_frame==frame
+        and p.input_relative==4 and moved(p,old,.047)
+        and old.action_id==9 and old.state_name=='WALK' and old.action_frame==frame-1 and old.input_relative==4
+end
+local function movement(me,other,old_me,old_other,d)
+    if not Observer.free(other) or other.facing_right~=not me.facing_right then return end
+    local native=me.previous_x~=nil or me.previous_y~=nil or other.previous_x~=nil or other.previous_y~=nil
+    if native and (me.previous_x==nil or me.previous_y==nil or other.previous_x==nil or other.previous_y==nil) then return end
+    if crouched(me,old_me) then
+        if walking(other,old_other,2)
+            and (math.abs(d-1.378551)<.000001 or math.abs(d-1.3728006)<.000001)then
+            return modern.medium,'ken-walk-fwd'
+        end
+        if other.action_id==13 and other.state_name=='WALK' and other.action_frame==0
+            and other.input_relative==8 and moved(other,old_other,-.008)
+            and (old_other.action_id==1 or old_other.action_id==2) and old_other.state_name=='FOOTWORK'
+            and old_other.input_relative==0 and math.abs(d-1.351301)<.000001 then
+            return modern.medium,'ken-walk-back'
+        end
+    elseif walking(me,old_me,1) and crouched(other,old_other)
+        and (math.abs(d-1.9896007)<.000001 or math.abs(d-1.9751149)<.000001)then
+        return modern.heavy,'ken-walk-heavy'
+    end
 end
 local function forward_safe(s,side,me,other,old_other,d)
     return calibrated(s,side,me,other) and d>2.5 and me.y==0 and other.y==0
@@ -258,6 +297,26 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
     if U.finite(other.hitstun)and other.hitstun>0 and d<=1.9 and enabled(topics,'pressure')then
         return self:attack(d<=1.25 and moves.light or moves.medium,'pressure','对手仍在受击硬直，尝试续压',me,topics)
     end
+    if d>1.98 and d<=2.4 and enabled(topics,'spacing') and Observer.free(other)then
+        -- Alternate advancing and longer-range poke. Retreat when ahead;
+        -- never retreat indefinitely at a wall or simply because distance is big.
+        if U.finite(me.hp)and U.finite(other.hp)and me.hp-other.hp>500
+            and (not self.last_retreat or s.frame-self.last_retreat>=90)then
+            self.last_retreat=s.frame;self.retreat_until=s.frame+8
+        end
+        if self.retreat_until and s.frame<self.retreat_until then return output(8,'spacing','后走','短时保持生命领先下的间距')end
+    end
+    -- Two previously issued directions are already in transit at T. If
+    -- unknown, use the ordinary policy immediately on the same tick.
+    if self.queued_mask and self.queued_mask==me.input_relative and not contact and not received
+        and calibrated(s,side,me,other) and enabled(topics,'spacing')
+        and s.objects and s.objects.known==true and s.objects.count==0 then
+        local command,id=movement(me,other,old_me,old_other,d)
+        if command then
+            local row=self:attack(command,'spacing','移动距离已实测，尝试普通技',me,topics)
+            if row then row.motion_id=id;return row end
+        end
+    end
     -- Start the ordinary five-frame guard during knockdown, not on wake-up.
     local close=d<=1.2 and enabled(topics,'pressure')
     if close then
@@ -288,13 +347,6 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
         return self:attack(moves.heavy,'spacing','站重攻击距离候选',me,topics)
     end
     if d<=2.4 and enabled(topics,'spacing')and Observer.free(other)then
-        -- Alternate advancing and longer-range poke. Retreat when ahead;
-        -- never retreat indefinitely at a wall or simply because distance is big.
-        if U.finite(me.hp)and U.finite(other.hp)and me.hp-other.hp>500
-            and (not self.last_retreat or s.frame-self.last_retreat>=90)then
-            self.last_retreat=s.frame;self.retreat_until=s.frame+8
-        end
-        if self.retreat_until and s.frame<self.retreat_until then return output(8,'spacing','后走','短时保持生命领先下的间距')end
         -- Against sustained forward walk, all 7 observed 663 starts transitioned
         -- to DAMAGE before contact. Never extend this to a retreat or an
         -- explicitly verified response. Use native displacement on entry.
@@ -327,7 +379,7 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
     end
     return guard('等待已启用的攻击条件')
 end
-function P:decide(s,side,topics,point)
+function P:decide(s,side,topics,point,hint_only)
     if type(s)~='table'or s.paused or not U.finite(s.frame)or(side~=1 and side~=2)or type(s.players)~='table'then self:reset();return nil end
     local me,other=s.players[side],s.players[3-side]
     if type(me)~='table'or type(other)~='table'or not U.finite(me.x)or not U.finite(other.x)or not U.finite(me.y)or not U.finite(other.y)
@@ -338,7 +390,10 @@ function P:decide(s,side,topics,point)
     if id~=self.binding or not self.frame or s.frame~=self.frame+1 then self:reset()end
     local old_me,old_other=self.me,self.other
     self.binding=id;self.frame=s.frame;self.me=snapshot(me);self.other=snapshot(other)
+    local previous=self.cached
     self.cached=self:choose(s,side,topics,point,me,other,old_me,old_other)
+    self.queued_mask=not hint_only and previous and self.cached and old_me and old_me.facing_right==me.facing_right
+        and previous.relative_mask==self.cached.relative_mask and self.cached.relative_mask or nil
     return self.cached
 end
 return M

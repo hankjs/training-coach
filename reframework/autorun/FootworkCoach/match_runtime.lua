@@ -69,7 +69,7 @@ function Live:observe(s)
         or seed.players[c.side].style~=me.style or seed.players[3-c.side].character~=c.opponent
         or seed.players[3-c.side].style~=s.players[3-c.side].style)then seed=nil end
     local point=self.state:sample(s,c.side,topics,self.last or seed,self.policy.sequence)
-    local decision=self.policy:decide(s,c.side,topics,point)
+    local decision=self.policy:decide(s,c.side,topics,point,self.active=='hint')
     self.last=s;self.decision=decision
     self.value=decision and M.digital(decision.relative_mask,me.facing_right,me.style) or nil
     if decision then self.display={row=decision,frame=s.frame,right=me.facing_right} end
