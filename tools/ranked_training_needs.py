@@ -29,6 +29,114 @@ REQUESTS={
     'drive_impact':'吸收段数、墙距、墙崩或反击状态',
 }
 FLAGS=('airborne','cornered','burnout')
+UNKNOWN='未知'
+OPTION_COLUMNS=('ID','角色','操作','角色侧','起点','场景','自身版边','对方版边','自身燃尽','对方燃尽',
+                '来源投距内','来源选择','来源选择动作号','样本','对局','来源结果分布','示例对局',
+                '来源接触位置','片段锚点','来源场景索引')
+
+
+def source_label(value):
+    return value if isinstance(value,str) and value.strip() else UNKNOWN
+
+
+def source_number(value):
+    return value if type(value) is int and value>=0 else UNKNOWN
+
+
+def source_flag(value):
+    return '是' if value is True else '否' if value is False else UNKNOWN
+
+
+def context_flag(clip,side,flag):
+    """Require agreement of the source scenario flag and its anchor interval.
+
+    The scenario context arrays are indexed by P1/P2. The audited clip gives
+    source intervals at the decision anchor. A missing field or disagreement
+    is unknown; nothing at contact/end or a later state is used to fill it.
+    """
+    anchor=clip.get('anchor_capture_frame')
+    context=clip['source'].get('context')
+    if type(anchor) is not int or not isinstance(context,dict):
+        return UNKNOWN
+    values=context.get(flag)
+    if not isinstance(values,list) or len(values)!=2 or type(values[side-1]) is not bool:
+        return UNKNOWN
+    tracks=clip.get('states_at_capture_frames')
+    track=tracks.get(str(side)) if isinstance(tracks,dict) else None
+    state=track.get(str(anchor)) if isinstance(track,dict) else None
+    if not isinstance(state,dict):
+        return UNKNOWN
+    spans=state.get(flag)
+    if not isinstance(spans,list) or any(not isinstance(span,list) or len(span)<2
+            or any(type(v) is not int for v in span[:2]) or not span[0]<=anchor<=span[1]
+            for span in spans):
+        return UNKNOWN
+    return source_flag(values[side-1]) if values[side-1]==bool(spans) else UNKNOWN
+
+
+def option_key(clip,actor,role,option):
+    src=clip['source']
+    side=src[role]
+    move=option.get('move')
+    # src.move names the previous contact move. Only the selected role's
+    # option.move belongs to this option. Never derive either field from the
+    # future outcome, pattern, opposite role or the selected raw action ID.
+    return (*actor,role,src['origin'],source_label(src.get('class')),
+            context_flag(clip,side,'cornered'),context_flag(clip,3-side,'cornered'),
+            context_flag(clip,side,'burnout'),context_flag(clip,3-side,'burnout'),
+            source_flag(src.get('inThrowRange')),source_label(option.get('option')),
+            move if type(move) is int and move>0 else UNKNOWN)
+
+
+def option_report(roster,players,groups,games,examples,classes):
+    rows=[]
+    totals=defaultdict(Counter)
+    covered_games=defaultdict(set)
+    choices=defaultdict(set)
+    contexts=defaultdict(set)
+    assigned=Counter(players.values())
+    assigned_games=defaultdict(set)
+    for (ident,_),actor in players.items():
+        assigned_games[actor].add(ident)
+    for key,outcomes in sorted(groups.items(),key=lambda item:(-sum(item[1].values()),str(item[0]))):
+        cid,style,role,origin,group,*conditions,option,move=key
+        n=sum(outcomes.values())
+        replay,contact,anchor,index=examples[key]
+        rows.append(dict(zip(OPTION_COLUMNS,(cid,roster[cid],style,role,origin,group,*conditions,
+                         option,move,n,len(games[key]),json.dumps(outcomes,ensure_ascii=False,sort_keys=True),
+                         replay,contact,anchor,index))))
+        for scope in (key[:5],(cid,style,'全部','全部','全部')):
+            totals[scope]['samples']+=n
+            totals[scope]['groups']+=1
+            totals[scope]['known_option']+=n*(option!=UNKNOWN)
+            totals[scope]['known_move']+=n*(move!=UNKNOWN)
+            totals[scope]['known_outcome']+=n-outcomes[UNKNOWN]
+            if UNKNOWN not in conditions:
+                totals[scope]['known_context']+=n
+                contexts[scope].add((role,origin,group,*conditions))
+                if option!=UNKNOWN:
+                    totals[scope]['known_context_option']+=n
+            covered_games[scope].update(games[key])
+            if option!=UNKNOWN:
+                choices[scope].add(option)
+    coverage=[]
+    for cid in sorted(roster):
+        for style in ('classic','modern'):
+            scopes=[('全部','全部','全部')]+[(role,origin,group) for role in ('attacker','defender')
+                                             for origin,group in sorted(classes)]
+            for role,origin,group in scopes:
+                actor=(cid,style)
+                key=(*actor,role,origin,group)
+                counts=totals[key]
+                coverage.append(dict(ID=cid,角色=roster[cid],操作=style,角色侧=role,起点=origin,场景=group,
+                                     已验证阵营侧=assigned[actor],已验证对局=len(assigned_games[actor]),
+                                     样本=counts['samples'],对局=len(covered_games[key]),
+                                     来源选择分组=counts['groups'],来源选择种类=len(choices[key]),
+                                     选择已知=counts['known_option'],动作号已知=counts['known_move'],
+                                     结果已知=counts['known_outcome'],全部状态明确=counts['known_context'],
+                                     全部状态及选择明确=counts['known_context_option'],
+                                     明确状态组合=len(contexts[key])))
+    return rows,coverage
 
 
 def priorities(root,roster):
@@ -62,6 +170,11 @@ def priorities(root,roster):
     actions=Counter()
     encounters=Counter()
     encounter_examples={}
+    option_outcomes=defaultdict(Counter)
+    option_examples={}
+    option_games=defaultdict(set)
+    option_classes=set()
+    scenario_indexes=set()
     resolved_encounters=0
     examples={}
     for line in gzip.GzipFile(fileobj=io.BytesIO(raw)):
@@ -75,6 +188,15 @@ def priorities(root,roster):
             src=clip['source']
             require(kind=='scenario_'+src['origin'] and {src['attacker'],src['defender']}=={1,2},
                     'scenario binding differs')
+            if 'source_index' in clip:
+                index=ident,clip['source_index']
+                require(type(index[1]) is int and index[1]>=0 and index not in scenario_indexes,
+                        'duplicate or invalid ranked scenario')
+                scenario_indexes.add(index)
+            if 'frame' in src:
+                require(src['frame']==clip.get('anchor_capture_frame') and src.get('round')==clip.get('round'),
+                        'scenario anchor binding differs')
+            option_classes.add((src['origin'],source_label(src.get('class'))))
             included=False
             for role in ('attacker','defender'):
                 side=src[role]
@@ -82,11 +204,20 @@ def priorities(root,roster):
                     continue
                 included=True
                 cid,style=players[ident,side]
-                option=src.get(role+'Option') or {}
+                option=src.get(role+'Option')
+                if not isinstance(option,dict):
+                    option={}
                 key=(cid,style,role,src['origin'],src.get('class'),src.get('pattern'),option.get('option'),
                      option.get('meaty'),option.get('invincible'))
                 encounters[key]+=1
-                encounter_examples.setdefault(key,(ident,src['contactFrame'],clip.get('anchor_capture_frame')))
+                encounter_examples.setdefault(key,(ident,src.get('contactFrame'),clip.get('anchor_capture_frame')))
+                option_group=option_key(clip,(cid,style),role,option)
+                outcome=src.get('outcome')
+                outcome=source_label(outcome.get('outcome')) if isinstance(outcome,dict) else UNKNOWN
+                option_outcomes[option_group][outcome]+=1
+                option_games[option_group].add(ident)
+                option_examples.setdefault(option_group,(ident,source_number(src.get('contactFrame')),
+                    source_number(clip.get('anchor_capture_frame')),source_number(clip.get('source_index'))))
             resolved_encounters+=int(included)
         if not kind.startswith('action_'):
             continue
@@ -149,10 +280,21 @@ def priorities(root,roster):
         situations.append(dict(ID=cid,角色=roster[cid],操作=style,角色侧=role,起点=origin,场景=group,
                                模式=pattern,选择=option,压起身标注=meaty,无敌标注=invincible,侧事件=n,
                                示例对局=replay,来源接触位置=tick,片段锚点=anchor))
+    options,coverage=option_report(roster,players,option_outcomes,option_games,option_examples,option_classes)
+    option_events=sum(row['样本'] for row in options)
+    require(option_events==sum(encounters.values())==sum(row['样本'] for row in coverage
+            if row['角色侧']=='全部'),'ranked option counts differ')
     return dict(action_matches=len({i for i,_ in indexes}),action_events=len(indexes),
                 adjacent_pairs=sum(v for key,v in pairs.items() if key[0]==0),
                 resolved_scenarios=resolved_encounters,situations=situations,digest=audit['clip_sha256'],matches=len(replays),resolved_sides=len(players),
-                clips=sum(count.values()),counts=dict(count),scenarios=report,labels=labels,transitions=transitions)
+                clips=sum(count.values()),counts=dict(count),scenarios=report,labels=labels,transitions=transitions,
+                options=options,option_coverage=coverage,option_groups=len(options),option_side_events=option_events,
+                option_coverage_rows=len(coverage),option_scope='Source roleOption.option and roleOption.move only; '
+                'outcome labels counted as supplied, no outcome-to-input inference or success rate. '
+                'Corner/burnout require agreement of explicit P1/P2 scenario context and anchor interval; '
+                'throw range is explicit source inThrowRange only. Unknown is missing or conflicting evidence. '
+                'Coverage includes one overall row per purchased character/style and details by role/origin/class; '
+                'do not add overall and detail counts. Assigned side/game counts are the per character/style denominator.')
 
 
 def main():
@@ -163,12 +305,15 @@ def main():
     roster={c['id']:c['name'] for c in json.loads(DEFAULT.read_bytes())['characters']}
     report=priorities(args.ranked,roster)
     args.out.mkdir(parents=True,exist_ok=True)
-    for k in ('scenarios','labels','transitions','situations'):
+    for k in ('scenarios','labels','transitions','situations','options','option_coverage'):
         rows=report.pop(k)
-        with (args.out/(k+'.csv')).open('w',encoding='utf-8-sig',newline='') as f:
+        name='options-coverage' if k=='option_coverage' else k
+        with (args.out/(name+'.csv')).open('w',encoding='utf-8-sig',newline='') as f:
             w=csv.writer(f)
             if rows:
                 w.writerow(rows[0])
+            elif k=='options':
+                w.writerow(OPTION_COLUMNS)
             for row in rows:
                 w.writerow(map(_safe_cell,row.values()))
     (args.out/'summary.json').write_text(json.dumps(report,indent=2)+'\n')
