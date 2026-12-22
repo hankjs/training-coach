@@ -1,0 +1,644 @@
+"""Rebuild a compact, offline control-candidate index from shared ranked tracks.
+
+The source clock and control style always remain source observations. A mapped
+input is a research candidate; no native action identity, damage, frame timing,
+input sequence or equivalent outcome is certified by this index.
+"""
+
+import argparse
+from collections import Counter, defaultdict
+import csv
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import tempfile
+import zlib
+
+from .archive_io import digest, encode
+from .import_sfstats import SCHEMA as OBSERVATION_SCHEMA
+from .ranked_inventory import integer
+from .ranked_store import SFSTATS_CHARACTERS, normalized_name, selected_character
+from .roster_commands import CATALOG
+
+
+BUTTON_ORDER = ('LP', 'MP', 'HP', 'LK', 'MK', 'HK')
+CLASSIC_BUTTON = r'LP|MP|HP|LK|MK|HK|P{1,3}|K{1,3}|THROW|DI|DP|DRC'
+CLASSIC = re.compile(rf'(?P<prefix>>?(?:J\.)?)(?:(?P<motion>\[\d\]\d+|\d+)\+?)?'
+                     rf'(?P<buttons>(?:{CLASSIC_BUTTON})(?:\+(?:{CLASSIC_BUTTON}))*)\Z')
+DIRECTION_ONLY = re.compile(r'>?(?:J\.)?\d+')
+STATE_MECHANICS = {'block', 'hitstun', 'knockdown', 'throw_tech', 'jump', 'dash', 'backdash',
+                   'drive_parry', 'drive_rush', 'drive_impact', 'drive_reversal'}
+MODERN_BUTTONS = ('AUTO', 'SP', 'L', 'M', 'H', 'ANY')
+
+
+def normalize_classic(value):
+    """Canonicalize observed notation, retaining strength, motion and context."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = re.sub(r'\s+', '', value.upper())
+    if text == 'RAWDR':
+        return 'RAW DR'
+    if text in ('NORMAL', 'N'):
+        return text
+    if DIRECTION_ONLY.fullmatch(text):
+        return text.replace('J.', 'j.')
+    match = CLASSIC.fullmatch(text)
+    if not match:
+        return None
+    prefix, motion, keys = match.groups()
+    keys = keys.split('+')
+    if len(keys) > 1:
+        if len(set(keys)) != len(keys) or not all(k in BUTTON_ORDER for k in keys):
+            return None
+        keys = [button for button in BUTTON_ORDER if button in keys]
+    return prefix.replace('J.', 'j.') + '+'.join(([motion] if motion and motion != '5' else []) + keys)
+
+
+def classic_matches(observed, catalog):
+    """A concrete source chord may satisfy a generic catalog punch/kick group."""
+    if not observed or not catalog:
+        return False
+    if observed == catalog:
+        return True
+    source = CLASSIC.fullmatch(observed.upper())
+    target = CLASSIC.fullmatch(catalog.upper())
+    if not source or not target or source.groups()[:2] != target.groups()[:2]:
+        return False
+    generic = target['buttons']
+    keys = source['buttons'].split('+')
+    return (generic in ('P', 'PP', 'PPP', 'K', 'KK', 'KKK') and len(keys) == len(generic)
+            and all(k in BUTTON_ORDER and k[-1] == generic[0] for k in keys))
+
+
+def modern_paths(value):
+    """Normalize explicit catalog and measured modern routes; retain alternatives."""
+    if not isinstance(value, str) or not value.strip():
+        return ()
+    result = []
+    text = value.upper().replace('空中', 'J.').replace('任意键', 'ANY').replace('任意鍵', 'ANY')
+    text = text.translate(str.maketrans({'弱': 'L', '中': 'M', '强': 'H', '強': 'H'}))
+    for route in text.split('或'):
+        route = re.sub(r'\s+', '', route)
+        match = re.fullmatch(r'(>?)(J\.)?((?:\[\d\]\d*|\d+)\+)?(.+)', route)
+        if not match:
+            continue
+        followup, air, motion, buttons = match.groups()
+        keys = buttons.split('+')
+        if (len(keys) != len(set(keys)) or not all(k in MODERN_BUTTONS for k in keys)
+                or keys == ['AUTO']):
+            continue
+        keys = [button for button in MODERN_BUTTONS if button in keys]
+        result.append(followup + ('j.' if air else '') + (motion if motion and motion != '5+' else '') + '+'.join(keys))
+    return tuple(dict.fromkeys(result))
+
+
+class ArchiveEvidence:
+    """Recheck conditional evidence once against its archived native captures."""
+
+    def __init__(self, root, catalog):
+        self.root = Path(root)
+        self.catalog = catalog
+        self.build = None
+        self.files = {}
+        self.special = {}
+        self.normal = {}
+        meta_path = self.root / 'derived' / 'motion-index.json'
+        if meta_path.is_file():
+            meta = json.loads(meta_path.read_bytes())
+            self.build = meta['build']
+            index = self.root / meta['file']
+            if index.is_file():
+                db = sqlite3.connect(index.resolve().as_uri() + '?mode=ro', uri=True)
+                try:
+                    self.files.update({sha: (file, kind) for sha, file, kind in db.execute(
+                        'SELECT sha,file,kind FROM captures WHERE build=?', (self.build,))})
+                finally:
+                    db.close()
+        audit = self.root / 'derived' / 'special-audit.csv'
+        if audit.is_file():
+            with audit.open(encoding='utf-8-sig') as stream:
+                for row in csv.DictReader(stream):
+                    self.files[row['SHA256']] = (row['原始文件'], 'special')
+
+    def read(self, sha):
+        if not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{64}', sha) or sha not in self.files:
+            raise ValueError('Unknown local condition capture hash.')
+        file, kind = self.files[sha]
+        if Path(file).name != file:
+            raise ValueError('Invalid archive capture filename.')
+        payload = (self.root / 'raw' / file).read_bytes()
+        if digest(payload) != sha:
+            raise ValueError('Local condition capture hash changed.')
+        return json.loads(payload), kind
+
+    def special_observation(self, observation):
+        from .control_evidence import observe
+
+        sources = observation.get('sources') or []
+        if len(set(sources)) < 2:
+            return False
+        waits = set()
+        for sha in sources:
+            if sha not in self.special:
+                data, kind = self.read(sha)
+                self.special[sha] = observe(data, self.build, sha) if kind == 'special' else None
+            actual = self.special[sha]
+            if not actual:
+                return False
+            waits.add(actual['wait'])
+            if any(actual.get(key) != observation.get(key) for key in
+                   ('style', 'command', 'recipe', 'slot', 'actions', 'clock', 'body', 'frames')):
+                return False
+        return waits == {16, 33}
+
+    def normal_observation(self, observation, character_id, action):
+        from .normal_control_evidence import modern_notation, trace, validate_measure
+        from .motion_index import normal_blocks, samples
+        from .special_trials import validate as validate_special
+
+        traces = observation.get('traces') or []
+        sources = observation.get('sources') or []
+        if not traces or sorted(t['sha'] for t in traces) != sorted(sources):
+            return False
+        style = observation.get('style')
+        side = observation.get('slot')
+        command = observation.get('command')
+        if (style, side) not in (('classic', 2), ('modern', 1)):
+            return False
+        origins = set()
+        for row in traces:
+            key = (row['sha'], style, side, row['input_source_frame'], row['input_mask'], command, action)
+            if key not in self.normal:
+                data, kind = self.read(row['sha'])
+                indexes = [i for i, frame in enumerate(data['frames'])
+                           if frame['source_frame'] == row['input_source_frame']]
+                if len(indexes) != 1:
+                    return False
+                start = indexes[0]
+                if style == 'classic':
+                    if kind != 'normals':
+                        return False
+                    pose = 'jump' if command.startswith('j.') else 'crouch' if command.startswith('2+') else 'stand'
+                    steps = dict(normal_blocks(pose)).get(command) or []
+                    masks = [mask for mask, _ in steps if mask & ~15]
+                    if not masks or masks[0] != row['input_mask']:
+                        return False
+                    if data['trial']['pose'] != pose:
+                        return False
+                    for i, actor, _, movement, *_ in samples(data, self.build, kind):
+                        if i == start and actor == side and movement != command:
+                            return False
+                else:
+                    if kind not in ('measure', 'special') or modern_paths(modern_notation(
+                            row['input_mask'], kind == 'special')) != modern_paths(command):
+                        return False
+                    if kind == 'measure':
+                        if not validate_measure(data, self.build, start, row['input_mask']):
+                            return False
+                    else:
+                        slot, recipe, button, _, observed = validate_special(data)
+                        if (slot != side or recipe != 'ingrid-ext-j8-' + command[-1].lower()
+                                or start != button or observed != start):
+                            return False
+                        for _ in samples(data, self.build, kind):
+                            pass
+                self.normal[key] = trace(data, side, start, action, row['input_mask'], command, row['sha'])
+            actual = self.normal[key]
+            if (not actual or actual['character'] != character_id or actual['style'] != style
+                    or actual['actions'][0] != action or any(actual.get(k) != row.get(k) for k in
+                    ('segments', 'frames', 'complete', 'input_source_frame', 'input_mask'))
+                    or (not actual['complete'] and (style == 'classic' or observation.get('complete') is not False))):
+                return False
+            origins.add(actual['origin'])
+        return len(origins) >= (2 if style == 'modern' else 1)
+
+    def __call__(self, row):
+        if not self.build or row.get('build') != self.build:
+            return False
+        name = normalized_name(row.get('character'))
+        cid, _ = self.catalog.get(name, (None, {}))
+        action = row['action_id']
+        classic = normalize_classic(row['classic'])
+        modern = modern_paths(row.get('modern'))
+        observations = row.get('observations')
+        if not cid or not isinstance(observations, list) or not observations:
+            return False
+        conflict = row.get('evidence_kind') == 'observed_conflict'
+        try:
+            if row.get('evidence_strength') == 'native_input_readback_repeated_modern':
+                if not all(self.normal_observation(o, int(cid), action) for o in observations):
+                    return False
+            else:
+                if name != 'ingrid' or not all(self.special_observation(o) for o in observations):
+                    return False
+            if conflict:
+                return any(o['style'] == 'classic' and normalize_classic(o['command']) == classic
+                           and o['actions'][0] != action and o['actions'] == row['observed_action_ids']
+                           for o in observations)
+            classic_obs = [o for o in observations if o['style'] == 'classic'
+                           and normalize_classic(o['command']) == classic and o['actions'][0] == action]
+            modern_obs = [o for o in observations if o['style'] == 'modern'
+                          and modern_paths(o['command']) == modern and o['actions'][0] == action]
+            return bool(classic_obs and modern_obs)
+        except (OSError, ValueError, TypeError, KeyError, IndexError):
+            return False
+
+
+def index_evidence(rows, verifier=None):
+    """Index explicitly supplied local condition evidence by source command and ID."""
+    if not isinstance(rows, list):
+        raise ValueError('Expected a list of condition evidence records.')
+    result = defaultdict(list)
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError('Invalid condition evidence record.')
+        character = normalized_name(row.get('character'))
+        classic = normalize_classic(row.get('classic'))
+        action = integer(row.get('action_id'), 1)
+        conflict = row.get('evidence_kind') == 'observed_conflict'
+        if not character or not classic or action is None:
+            raise ValueError('Condition evidence requires character, classic notation and action_id.')
+        if not conflict and not modern_paths(row.get('modern')):
+            raise ValueError('Condition evidence requires an explicit modern input route.')
+        if conflict and (not isinstance(row.get('observed_action_ids'), list)
+                         or not row['observed_action_ids']):
+            raise ValueError('Conflicting evidence requires observed_action_ids.')
+        fingerprint = digest(encode(row).encode())
+        if fingerprint in seen:
+            continue
+        seen.add(fingerprint)
+        verified = bool(verifier and verifier(row))
+        result[(character, classic, action)].append({**row, 'condition_source_verified': verified})
+    return result
+
+
+def load_catalog(path):
+    if isinstance(path, dict):
+        payload = encode(path).encode()
+        catalog = path
+    else:
+        payload = Path(path).read_bytes()
+        catalog = json.loads(payload)
+    if catalog.get('schema') != 'footwork-coach.command-candidates.v1':
+        raise ValueError('Unsupported command candidate catalog.')
+    by_name = {}
+    for cid, entry in catalog['characters'].items():
+        name = normalized_name(entry['name'])
+        if not name or name in by_name:
+            raise ValueError('Ambiguous command catalog character name.')
+        by_name[name] = (cid, entry['actions'])
+    return by_name, digest(payload)
+
+
+def classify_event(event, character, source_mode, catalog, evidence):
+    """Check the independently supplied source label and named-character action."""
+    action = integer(event.get('actionId'), 1)
+    action_ids = event.get('actionIds')
+    label = event.get('label')
+    label_confidence = event.get('labelConfidence')
+    classic = normalize_classic(label)
+    mechanic = event.get('mechanic')
+    source_confidence = event.get('confidence')
+    catalog_id, actions = catalog.get(character, (None, {}))
+    entry = actions.get(str(action)) if action is not None else None
+    evidence_rows = evidence.get((character, classic, action), []) if classic and action else []
+    result = {'classification': 'pending', 'reason': None, 'source_action_id': action,
+              'source_action_ids': action_ids, 'source_label': label, 'label_confidence': label_confidence,
+              'source_confidence': source_confidence, 'mechanic': mechanic, 'source_mode': source_mode,
+              'character': character, 'catalog_character_id': catalog_id,
+              'source_classic_normalized': classic, 'catalog_classic': entry.get('classic') if entry else None,
+              'catalog_modern': entry.get('modern') if entry else None,
+              'catalog_support': entry.get('support') if entry else None,
+              'modern_candidates': [], 'condition_evidence': evidence_rows, 'caveats': []}
+
+    def finish(classification, reason):
+        result['classification'] = classification
+        result['reason'] = reason
+        return result
+
+    if mechanic in STATE_MECHANICS:
+        return finish('shared_state_observation', 'source_state_only_input_conversion_unverified')
+    if label_confidence != 'high' or not classic:
+        return finish('pending', 'missing_or_low_confidence_source_classic_label')
+    if source_mode not in ('classic', 'modern'):
+        return finish('pending', 'unknown_source_control_mode')
+    if (not isinstance(action_ids, list) or not action_ids or action not in action_ids
+            or any(integer(a, 1) is None for a in action_ids)):
+        return finish('pending', 'missing_or_invalid_source_action_ids')
+    if not entry:
+        return finish('pending', 'source_action_id_missing_from_named_character_catalog')
+    if not classic_matches(classic, normalize_classic(entry.get('classic'))):
+        return finish('pending', 'source_label_conflicts_with_catalog_classic_command')
+    if any(row.get('evidence_kind') == 'observed_conflict' for row in evidence_rows):
+        verified_conflict = any(row.get('evidence_kind') == 'observed_conflict' and row.get('condition_source_verified')
+                                for row in evidence_rows)
+        return finish('pending', 'measured_classic_command_action_id_conflict' if verified_conflict else
+                      'unverified_condition_conflict_requires_review')
+    catalog_paths = modern_paths(entry.get('modern'))
+    support = entry.get('support')
+    for related in action_ids:
+        if related == action:
+            continue
+        other = actions.get(str(related))
+        if other is None:
+            result['caveats'].append('related_action_id_unmapped')
+            continue
+        other_paths = modern_paths(other.get('modern'))
+        if (not classic_matches(classic, normalize_classic(other.get('classic')))
+                or other.get('support') != support
+                or (other_paths and catalog_paths and not set(other_paths) & set(catalog_paths))):
+            return finish('pending', 'grouped_source_action_ids_have_conflicting_catalog_commands')
+    measured_paths = tuple(dict.fromkeys(path for row in evidence_rows if row.get('condition_source_verified')
+                                         for path in modern_paths(row.get('modern'))))
+    if any(not row.get('condition_source_verified') for row in evidence_rows):
+        result['caveats'].append('unverified_condition_evidence_not_used_for_conversion')
+    if support not in ('classic_modern', 'classic_only', 'modern_only'):
+        return finish('pending', 'unknown_catalog_control_support')
+    if support == 'classic_only' and catalog_paths:
+        return finish('pending', 'catalog_support_and_modern_path_conflict')
+    if support == 'modern_only' and source_mode == 'classic':
+        return finish('pending', 'source_control_conflicts_with_catalog_support')
+    if support == 'classic_only' and source_mode == 'modern' and not measured_paths:
+        return finish('pending', 'source_control_conflicts_with_catalog_support')
+    result['modern_candidates'] = sorted(set(catalog_paths + measured_paths))
+    if any('AUTO' in path for path in result['modern_candidates']):
+        result['caveats'].append('auto_combo_requires_preceding_state_and_resource_check')
+    if any('SP' in path for path in result['modern_candidates']):
+        result['caveats'].append('simplified_input_strength_and_scaling_unverified')
+    if classic.startswith('>') or any(path.startswith('>') for path in result['modern_candidates']):
+        result['caveats'].append('followup_requires_preceding_state')
+    if 'j.' in classic or any('j.' in path for path in result['modern_candidates']):
+        result['caveats'].append('airborne_precondition_unverified')
+    if '[' in classic:
+        result['caveats'].append('charge_duration_unverified')
+    if measured_paths:
+        result['caveats'].append('measured_route_only_under_recorded_conditions')
+        if any(isinstance(observation, dict) and (observation.get('complete') is False
+               or any(trace.get('complete') is False for trace in observation.get('traces', [])))
+               for row in evidence_rows if row.get('condition_source_verified')
+               for observation in (row.get('observations') or [])):
+            result['caveats'].append('measured_actor_segment_incomplete')
+    result['caveats'] = sorted(set(result['caveats']))
+    if support == 'modern_only':
+        return (finish('modern_only_candidate', 'catalog_modern_only_label_and_id_agree')
+                if result['modern_candidates'] else finish('pending', 'missing_modern_input_path'))
+    if result['modern_candidates']:
+        reason = 'label_and_id_agree_with_condition_evidence' if measured_paths else 'catalog_label_and_id_agree'
+        return finish('dual_mode_candidate', reason)
+    if support == 'classic_only':
+        return finish('classic_only_candidate', 'explicit_catalog_classic_only_no_modern_route')
+    return finish('pending', 'catalog_lists_both_modes_but_modern_input_path_missing')
+
+
+SCHEMA = '''
+CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE control_replays(
+    replay_id TEXT PRIMARY KEY, source_sha TEXT NOT NULL, parser_sha TEXT NOT NULL,
+    payload_sha TEXT NOT NULL, source_clock_domain TEXT NOT NULL, source_timing TEXT,
+    source_action_table_version TEXT
+);
+CREATE TABLE control_sides(
+    replay_id TEXT NOT NULL REFERENCES control_replays(replay_id), side INTEGER NOT NULL,
+    character TEXT NOT NULL, source_character_id INTEGER NOT NULL, source_mode TEXT,
+    qualified INTEGER, cohort_side_verified INTEGER NOT NULL, eligible_fighter_ids_json TEXT NOT NULL,
+    PRIMARY KEY(replay_id, side)
+);
+CREATE TABLE control_mappings(
+    mapping_id INTEGER PRIMARY KEY, signature TEXT NOT NULL UNIQUE, character TEXT NOT NULL,
+    source_mode TEXT, source_action_id INTEGER, source_action_ids_json TEXT,
+    source_label TEXT, label_confidence TEXT, source_confidence TEXT, mechanic TEXT,
+    catalog_character_id TEXT, source_classic_normalized TEXT, catalog_classic TEXT,
+    catalog_modern TEXT, catalog_support TEXT, modern_candidates_json TEXT NOT NULL,
+    classification TEXT NOT NULL, reason TEXT NOT NULL, caveats_json TEXT NOT NULL
+);
+CREATE TABLE control_events(
+    replay_id TEXT NOT NULL, source_event_index INTEGER NOT NULL, side INTEGER NOT NULL,
+    source_round INTEGER, source_event_id TEXT, source_frame INTEGER, source_end_frame INTEGER,
+    source_seconds REAL, source_detail TEXT, source_outcome TEXT,
+    mapping_id INTEGER NOT NULL REFERENCES control_mappings(mapping_id),
+    PRIMARY KEY(replay_id, source_event_index),
+    FOREIGN KEY(replay_id,side) REFERENCES control_sides(replay_id,side)
+);
+CREATE TABLE condition_evidence(
+    evidence_id TEXT PRIMARY KEY, character TEXT NOT NULL, classic TEXT NOT NULL,
+    action_id INTEGER NOT NULL, modern TEXT, evidence_kind TEXT NOT NULL,
+    source_verified INTEGER NOT NULL, evidence_json TEXT NOT NULL
+);
+CREATE TABLE mapping_evidence(
+    mapping_id INTEGER NOT NULL REFERENCES control_mappings(mapping_id),
+    evidence_id TEXT NOT NULL REFERENCES condition_evidence(evidence_id),
+    PRIMARY KEY(mapping_id, evidence_id)
+);
+CREATE INDEX control_events_by_mapping ON control_events(mapping_id);
+CREATE INDEX control_mappings_by_character ON control_mappings(character,classification);
+CREATE VIEW ranked_control_events AS
+SELECT e.*, s.character, s.source_character_id, s.source_mode, s.qualified, s.cohort_side_verified,
+       s.eligible_fighter_ids_json, r.source_sha, r.source_clock_domain, r.source_timing,
+       r.source_action_table_version, m.source_action_id, m.source_action_ids_json,
+       m.source_label, m.label_confidence, m.source_confidence, m.mechanic,
+       m.catalog_character_id, m.source_classic_normalized, m.catalog_classic, m.catalog_modern,
+       m.catalog_support, m.modern_candidates_json, m.classification, m.reason, m.caveats_json,
+       0 AS native_action_verified, 0 AS damage_transfer_allowed, 0 AS frame_transfer_allowed,
+       0 AS auto_execution_allowed
+FROM control_events e
+JOIN control_replays r USING(replay_id)
+JOIN control_sides s ON s.replay_id=e.replay_id AND s.side=e.side
+JOIN control_mappings m USING(mapping_id);
+'''
+
+
+def json_value(value):
+    return value if value is None or isinstance(value, (str, int, float)) else encode(value)
+
+
+def store_mapping(db, mapping, cache):
+    signature = digest(encode(mapping).encode())
+    if signature in cache:
+        return cache[signature]
+    values = [mapping[name] for name in ('character', 'source_mode', 'source_action_id')]
+    values.append(encode(mapping['source_action_ids']))
+    values += [json_value(mapping[name]) for name in ('source_label', 'label_confidence',
+              'source_confidence', 'mechanic', 'catalog_character_id', 'source_classic_normalized',
+              'catalog_classic', 'catalog_modern', 'catalog_support')]
+    values += [encode(mapping['modern_candidates']), mapping['classification'], mapping['reason'], encode(mapping['caveats'])]
+    mapping_id = db.execute('''INSERT INTO control_mappings VALUES (
+        NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''', [signature, *values]).lastrowid
+    for row in mapping['condition_evidence']:
+        body = encode(row)
+        evidence_id = digest(body.encode())
+        verified = bool(row.get('condition_source_verified'))
+        kind = row.get('evidence_kind', 'measured_route') if verified else 'unverified_condition'
+        db.execute('INSERT OR IGNORE INTO condition_evidence VALUES (?,?,?,?,?,?,?,?)',
+                   (evidence_id, mapping['character'], mapping['source_classic_normalized'], mapping['source_action_id'],
+                    row.get('modern'), kind, int(verified), body))
+        db.execute('INSERT OR IGNORE INTO mapping_evidence VALUES (?,?)', (mapping_id, evidence_id))
+    cache[signature] = mapping_id
+    return mapping_id
+
+
+def selected_sides(doc, refs, characters):
+    """Both purchased sides share the source; unqualified sides never get a rank credit."""
+    selected = {}
+    players = doc['identity']['players']
+    for char, fighters in refs.items():
+        matching = {p['side']: p for p in players if SFSTATS_CHARACTERS.get(p['source_character_id']) == char}
+        if not matching or any(side is not None and side not in matching for side in fighters.values()):
+            raise ValueError('Ranked reference character/side conflicts with the source track.')
+    for player in players:
+        side = player['side']
+        char = SFSTATS_CHARACTERS.get(player['source_character_id'])
+        if char not in characters:
+            continue
+        fighters = refs.get(char, {})
+        certain = sorted(uid for uid, known in fighters.items() if known == side)
+        uncertain = sorted(uid for uid, known in fighters.items() if known is None)
+        qualified = 1 if certain else None if uncertain else 0
+        selected[side] = (char, player, qualified, bool(certain), certain or uncertain)
+    return selected
+
+
+def read_track(row):
+    payload = row['observations_zlib']
+    if digest(payload) != row['payload_sha']:
+        raise ValueError(f'Invalid ranked track payload hash for {row["replay_id"]}.')
+    doc = json.loads(zlib.decompress(payload))
+    if (doc.get('schema') != OBSERVATION_SCHEMA or doc['identity']['replay_id'] != row['replay_id']
+            or doc['source']['sha256'] != row['source_sha']):
+        raise ValueError(f'Ranked track identity mismatch for {row["replay_id"]}.')
+    return doc
+
+
+def build_index(source, output, catalog, catalog_sha, evidence, characters):
+    refs = defaultdict(dict)
+    for row in source.execute('SELECT character,replay_id,player_sides_json FROM ranked_refs'):
+        if row['character'] in characters:
+            refs[row['replay_id']][row['character']] = json.loads(row['player_sides_json'])
+    cache = {}
+    counts = Counter()
+    modes = Counter()
+    cohorts = Counter()
+    output.executescript(SCHEMA)
+    output.execute('INSERT INTO settings VALUES (?,?)', ('catalog_sha256', catalog_sha))
+    output.execute('INSERT INTO settings VALUES (?,?)', ('scope', 'source observations and conditional input candidates only'))
+    output.execute('INSERT INTO settings VALUES (?,?)', ('native_action_damage_frame_execution_verified', 'false'))
+    for row in source.execute('SELECT * FROM ranked_tracks ORDER BY replay_id'):
+        replay = row['replay_id']
+        if replay not in refs:
+            continue
+        doc = read_track(row)
+        sides = selected_sides(doc, refs[replay], characters)
+        clock_domain = doc['clocks']['report_events']['domain']
+        output.execute('INSERT INTO control_replays VALUES (?,?,?,?,?,?,?)',
+                       (replay, row['source_sha'], row['parser_sha'], row['payload_sha'], clock_domain,
+                        doc['source']['timing'], json_value(doc['source']['action_table_version'])))
+        for side, (character, player, qualified, verified, fighters) in sides.items():
+            output.execute('INSERT INTO control_sides VALUES (?,?,?,?,?,?,?,?)',
+                           (replay, side, character, player['source_character_id'], player['source_controls'],
+                            qualified, int(verified), encode(fighters)))
+        section = doc['observations']['actions']['source'] or {}
+        for index, event in enumerate(section.get('events', [])):
+            if not isinstance(event, dict) or integer(event.get('player'), 1) not in sides:
+                continue
+            side = event['player']
+            character, player, qualified, _, _ = sides[side]
+            mapping = classify_event(event, character, player['source_controls'], catalog, evidence)
+            mapping_id = store_mapping(output, mapping, cache)
+            output.execute('INSERT INTO control_events VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+                           (replay, index, side, integer(event.get('round')), json_value(event.get('id')),
+                            integer(event.get('frame')), integer(event.get('endFrame')), json_value(event.get('seconds')),
+                            json_value(event.get('detail')), json_value(event.get('outcome')), mapping_id))
+            counts[mapping['classification']] += 1
+            modes[str(player['source_controls'])] += 1
+            cohorts['qualified' if qualified == 1 else 'unqualified' if qualified == 0 else 'unknown_side'] += 1
+    track_count = output.execute('SELECT count(*) FROM control_replays').fetchone()[0]
+    if track_count != len(refs):
+        raise ValueError('Ranked references include a missing shared track.')
+    return {'unique_tracks': track_count,
+            'source_sides': output.execute('SELECT count(*) FROM control_sides').fetchone()[0],
+            'source_events': sum(counts.values()), 'classifications': dict(counts), 'source_modes': dict(modes),
+            'source_events_by_cohort': dict(cohorts), 'unique_mappings': len(cache), 'catalog_sha256': catalog_sha,
+            'used_condition_evidence': output.execute('SELECT count(*) FROM condition_evidence').fetchone()[0],
+            'verified_condition_evidence': output.execute('SELECT count(*) FROM condition_evidence WHERE source_verified=1').fetchone()[0],
+            'native_alignment_verified': False, 'auto_execution_allowed': False}
+
+
+def materialize(ranked_db, controls_db, *, catalog=CATALOG, condition_evidence=None, characters=None,
+                evidence_verifier=None):
+    """Read the existing ranked DB once and atomically replace an independent derived DB."""
+    source_path = Path(ranked_db).resolve()
+    destination = Path(controls_db).resolve()
+    if source_path == destination:
+        raise ValueError('The independent controls database must differ from the ranked database.')
+    if not source_path.is_file():
+        raise ValueError('Missing ranked_tracks database.')
+    command_catalog, catalog_sha = load_catalog(catalog)
+    rows = condition_evidence or []
+    if isinstance(rows, dict):
+        rows = [row for group in rows.values() for row in group]
+    verifier = evidence_verifier or (ArchiveEvidence(source_path.parent.parent, command_catalog) if rows else None)
+    evidence = index_evidence(rows, verifier)
+    if characters is None:
+        roster_path = source_path.parent.parent / 'derived' / 'roster.json'
+        if roster_path.is_file():
+            roster = json.loads(roster_path.read_bytes())['characters']
+            characters = [r['name'] for cid, r in roster.items() if cid != 'common']
+        else:
+            characters = [cid for cid in SFSTATS_CHARACTERS if cid <= 32]
+    selected = {selected_character(c) for c in characters}
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=destination.parent, prefix='.ranked-controls-', delete=False) as stream:
+        temporary = Path(stream.name)
+    source = output = None
+    try:
+        source = sqlite3.connect(source_path.as_uri() + '?mode=ro', uri=True, timeout=30)
+        source.row_factory = sqlite3.Row
+        output = sqlite3.connect(temporary)
+        source.execute('BEGIN')
+        output.execute('PRAGMA foreign_keys=ON')
+        with output:
+            result = build_index(source, output, command_catalog, catalog_sha, evidence, selected)
+        output.close()
+        os.replace(temporary, destination)
+        return result
+    finally:
+        if output is not None:
+            output.close()
+        if source is not None:
+            source.close()
+        temporary.unlink(missing_ok=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('root', type=Path, help='Ranked folder or build archive containing ranked/')
+    parser.add_argument('--output', type=Path, help='Independent derived SQLite output path')
+    parser.add_argument('--catalog', type=Path, default=CATALOG)
+    parser.add_argument('--evidence', type=Path, action='append', default=[],
+                        help='JSON list of local condition evidence records (repeatable)')
+    args = parser.parse_args()
+    root = args.root.resolve()
+    folder = root / 'ranked' if (root / 'ranked').is_dir() else root
+    roster_path = folder.parent / 'derived' / 'roster.json'
+    characters = None
+    if roster_path.is_file():
+        roster = json.loads(roster_path.read_bytes())['characters']
+        characters = [row['name'] for cid, row in roster.items() if cid != 'common']
+    try:
+        evidence = []
+        for path in args.evidence:
+            rows = json.loads(path.read_bytes())
+            if not isinstance(rows, list):
+                raise ValueError('Each condition evidence file must contain a JSON list.')
+            evidence.extend(rows)
+        result = materialize(folder / 'ranked.sqlite3', args.output or folder / 'controls.sqlite3',
+                             catalog=args.catalog, condition_evidence=evidence, characters=characters)
+    except (OSError, ValueError, sqlite3.Error, zlib.error) as exc:
+        parser.exit(1, f'{exc}\n')
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+if __name__ == '__main__':
+    main()
