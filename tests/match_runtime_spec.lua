@@ -209,6 +209,7 @@ end)
 test('a lesson command cannot substitute another action, style or hold time in a match',function()
     local State=require('FootworkCoach/match_state')
     local p={own_action_id=612,verified=true,own_character=32,style='modern',opponent_style='classic',
+        expected_contact='hit',own_facing_right=true,observed_hits={300},observed_frames={5},startup_frames=5,
         own_ready='free',build=build,input_frames=0,travel_frames=0,command='弱',
         plan={runtime_verified=true,build=build,style='modern',character=32,source='local_observed_recipe',
             steps={{relative_mask=16,frames=2},{relative_mask=0,frames=1}}}}
@@ -216,6 +217,7 @@ test('a lesson command cannot substitute another action, style or hold time in a
     local function reject(t,k,v)
         local before=t[k];t[k]=v;assert(not State.bound(p));t[k]=before
     end
+    reject(p,'observed_hits',nil);reject(p,'observed_frames',nil);reject(p,'startup_frames',4)
     reject(p,'command','强');reject(p,'own_ready','tested_cancel');reject(p,'opponent_style',nil)
     reject(p.plan.steps[1],'relative_mask',256);reject(p.plan.steps[1],'relative_mask',12)
     reject(p.plan.steps[1],'frames',1);reject(p.plan.steps[2],'relative_mask',16)

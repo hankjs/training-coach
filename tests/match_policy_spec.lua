@@ -155,8 +155,8 @@ test('counter timing includes measured extra live delay and excludes ties',funct
         options={{feasibility=f,plan={runtime_verified=true,build=s.build_label,character=32,style='modern',
         steps={{relative_mask=16,frames=1}}}}}}
     local function id()return Policy.new():decide(s,1,nil,point).profile_id end
-    eq(id(),nil);f.slack_frames=3;eq(id(),'block-test')
-    s.context.cpu_level=nil;eq(id(),nil)
+    eq(id(),nil);eq(point.reason,'insufficient_input_slack');f.slack_frames=3;eq(id(),'block-test')
+    s.context.cpu_level=nil;eq(id(),nil);eq(point.reason,'uncalibrated_delay')
 end)
 test('measured throw tech binds both participants and only starts on catch entry',function()
     local function play(id,level)

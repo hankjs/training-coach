@@ -101,8 +101,11 @@ function P:verified(s,side,topics,point,me,other)
     if option then
         local f,p=option.feasibility,option.plan
         if f and f.applicable==true and f.runtime_verified==true and p and p.runtime_verified==true
-            and p.build==s.build_label and p.character==me.character and p.style==me.style
-            and fits_window(f,s,side,me,other) then
+            and p.build==s.build_label and p.character==me.character and p.style==me.style then
+            if not fits_window(f,s,side,me,other) then
+                point.reason=calibrated(s,side,me,other) and 'insufficient_input_slack' or 'uncalibrated_delay'
+                return nil
+            end
             local decision=self:start(p,point.topic,option.command or option.title or '本机方案','当前条件匹配本机输入方案',me,topics,f.profile_id)
             if decision then return decision end
         end
