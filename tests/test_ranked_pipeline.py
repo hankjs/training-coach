@@ -7,7 +7,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
-from threading import Event, Lock, get_ident
+from threading import Event, Lock, Thread, get_ident
 import time
 import unittest
 from unittest.mock import Mock, patch
@@ -274,6 +274,62 @@ class RankedPipelineTests(unittest.TestCase):
                         self.assertEqual(result['requests'], 1)
                 self.assertTrue(stopped.is_set())
                 build.assert_not_called()
+
+    def test_preparse_interrupt_after_thread_start_stops_and_joins(self):
+        entered, stopped, joined = Event(), Event(), Event()
+        original = KeyboardInterrupt('interrupted during start')
+        test = self
+
+        class InterruptedThread(Thread):
+            def start(thread):
+                super().start()
+                test.assertTrue(entered.wait(5))
+                raise original
+
+            def join(thread):
+                super().join(timeout=5)
+                test.assertFalse(thread.is_alive())
+                joined.set()
+
+        def preparse(folder, parse_cache, stop):
+            entered.set()
+            test.assertTrue(stop.wait(5))
+            stopped.set()
+            return 0
+
+        with patch.object(pipeline, 'Thread', InterruptedThread), patch.object(
+                pipeline, 'PREPARSE_INTERVAL', 0.02), patch.object(
+                pipeline.ranked_queue, 'preparse_sources', preparse), patch.object(
+                pipeline.ranked_queue, 'build_queue') as build:
+            with self.assertRaises(KeyboardInterrupt) as caught:
+                self.inventory(url(ANCHOR), preparse=True)
+            self.assertIs(caught.exception, original)
+        self.assertTrue(stopped.is_set())
+        self.assertTrue(joined.is_set())
+        self.download.assert_not_called()
+        build.assert_not_called()
+
+    def test_preparse_start_failure_does_not_join_unstarted_thread(self):
+        for original in (KeyboardInterrupt('interrupted before start'), RuntimeError('cannot start thread')):
+            with self.subTest(error=type(original).__name__):
+                test = self
+
+                class FailedThread(Thread):
+                    def start(thread):
+                        raise original
+
+                    def join(thread):
+                        test.fail('unstarted preparse thread was joined')
+
+                with patch.object(pipeline, 'Thread', FailedThread), patch.object(
+                        pipeline.ranked_queue, 'preparse_sources') as warm, patch.object(
+                        pipeline.ranked_queue, 'build_queue') as build:
+                    with self.assertRaises(type(original)) as caught:
+                        self.inventory(url(ANCHOR), preparse=True)
+                    self.assertIs(caught.exception, original)
+                warm.assert_not_called()
+                build.assert_not_called()
+                self.download.assert_not_called()
 
     def test_cli_gzip_and_preparse_are_optional(self):
         cli = ['ranked_pipeline', str(self.root), url(ANCHOR)]

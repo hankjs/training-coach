@@ -133,12 +133,18 @@ def _preparse_during(folder, parse_cache, enabled):
                 return
 
     thread = Thread(target=warm, name='ranked-preparse')
-    thread.start()
+    started = False
     try:
+        thread.start()
+        started = True
         yield
     finally:
+        # A signal may interrupt start() after the OS thread was launched.
+        # Stop even an unconfirmed bootstrap; join only a confirmed start.
+        should_join = started or thread.is_alive()
         stop.set()
-        thread.join()
+        if should_join:
+            thread.join()
 
 
 def run(root, urls=(), *, url_files=(), offline=False, workers=fetch.DEFAULT_WORKERS,
