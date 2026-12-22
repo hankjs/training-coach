@@ -8,8 +8,9 @@ import json
 from pathlib import Path
 import sqlite3
 
+from .official_routes import command as route_command
 from .archive_io import digest, encode, save
-from .cpu_match_audit import require, integer, number
+from .cpu_match_audit import require, integer, number, expected_absolute
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS trials(
@@ -48,11 +49,20 @@ def inspect(raw, path):
     data = json.loads(raw)
     t, frames = data['trial'], data['frames']
     slot, start = t['slot'], t['wait']+1
-    mask, press = t['command'][0]
+    mask, press = t['command'][-2]
+    if 'route' in t:
+        require(slot==1 and t['command']==route_command(frames[0]['players'][0]['style'],t['route']),
+                'invalid route')
+    else:
+        require(t['command']==[[mask,press],[0,1]], 'not a completed direct trial')
+    inputs=[k for k,n in t['command'] for _ in range(n)]
     require(data['summary']['status']=='completed' and slot in (1,2) and t['kind']=='special'
             and integer(mask) and mask>0 and integer(press) and press>0 and start>0
-            and t['command']==[[mask,press],[0,1]] and t['total']==t['wait']+press+1+t['tail']
+            and t['total']==t['wait']+len(inputs)+t['tail']
             and len(frames)==t['total']+4, 'not a completed direct trial')
+    # tick zero is the final attack button, not the first motion or jump frame.
+    first_input = start
+    start += len(inputs)-press-1
     initial = frames[0]
     pair = [(p['character'],p['style']) for p in initial['players']]
     require(len(pair)==2 and all(integer(c) and c>0 and s in ('classic','modern') for c,s in pair),
@@ -72,8 +82,9 @@ def inspect(raw, path):
         for j,p in enumerate(f['players'],1):
             boxes = p['boxes']
             check_boxes(boxes)
-            expected = mask if j==slot and start<=i<start+press else 0
-            require(p['input_absolute']==p['input_relative']==expected, 'direct input differs')
+            expected = inputs[i-first_input] if j==slot and first_input<=i<first_input+len(inputs) else 0
+            absolute = expected_absolute(expected,frames[max(i-1,0)]['players'][j-1]['facing_right'])
+            require(absolute is not None and p['input_absolute']==absolute and p['input_relative']==expected, 'direct input differs')
             require(number(p['x']) and number(p['y']) and type(p['facing_right']) is bool, 'invalid position')
             motion = p.get('qa_motion') or {}
             speed = motion.get('speed') or {}
@@ -123,10 +134,11 @@ def export(paths, output):
         cur = db.execute('SELECT * FROM trials ORDER BY build,character,style,slot,mask,sha')
         text = io.StringIO()
         csv_out = csv.writer(text)
-        csv_out.writerow([c[0] for c in cur.description[:-1]])
+        extended = db.execute("SELECT 1 FROM trials WHERE json_extract(metadata,'$.trial.route') IS NOT NULL LIMIT 1").fetchone()
+        csv_out.writerow([c[0] for c in cur.description[:-1]]+(['route'] if extended else []))
         count = 0
         for row in cur:
-            csv_out.writerow(row[:-1])
+            csv_out.writerow([*row[:-1]]+([json.loads(row[-1])['trial'].get('route')] if extended else []))
             count += 1
         save(output/'trials.csv',text.getvalue().encode('utf-8-sig'))
         return count
@@ -139,6 +151,8 @@ def signatures(database):
     db = sqlite3.connect(database.resolve().as_uri()+'?mode=ro',uri=True)
     groups = defaultdict(list)
     try:
+        require(not db.execute("SELECT 1 FROM trials WHERE json_extract(metadata,'$.trial.route') IS NOT NULL LIMIT 1").fetchone(),
+                'normal comparison does not support multi-step routes')
         for row in db.execute("SELECT sha,build,character,style,slot,opponent,opponent_style,mask,"
                               "press_frames,frames,onset_id,first_strike,last_strike,strike_ticks,"
                               "first_neutral FROM trials ORDER BY sha"):
@@ -167,6 +181,8 @@ def check_baseline(previous, current):
     try:
         db = sqlite3.connect(previous.resolve().as_uri()+'?mode=ro',uri=True)
         try:
+            require(not db.execute("SELECT 1 FROM trials WHERE json_extract(metadata,'$.trial.route') IS NOT NULL LIMIT 1").fetchone(),
+                    'normal comparison does not support multi-step routes')
             db.execute('SELECT sha,build,character,style,slot,opponent,opponent_style,mask,press_frames,'
                        'frames,onset_id,first_strike,last_strike,strike_ticks,first_neutral FROM trials LIMIT 0')
             db.execute('SELECT sha,tick,slot,x,y,facing_right,action_id,action_frame,hitstop,'

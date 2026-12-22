@@ -153,7 +153,7 @@ class Deck:
         paths = [(ROOT/'tools/qa/AAATrainingCapture.lua','AAATrainingCapture.lua'),
                  (ROOT/'tools/qa/qa_native_frames.lua','FootworkCoach/qa_native_frames.lua')]
         payload = {name:p.read_text() for p,name in paths}
-        program = r"""import json,sys,os,re,tempfile,shutil
+        program = r"""import json,sys,os,re,tempfile,shutil,hashlib
 from pathlib import Path
 root=Path(sys.argv[1])
 files=json.load(sys.stdin)
@@ -165,10 +165,17 @@ for p in Path('/proc').glob('[0-9]*/comm'):
 if not (root/'FootworkCoach.lua').is_file(): raise ValueError('Coach not installed')
 if not remove and any((root/name).exists() for name in ('AAAMeasure.lua','AAAMatchCapture.lua')):
  raise ValueError('Other capture script installed')
+# Only remove exact prior normal-only QA revisions. Never replace in place.
+previous={'AAATrainingCapture.lua':'4a6032733fcdd38c95d1f05a472f1cccb1f74736222c51bd23806cbbdc3265e5',
+          'FootworkCoach/qa_native_frames.lua':'67bed085e1a363707e311a263f8309b25189e9f26e6b3fa77c61024bf2fb4802'}
 for name,source in files.items():
  p=root/name
- if p.is_symlink() or p.parent.is_symlink() or (p.exists() and p.read_bytes()!=source.encode()):
+ if p.is_symlink() or p.parent.is_symlink():
   raise ValueError('Existing script differs: '+name)
+ if p.exists():
+  raw=p.read_bytes()
+  if raw!=source.encode() and not (remove and hashlib.sha256(raw).hexdigest()==previous.get(name)):
+   raise ValueError('Existing script differs: '+name)
 if not remove:
  manifest=root.parents[3]/'appmanifest_1364780.acf'
  ids=re.findall(r'"buildid"\s+"([0-9]{1,32})"',manifest.read_text())

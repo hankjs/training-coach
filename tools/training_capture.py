@@ -14,7 +14,9 @@ import time
 from pathlib import Path, PurePosixPath
 
 from .archive_io import digest, encode, save
+from .cpu_match_audit import expected_absolute
 from .training_export import check_boxes
+from .official_routes import command as route_command
 
 BUILD = 'steam-build:26450656'
 PROTOCOL = 'footwork.training-capture.v1'
@@ -36,7 +38,7 @@ def request_id():
     return _last_id
 
 
-def plan(character, style, slot, opponent, opponent_style, build=BUILD, masks=None, tail=150):
+def plan(character, style, slot, opponent, opponent_style, build=BUILD, masks=None, tail=150, routes=None):
     require(type(character) is int and 1 <= character <= 255 and
             type(opponent) is int and 1 <= opponent <= 255, 'invalid fighter ID')
     require(style in MASKS and opponent_style in MASKS and type(slot) is int and slot in (1, 2),
@@ -49,6 +51,12 @@ def plan(character, style, slot, opponent, opponent_style, build=BUILD, masks=No
     pair = [character, style, opponent, opponent_style] if slot == 1 else [opponent, opponent_style, character, style]
     trials = [dict(name=f'normal-{character}-{style}-p{slot}-{mask}-2f', kind='special', slot=slot,
                    wait=16, tail=tail, command=[[mask, 2], [0, 1]]) for mask in keys]
+    if routes is not None:
+        require(slot==1 and masks is None and isinstance(routes,list) and routes and
+                all(isinstance(r,str) for r in routes) and len(routes)==len(set(routes)),
+                'extended inputs require unique labels and slot 1')
+        trials = [dict(name=f'route-{character}-{style}-p1-{r}', kind='special', slot=1,
+                       route=r, wait=16, tail=tail, command=route_command(style,r)) for r in routes]
     return dict(build=build, pair=pair, trials=trials)
 
 
@@ -204,9 +212,15 @@ def probe_current(transport, output, *, build=BUILD):
 def validate_original(data, trial, expected, battle=None):
     t, frames, summary = data['trial'], data['frames'], data['summary']
     require(all(t.get(k) == v for k, v in trial.items()), 'original trial differs from request')
-    mask = trial['command'][0][0]
-    total = trial['wait'] + 3 + trial['tail']
-    steps = [dict(relative_mask=k, frames=n) for k, n in ((0, trial['wait']), (mask, 2), (0, 1), (0, trial['tail']))]
+    mask = trial['command'][-2][0]
+    if 'route' in trial:
+        require(trial['slot']==1 and trial['command']==route_command(expected['pair'][1],trial['route']),
+                'route differs from canonical command')
+    else:
+        require('route' not in t and trial['command']==[[mask,2],[0,1]], 'invalid normal')
+    steps = [dict(relative_mask=k, frames=n) for k,n in ((0,trial['wait']), *trial['command'], (0,trial['tail']))]
+    inputs = [0]+[s['relative_mask'] for s in steps for _ in range(s['frames'])]+[0]*3
+    total = len(inputs)-4
     require(t.get('steps') == steps and t.get('total') == total and len(frames) == total + 4
             and summary.get('status') == 'completed' and summary.get('total') == total
             and summary.get('native', {}).get('samples') == len(frames)
@@ -216,7 +230,6 @@ def validate_original(data, trial, expected, battle=None):
     require(baseline.get('battle_instance') and baseline.get('segment_key') and
             (battle is None or baseline['battle_instance'] == battle), 'battle identity changed')
     slot = trial['slot'] - 1
-    start = trial['wait'] + 1
     for i, frame in enumerate(frames):
         require(frame.get('build_label') == expected['build'] and _context(frame.get('context', {}))
                 and frame.get('recording_playing') is False and frame.get('paused') is (i == 0)
@@ -224,8 +237,9 @@ def validate_original(data, trial, expected, battle=None):
         require(all(frame[k] == baseline[k] for k in ('battle_instance', 'segment_key', 'round'))
                 and all(frame[k] == baseline[k] + i for k in ('frame', 'source_frame')), f'clock changed at {i}')
         actor, foe = frame['players'][slot], frame['players'][1-slot]
-        value = mask if start <= i < start + 2 else 0
-        require(actor.get('input_absolute') == actor.get('input_relative') == value and
+        value = inputs[i]
+        absolute = expected_absolute(value,frames[max(i-1,0)]['players'][slot]['facing_right'])
+        require(absolute is not None and actor.get('input_absolute') == absolute and actor.get('input_relative') == value and
                 foe.get('input_absolute') == foe.get('input_relative') == 0, f'input readback differs at {i}')
         for p in (actor, foe):
             check_boxes(p['boxes'])
@@ -274,17 +288,19 @@ def _collect(transport, directory, receipt, expected, completed):
         except (ValueError, KeyError, TypeError) as exc:
             raise ValueError(f'{target}: {exc}') from exc
         row.update(file=str(target.resolve()), sha256=sha)
-        completed[row['mask']] = row
+        if 'route' in trials[i-1]:
+            row['route']=trials[i-1]['route']
+        completed[row.get('route',row['mask'])] = row
     return result.get('error') or ('incomplete QA batch' if len(paths) != len(trials) else None)
 
 
 def capture_current(transport, output, *, character, style, slot, opponent, opponent_style,
-                    build=BUILD, masks=None, tail=150, reset_position=None):
-    expected = plan(character, style, slot, opponent, opponent_style, build, masks, tail)
+                    build=BUILD, masks=None, tail=150, reset_position=None, routes=None):
+    expected = plan(character, style, slot, opponent, opponent_style, build, masks, tail, routes)
     directory = Path(output) / f'{character}-{style}-p{slot}'
     directory.mkdir(parents=True, exist_ok=True)
     completed = {}
-    wanted = {t['command'][0][0]: t for t in expected['trials']}
+    wanted = {t.get('route',t['command'][0][0]): t for t in expected['trials']}
     # Recover completed originals from immutable receipts, including a batch
     # that was interrupted after its response but before all downloads.
     for path in sorted(directory.glob('request-*.json')):
@@ -295,7 +311,8 @@ def capture_current(transport, output, *, character, style, slot, opponent, oppo
         if not trials or any(t.get('tail') != tail or t.get('slot') != slot for t in trials):
             continue
         prior = plan(character, style, slot, opponent, opponent_style, build,
-                     masks=[t['command'][0][0] for t in trials], tail=tail)
+                     masks=[t['command'][0][0] for t in trials] if routes is None else None, tail=tail,
+                     routes=[t.get('route') for t in trials] if routes is not None else None)
         require(prior['trials'] == trials, 'archived request contains an unsupported plan')
         receipt_path = directory / f'receipt-{command["id"]}.json'
         if not receipt_path.exists():
@@ -306,7 +323,8 @@ def capture_current(transport, output, *, character, style, slot, opponent, oppo
         require(receipt['command'] == command, 'request/receipt differs')
         _collect(transport, directory, receipt, expected, completed)
     pending = [t for mask, t in wanted.items() if mask not in completed]
-    max_batch = min(6, max(1, 1100 // (tail + 23)))
+    longest = max(sum(n for _,n in t['command']) for t in expected['trials'])
+    max_batch = min(6, max(1, 1100 // (tail + 20 + longest)))
     for i in range(0, len(pending), max_batch):
         probe = probe_current(transport, output, build=build)
         # Idle motion can shift the actor while the previous six files transfer.

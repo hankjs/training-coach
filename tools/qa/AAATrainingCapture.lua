@@ -1,5 +1,5 @@
 -- Development QA only. Temporarily install before FootworkCoach autorun.
--- Only bounded one-button ordinary attacks in a verified offline training pair.
+-- Only bounded ordinary attacks and single-attack training probes in a verified offline training pair.
 local Runtime=require('FootworkCoach/lesson_runtime')
 local Core=require('FootworkCoach/core')
 local native=require('FootworkCoach/qa_native_frames').new(sdk)
@@ -109,6 +109,40 @@ local function neutral(s)
             and p.input_absolute==0 and p.input_relative==0,'centered neutral required')
     end
 end
+-- Restrict optional probes to a directional prefix followed by one brief
+-- button chord, then release. This never enables arbitrary combos or playback.
+local directions={[0]=true,[1]=true,[2]=true,[4]=true,[5]=true,[6]=true,[8]=true,[9]=true,[10]=true}
+local function route(t,p)
+    assert(t.slot==1 and type(t.route)=='string' and #t.route<=40
+        and t.route:match('^[%w%+%[%]%-]+$') and t.name=='route-'..p.character..'-'..p.style..'-p1-'..t.route,
+        'invalid route identity')
+    local n=#t.command
+    assert(n>=2 and n<=12,'invalid route length')
+    local total=0
+    for i,step in ipairs(t.command)do
+        local k,f=step[1],step[2]
+        assert(#step==2 and integer(k,0,1023) and directions[k%16] and integer(f,1,60),'invalid route step')
+        total=total+f
+        if i==n then
+            assert(k==0 and f==1,'missing release')
+        elseif i==n-1 then
+            assert(k>=16 and f<=2,'missing attack')
+            local chord=math.floor(k/16)
+            local count=0
+            for b=0,5 do
+                if chord%2==1 then
+                    assert(p.style=='classic' or (b~=2 and b~=5),'unverified modern button')
+                    count=count+1
+                end
+                chord=math.floor(chord/2)
+            end
+            assert(count<=3,'invalid chord')
+        else
+            assert(k<16,'expected direction only')
+        end
+    end
+    assert(total<=80,'route too long')
+end
 local function validate(c,s)
     assert(type(c.build)=='string' and c.build:match('^steam%-build:[1-9]%d*$') and c.build==s.build_label,'expected build differs')
     assert(same_pair(c.pair,pair(s)) and c.battle==s.battle_instance,'wrong player/battle identity')
@@ -119,12 +153,19 @@ local function validate(c,s)
     local seen={}
     for _,t in ipairs(c.trials)do
         assert(t.kind=='special' and t.slot==slot and t.wait==16 and integer(t.tail,60,600)
-            and type(t.command)=='table' and #t.command==2,'ordinary attack only')
-        local mask=t.command[1][1]
-        assert(allowed[mask] and not seen[mask] and #t.command[1]==2 and t.command[1][2]==2
-            and #t.command[2]==2 and t.command[2][1]==0 and t.command[2][2]==1,'ordinary attack only')
-        assert(t.name=='normal-'..s.players[slot].character..'-'..s.players[slot].style..'-p'..slot..'-'..mask..'-2f','trial identity differs')
-        seen[mask]=true
+            and type(t.command)=='table','invalid probe')
+        if t.route~=nil then
+            route(t,s.players[slot])
+            assert(not seen[t.route],'duplicate route')
+            seen[t.route]=true
+        else
+            assert(#t.command==2,'ordinary attack only')
+            local mask=t.command[1][1]
+            assert(allowed[mask] and not seen[mask] and #t.command[1]==2 and t.command[1][2]==2
+                and #t.command[2]==2 and t.command[2][1]==0 and t.command[2][2]==1,'ordinary attack only')
+            assert(t.name=='normal-'..s.players[slot].character..'-'..s.players[slot].style..'-p'..slot..'-'..mask..'-2f','trial identity differs')
+            seen[mask]=true
+        end
     end
 end
 local function load(s)
@@ -197,10 +238,13 @@ local function tick()
     elseif state=='arm' then
         if not s.paused or not r.pause:confirmed()then return end
         local t=c.trials[q.trial]
-        local mask=t.command[1][1]
-        t.steps={{relative_mask=0,frames=t.wait},{relative_mask=mask,frames=2},
-            {relative_mask=0,frames=1},{relative_mask=0,frames=t.tail}}
-        t.total=t.wait+3+t.tail
+        t.steps={{relative_mask=0,frames=t.wait}}
+        t.total=t.wait+t.tail
+        for _,step in ipairs(t.command)do
+            t.steps[#t.steps+1]={relative_mask=step[1],frames=step[2]}
+            t.total=t.total+step[2]
+        end
+        t.steps[#t.steps+1]={relative_mask=0,frames=t.tail}
         local expected={0}
         for _,step in ipairs(t.steps)do for _=1,step.frames do expected[#expected+1]=step.relative_mask end end
         for _=1,3 do expected[#expected+1]=0 end

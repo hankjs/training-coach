@@ -14,7 +14,7 @@ from .training_export import check_baseline, compare, export, inspect
 DEFAULT = Path(__file__).with_name('training_roster.json')
 
 
-def schedule(config, build, only=None, styles=None, masks=None):
+def schedule(config, build, only=None, styles=None, masks=None, routes=None, inputs=None):
     chars = config['characters']
     grid = {c['id']: c['cell'] for c in chars}
     require(len(grid)==len(chars) and config['opponent'] in grid, 'duplicate ID or unknown opponent')
@@ -30,9 +30,21 @@ def schedule(config, build, only=None, styles=None, masks=None):
             keys = masks or char.get('masks',{}).get(style)
             args = dict(character=char['id'],style=style,slot=1,opponent=config['opponent'],
                         opponent_style='classic',build=build,tail=char.get('tail',config['tail']),masks=keys)
-            recipe = capture.plan(**args)
-            jobs.append((args,recipe))
-    require(jobs and len({(a['character'],a['style']) for a,_ in jobs})==len(jobs),'empty or duplicate plan')
+            if routes is not None:
+                require(masks is None,'cannot combine masks with official routes')
+                available={r['label']:r for r in routes if r['character']==char['id'] and r['style']==style}
+                require(available and (not inputs or set(inputs)<=available.keys()),
+                        f"missing official inputs for {char['id']} {style}")
+                groups={}
+                for label in inputs or available:
+                    long=any(ref['category']=='Super Arts' for ref in available[label]['sources'])
+                    groups.setdefault(600 if long else args['tail'],[]).append(label)
+                for tail,labels in groups.items():
+                    group=dict(args,routes=labels,masks=None,tail=tail)
+                    jobs.append((group,capture.plan(**group)))
+            else:
+                jobs.append((args,capture.plan(**args)))
+    require(jobs and len({(a['character'],a['style'],a['tail']) for a,_ in jobs})==len(jobs),'empty or duplicate plan')
     return grid,jobs
 
 
@@ -43,7 +55,7 @@ def verified(report, recipe):
     for row,t in zip(report['rows'],recipe['trials']):
         path = Path(row['file'])
         raw = gzip.decompress(path.read_bytes())
-        require(digest(raw)==row['sha256'] and row['mask']==t['command'][0][0],f'raw capture changed: {path}')
+        require(digest(raw)==row['sha256'] and row['mask']==t['command'][-2][0] and row.get('route')==t.get('route'),f'raw capture changed: {path}')
         capture.validate_original(json.loads(raw),t,recipe)
         inspect(raw,path)
     return [Path(row['file']) for row in report['rows']]
@@ -145,13 +157,23 @@ def main(argv=None):
     parser.add_argument('--masks',nargs='+',type=int)
     parser.add_argument('--output',type=Path)
     parser.add_argument('--compare',type=Path,help='prior training.sqlite3 to compare')
+    parser.add_argument('--official',type=Path,help='official-frames.json to expand in a separate archive')
+    parser.add_argument('--inputs',nargs='+',help='specific route labels from official_routes')
     args = parser.parse_args(argv)
+    if args.inputs and not args.official:
+        parser.error('--inputs requires --official')
+    routes=None
+    if args.official:
+        if args.compare or args.masks or args.action not in ('run','plan'):
+            parser.error('--official is for plan/run without masks or normal comparison')
+        from .official_routes import routes as expand
+        routes=expand(json.loads(args.official.read_bytes()))['routes']
     config = json.loads(args.config.read_bytes())
     styles = [args.style] if args.style else None
-    grid,jobs = schedule(config,capture.BUILD,args.only,styles,args.masks)
+    grid,jobs = schedule(config,capture.BUILD,args.only,styles,args.masks,routes,args.inputs)
     if args.action=='plan':
         for job,recipe in jobs:
-            print(job['character'],job['style'],[t['command'][0][0] for t in recipe['trials']])
+            print(job['character'],job['style'],[t.get('route', t['command'][0][0]) for t in recipe['trials']])
         print(len(jobs),'jobs,',sum(len(r['trials']) for _,r in jobs),'trials')
         return
     deck = Deck(config)
@@ -160,8 +182,8 @@ def main(argv=None):
         print('QA',args.action,'complete. Restart the game before using the new configuration.')
         return
     build = deck.build()
-    grid,jobs = schedule(config,build,args.only,styles,args.masks)
-    output = (args.output or Path(config['output']))/build.split(':')[1]/'qa'/'training-batch'
+    grid,jobs = schedule(config,build,args.only,styles,args.masks,routes,args.inputs)
+    output = (args.output or Path(config['output']))/build.split(':')[1]/'qa'/('training-routes' if args.official else 'training-batch')
     output.mkdir(parents=True,exist_ok=True)
     if args.action=='run' and args.compare:
         check_baseline(args.compare,output/'training.sqlite3')

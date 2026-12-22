@@ -3,6 +3,7 @@
 -- Capture at that boundary only. Drain the result, save JSON and perform any
 -- snapshot load/pause/input cleanup in LateUpdateBehavior.
 local Core=require('FootworkCoach/core')
+local Executor=require('FootworkCoach/executor')
 local M={}
 local Capture={}
 Capture.__index=Capture
@@ -66,7 +67,8 @@ function Capture:sample(run)
     local passive=s.players[run.passive]
     local expected=run.expected_masks[#run.frames+1]
     assert(passive.input_absolute==0 and passive.input_relative==0,'unexpected passive input')
-    assert(active.input_absolute==expected and active.input_relative==expected,'unexpected active input')
+    local absolute=Executor.masks({relative_mask=expected},previous.players[3-run.passive].facing_right)
+    assert(absolute~=nil and active.input_absolute==absolute and active.input_relative==expected,'unexpected active input')
     if run.decorate then run.decorate(s) end
     run.frames[#run.frames+1]=s
     if #run.frames==run.count then run.status='complete' end
