@@ -1,5 +1,12 @@
 # SF6 离线教练 Mod：新 Session 交接
 
+## 2026-12-22 14:07 采集吞吐与榜单
+
+- 已购 30 个角色的 SFStats 世界 Master 榜首页已校验并写入 600 条快照名次。命令和限制见 docs/排位样本库.md。后续页若为 stored 只作候选，不合并成世界榜。当前 ranked/leaderboard-summary.json 为阶段性报告，全部页面落盘后重跑。第 12 批结束合格 352 盘。第 13 至 17 批合并采集期间的第一次刷新有 435 盘、672 条角色引用、英格丽德 21 盘 6 人，早于新榜单入库。不能把此次增长归功于新榜单。
+- 第 12 批首轮 439 次请求耗时 25.2 分钟，之后间隔 265 秒才发出 1 次同组请求，再过 281 秒完成汇总。已启用 --gzip 和 --preparse，合并 2,109 个公开链接，按 ID 去重。2,409 份来源的隔离快照首次解析 230.36 秒，重验复用 59.88 秒，两次 17 个候选及顺序相同。原件仍核验 SHA。阶段耗时见 ranked/collection-timing.json、ranked/transfer-13-17.jsonl，合并回执完成后看 ranked/public-batches-13-17.json，只统计一次。刷新锁会阻塞入库，下载可继续。
+- Deck 在特瑞切换时菜单未打开，保护检查中断。重新确认实机在训练场后已验证最后 5 份回执，从 26 号角色续跑。避免另派第二份输入。当前进程日志在 /tmp/streamsp2.log、/tmp/pump3.log、/tmp/side3.log、/tmp/queue3.log 与 /tmp/public13.log。14:06 特殊技双测通过 1008/1427，训练场与排位仍在运行。恢复及清理遵循下文。364 项 Python 测试通过。正式验收仍未完成。
+
+
 ## 2026-12-22 分流采集与特殊框复核
 
 - 13:12 时仍在采集。先看最新 derived/collection-queue.json、derived/motion-index.json 和 ranked/progress.json。训练场、原件回传、离线整理和公开排位下载可并行。重启前先查 streamsp、pump-sp、batches-next、profilelinks 等进程，避免向已运行的 Deck 派第二份指令。实机仅限获准的离线训练场，结束复原见下文。
