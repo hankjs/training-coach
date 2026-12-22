@@ -49,6 +49,44 @@ def shot(driver, name):
     return im.convert('RGB')
 
 
+def wait_screen(driver, name, check, *, initial=None, timeout=4):
+    """Read until the expected visual state is present; never retry an input."""
+    deadline=time.monotonic()+timeout
+    im=initial
+    while True:
+        try:
+            if im is None:
+                im=shot(driver,name)
+            check(im)
+            return im
+        except MenuError:
+            if time.monotonic()>=deadline:
+                raise
+            im=None
+            time.sleep(.05)
+
+
+def navigation_step(driver,name,button,check_before,check_after):
+    """A directional input may be swallowed while a menu opens. Retry it once
+    only after two fresh frames verify the original selection has not moved.
+    Confirmations are never retried here.
+    """
+    driver.key(button)
+    try:
+        return wait_screen(driver,name,check_after)
+    except MenuError:
+        for suffix in ('-unchanged','-unchanged-verified'):
+            im=shot(driver,name+suffix)
+            try:
+                check_after(im)
+            except MenuError:
+                check_before(im)
+            else:
+                return im
+        driver.key(button)
+        return wait_screen(driver,name,check_after)
+
+
 def difference(im, reference, box):
     return sum(ImageStat.Stat(ImageChops.difference(im.crop(box),reference.crop(box))).mean)/3
 
@@ -67,19 +105,28 @@ def tab(im, refs):
 
 
 def enter_tab(driver, refs, target, reference, prefix):
-    driver.key('ESC')
-    im=shot(driver,prefix+'-entry')
-    current=tab(im,refs)
-    if current!=target:
-        driver.key(*(['Q']*(current-target) if current>target else ['E']*(target-current)))
-        im=shot(driver,prefix+'-tab')
-    require(tab(im,refs)==target, f'{prefix}: wrong menu tab')
     # The moving backdrop leaks into RGB. This title crop is stable across
     # the three supported tabs in the recorded menu transitions.
-    box=(398,24,452,39)
-    diff=ImageChops.difference(im.crop(box).getchannel('G'),refs[reference].crop(box).getchannel('G'))
-    require(ImageStat.Stat(diff).mean[0]<8, f'{prefix}: unexpected menu title')
-    return im
+    def check_target(im):
+        require(tab(im,refs)==target, f'{prefix}: wrong menu tab')
+        box=(398,24,452,39)
+        diff=ImageChops.difference(im.crop(box).getchannel('G'),refs[reference].crop(box).getchannel('G'))
+        require(ImageStat.Stat(diff).mean[0]<8, f'{prefix}: unexpected menu title')
+
+    driver.key('ESC')
+    im=wait_screen(driver,prefix+'-entry',lambda im:tab(im,refs))
+    current=tab(im,refs)
+    while current!=target:
+        next_tab=current+(-1 if current>target else 1)
+        def check_before(im):
+            require(tab(im,refs)==current, f'{prefix}: wrong previous menu tab')
+        def check_next(im):
+            require(tab(im,refs)==next_tab, f'{prefix}: wrong menu tab')
+            if next_tab==target:
+                check_target(im)
+        im=navigation_step(driver,prefix+'-tab','Q' if current>target else 'E',check_before,check_next)
+        current=next_tab
+    return wait_screen(driver,prefix+'-entry',check_target,initial=im)
 
 
 def selected_row(im, rows, green=False, basic=False):
@@ -94,22 +141,43 @@ def selected_row(im, rows, green=False, basic=False):
 
 
 def move_row(driver, im, refs, tab_index, rows, target, prefix, green=False, basic=False):
-    current=selected_row(im,rows,green,basic)
-    if current!=target:
-        driver.key(*(['S']*(target-current) if current<target else ['W']*(current-target)))
-        im=shot(driver,prefix+'-highlight')
-    require(tab(im,refs)==tab_index and selected_row(im,rows,green,basic)==target,
-            f'{prefix}: wrong selected row')
-    y=rows[target]
-    require(im.getpixel((110,y))[0]>115 and im.getpixel((735,y))[0]>115, f'{prefix}: selected row is disabled')
-    return im
+    def check_current(im):
+        require(tab(im,refs)==tab_index, f'{prefix}: wrong menu tab')
+        return selected_row(im,rows,green,basic)
+
+    def check_target(im):
+        require(check_current(im)==target, f'{prefix}: wrong selected row')
+        y=rows[target]
+        require(im.getpixel((110,y))[0]>115 and im.getpixel((735,y))[0]>115, f'{prefix}: selected row is disabled')
+
+    im=wait_screen(driver,prefix+'-row',check_current,initial=im)
+    current=check_current(im)
+    while current!=target:
+        # The game skips disabled rows, including three adjacent rows when
+        # guard is None. Advance by one key and observe the actual selection
+        # before deciding whether any further key is needed.
+        def check_before(im):
+            require(check_current(im)==current, f'{prefix}: wrong previous selected row')
+        def check_progress(im):
+            observed=check_current(im)
+            require(observed!=current and min(current,target)<=observed<=max(current,target),
+                    f'{prefix}: wrong selected row')
+            if observed==target:
+                check_target(im)
+        im=navigation_step(driver,prefix+'-highlight','S' if current<target else 'W',check_before,check_progress)
+        current=check_current(im)
+    return wait_screen(driver,prefix+'-highlight',check_target,initial=im)
 
 
 def guard_menu(driver, refs):
     images=references(refs,'basic-menu','guard-none','guard-random-reference')
     im=enter_tab(driver,images,2,'guard-none','guard-menu')
     im=move_row(driver,im,images,2,GUARD_ROWS,3,'guard-menu',green=True)
-    match(im,images,'guard-none',(160,149,195,170),12)
+    def check_guard(im):
+        require(tab(im,images)==2 and selected_row(im,GUARD_ROWS,green=True)==3, 'guard setting row changed')
+        match(im,images,'guard-none',(160,149,195,170),12)
+        random_guard_setting(im,images)
+    im=wait_screen(driver,'guard-menu-value',check_guard,initial=im)
     return im,images
 
 
@@ -134,11 +202,11 @@ def restore_guard(driver, refs, random_guard):
     im,images=guard_menu(driver,refs)
     previous=random_guard_setting(im,images)
     if previous!=random_guard:
-        driver.key('A' if random_guard else 'D')
-        im=shot(driver,'guard-random' if random_guard else 'guard-none')
-        require(tab(im,images)==2 and selected_row(im,GUARD_ROWS,green=True)==3,
-                'guard setting row changed')
-        require(random_guard_setting(im,images)==random_guard, 'guard value did not change to requested setting')
+        def check_guard(im,value):
+            require(tab(im,images)==2 and selected_row(im,GUARD_ROWS,green=True)==3, 'guard setting row changed')
+            require(random_guard_setting(im,images)==value, 'guard value did not change to requested setting')
+        navigation_step(driver,'guard-random' if random_guard else 'guard-none','A' if random_guard else 'D',
+                        lambda im:check_guard(im,previous),lambda im:check_guard(im,random_guard))
     driver.key('ESC')
     return previous
 
@@ -153,7 +221,10 @@ def reset_training(driver, refs):
     images=references(refs,'basic-menu','chun-reset-highlight')
     im=enter_tab(driver,images,1,'chun-reset-highlight','restart-menu')
     im=move_row(driver,im,images,1,ENVIRONMENT_ROWS,0,'restart-menu')
-    match(im,images,'chun-reset-highlight',(98,69,752,90),30)
+    def check_restart(im):
+        require(tab(im,images)==1 and selected_row(im,ENVIRONMENT_ROWS)==0, 'restart row changed')
+        match(im,images,'chun-reset-highlight',(98,69,752,90),30)
+    wait_screen(driver,'restart-menu-confirmable',check_restart,initial=im)
     driver.key('F')
 
 
@@ -287,57 +358,76 @@ def change(driver, old, new, style, grid, refs, *, opponent=10):
     prefix=f'char-{new:02d}'
     im=enter_tab(driver,images,0,'basic-menu',prefix+'-return-menu')
     im=move_row(driver,im,images,0,BASIC_ROWS,8,prefix+'-return-menu',basic=True)
-    match(im,images,'basic-return-char',(98,307,752,329),32)
+    def check_return(im):
+        require(tab(im,images)==0 and selected_row(im,BASIC_ROWS,basic=True)==8, 'return row changed')
+        match(im,images,'basic-return-char',(98,307,752,329),32)
+    wait_screen(driver,prefix+'-return-menu-confirmable',check_return,initial=im)
     driver.key('F')
-    im=shot(driver,prefix+'-return-confirm')
-    match(im,images,'char-grid-first',(362,194,482,232),22)
-    match(im,images,'char-grid-first',(300,262,423,282),25)
+    def check_confirm(im):
+        match(im,images,'char-grid-first',(362,194,482,232),22)
+        match(im,images,'char-grid-first',(300,262,423,282),25)
+    wait_screen(driver,prefix+'-return-confirm',check_confirm)
     driver.key('F')
-    time.sleep(2)
-    im=shot(driver,prefix+'-grid')
-    check_grid(im,images,cells,old)
-    if moves:
-        driver.key(*moves)
-        im=shot(driver,prefix+'-grid-target')
-        check_grid(im,images,cells,new)
+    wait_screen(driver,prefix+'-grid',lambda im:check_grid(im,images,cells,old),timeout=12)
+    cursor=old
+    grid_ids={cell:character for character,cell in cells.items()}
+    offsets={'W':(-1,0),'S':(1,0),'A':(0,-1),'D':(0,1)}
+    for button in moves:
+        row,col=cells[cursor]
+        dr,dc=offsets[button]
+        next_character=grid_ids[row+dr,col+dc]
+        navigation_step(driver,prefix+'-grid-target',button,
+                        lambda im:check_grid(im,images,cells,cursor),lambda im:check_grid(im,images,cells,next_character))
+        cursor=next_character
     driver.key('F')
-    im=shot(driver,prefix+'-p1-option')
-    check_p1_option(im,images,cells,new)
-    if selected_style(im)!=style:
-        driver.key('S','S')
-        im=shot(driver,prefix+'-style-highlight')
-        title(im,images)
-        marker(im,cells,new)
-        require(option_row(im)==2, 'expected 1P control-style highlight')
-        driver.key('D')
-        im=shot(driver,prefix+'-style-changed')
-        title(im,images)
-        marker(im,cells,new)
-        require(option_row(im)==2, 'control-style row changed unexpectedly')
-        driver.key('W','W')
-        im=shot(driver,prefix+'-style-verified')
+    def check_style_option(im):
         check_p1_option(im,images,cells,new)
-        require(selected_style(im)==style, f'1P style did not become {style}')
+        return selected_style(im)
+    im=wait_screen(driver,prefix+'-p1-option',check_style_option)
+    previous_style=selected_style(im)
+    if previous_style!=style:
+        def check_style_row(im,row,expected):
+            title(im,images)
+            marker(im,cells,new)
+            require(option_row(im)==row, 'expected 1P control-style highlight')
+            require(selected_style(im)==expected, f'1P style did not become {expected}')
+        for row in (1,2):
+            navigation_step(driver,prefix+'-style-highlight','S',
+                            lambda im:check_style_row(im,row-1,previous_style),lambda im:check_style_row(im,row,previous_style))
+        navigation_step(driver,prefix+'-style-changed','D',
+                        lambda im:check_style_row(im,2,previous_style),lambda im:check_style_row(im,2,style))
+        navigation_step(driver,prefix+'-style-verified','W',
+                        lambda im:check_style_row(im,2,style),lambda im:check_style_row(im,1,style))
+        def check_verified_style(im):
+            require(check_style_option(im)==style, f'1P style did not become {style}')
+        navigation_step(driver,prefix+'-style-verified','W',lambda im:check_style_row(im,1,style),check_verified_style)
     driver.key('F')
-    time.sleep(.8)
-    im=shot(driver,prefix+'-p2-grid')
-    check_cpu(im,images,cells,new,opponent)
-    require(not option_highlights(im) and not option_highlights(im,cpu=True), 'expected CPU grid without options')
+    def check_cpu_grid(im):
+        check_cpu(im,images,cells,new,opponent)
+        require(not option_highlights(im) and not option_highlights(im,cpu=True), 'expected CPU grid without options')
+    wait_screen(driver,prefix+'-p2-grid',check_cpu_grid)
     driver.key('F')
-    im=shot(driver,prefix+'-p2-option')
-    check_cpu(im,images,cells,new,opponent)
-    require(option_row(im,cpu=True)==0, 'expected CPU outfit option')
-    match(im,images,'first-ken-option',(560,315,841,337),40)
+    def check_cpu_option(im):
+        check_cpu(im,images,cells,new,opponent)
+        require(option_row(im,cpu=True)==0, 'expected CPU outfit option')
+        match(im,images,'first-ken-option',(560,315,841,337),40)
+    im=wait_screen(driver,prefix+'-p2-option',check_cpu_option)
     box=(725,342,775,357)
     if difference(im,images['first-ken-option'],box)>18:
-        driver.key('S')
-        im=shot(driver,prefix+'-p2-color-highlight')
-        check_cpu(im,images,cells,new,opponent)
-        require(option_row(im,cpu=True)==1, 'expected CPU color option')
-        driver.key('A','W')
-        im=shot(driver,prefix+'-p2-color-restored')
-        check_cpu(im,images,cells,new,opponent)
-        require(option_row(im,cpu=True)==0, 'expected CPU outfit after color restore')
-        match(im,images,'first-ken-option',box,18)
+        previous_color=im
+        def check_cpu_color(im):
+            check_cpu(im,images,cells,new,opponent)
+            require(option_row(im,cpu=True)==1, 'expected CPU color option')
+        def check_previous_color(im):
+            check_cpu_color(im)
+            require(difference(im,previous_color,box)<=18, 'CPU color changed unexpectedly')
+        def check_target_color(im):
+            check_cpu_color(im)
+            match(im,images,'first-ken-option',box,18)
+        def check_cpu_color_restored(im):
+            check_cpu_option(im)
+            match(im,images,'first-ken-option',box,18)
+        navigation_step(driver,prefix+'-p2-color-highlight','S',check_cpu_option,check_previous_color)
+        navigation_step(driver,prefix+'-p2-color-changed','A',check_previous_color,check_target_color)
+        navigation_step(driver,prefix+'-p2-color-restored','W',check_target_color,check_cpu_color_restored)
     driver.key('F')
-    time.sleep(13)

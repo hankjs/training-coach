@@ -61,13 +61,24 @@ class Driver:
         self.images=dict(images)
         self.keys=[]
         self.shots=[]
+        self.last=None
 
     def key(self,*buttons):
         self.keys.append(buttons)
 
     def shot(self,name):
         self.shots.append(name)
-        return self.images.pop(name)
+        if name in self.images:
+            images=self.images[name]
+            if isinstance(images,list):
+                self.last=images.pop(0)
+                if not images:
+                    del self.images[name]
+            else:
+                self.last=self.images.pop(name)
+        if self.last is None:
+            raise KeyError(name)
+        return self.last
 
 
 class TrainingMenuTests(unittest.TestCase):
@@ -89,6 +100,10 @@ class TrainingMenuTests(unittest.TestCase):
         for name,image in self.refs_images.items():
             image.save(self.refs/(name+'.png'))
         patcher=patch('tools.training_menu.time.sleep')
+        self.sleep=patcher.start()
+        self.addCleanup(patcher.stop)
+        elapsed=iter(range(10000))
+        patcher=patch('tools.training_menu.time.monotonic',side_effect=lambda:next(elapsed)*.5)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -108,17 +123,18 @@ class TrainingMenuTests(unittest.TestCase):
         menu.change(driver,1,17,'modern',GRID,self.refs)
         self.assertEqual([('ESC',),('F',),('F',),('D',),('F',),('F',),('F',),('F',)],driver.keys)
         self.assertEqual({},driver.images)
+        self.sleep.assert_not_called()
 
     def test_style_toggle_is_verified_before_p1_confirmation(self):
         for before,after in (('modern','classic'),('classic','modern')):
             with self.subTest(before=before,after=after):
                 images=self.change_images(before)
-                images.update({'char-17-style-highlight':grid_screen(17,option=2,style=before),
+                images.update({'char-17-style-highlight':[grid_screen(17,option=1,style=before),grid_screen(17,option=2,style=before)],
                                'char-17-style-changed':grid_screen(17,option=2,style=after),
-                               'char-17-style-verified':grid_screen(17,option=0,style=after)})
+                               'char-17-style-verified':[grid_screen(17,option=1,style=after),grid_screen(17,option=0,style=after)]})
                 driver=Driver(images)
                 menu.change(driver,1,17,after,GRID,self.refs)
-                self.assertEqual([('S','S'),('D',),('W','W')],driver.keys[5:8])
+                self.assertEqual([('S',),('S',),('D',),('W',),('W',)],driver.keys[5:10])
                 self.assertEqual({},driver.images)
 
     def test_unknown_style_and_wrong_grid_stop_before_confirmation(self):
@@ -137,13 +153,13 @@ class TrainingMenuTests(unittest.TestCase):
 
     def test_wrong_style_after_toggle_and_options_on_cpu_grid_stop(self):
         images=self.change_images()
-        images.update({'char-17-style-highlight':grid_screen(17,option=2),
+        images.update({'char-17-style-highlight':[grid_screen(17,option=1),grid_screen(17,option=2)],
                        'char-17-style-changed':grid_screen(17,option=2),
                        'char-17-style-verified':grid_screen(17,option=0)})
         driver=Driver(images)
         with self.assertRaisesRegex(menu.MenuError,'style did not become classic'):
             menu.change(driver,1,17,'classic',GRID,self.refs)
-        self.assertEqual(('W','W'),driver.keys[-1])
+        self.assertEqual(('D',),driver.keys[-1])
         images=self.change_images()
         images['char-17-p2-grid']=grid_screen(17,cpu=True,cpu_option=0)
         driver=Driver(images)
@@ -151,21 +167,122 @@ class TrainingMenuTests(unittest.TestCase):
             menu.change(driver,1,17,'modern',GRID,self.refs)
         self.assertEqual(6,len(driver.keys))
 
+    def test_cpu_color_is_checked_before_returning_to_outfit_and_confirming(self):
+        changed=(180,160,170)
+        previous=grid_screen(17,cpu=True,cpu_option=1,color=changed)
+        desired=grid_screen(17,cpu=True,cpu_option=1)
+        for actual in (desired,previous):
+            with self.subTest(changed=actual is desired):
+                images=self.change_images()
+                images.update({'char-17-p2-option':grid_screen(17,cpu=True,cpu_option=0,color=changed),
+                               'char-17-p2-color-highlight':previous,
+                               'char-17-p2-color-changed':actual,
+                               'char-17-p2-color-restored':grid_screen(17,cpu=True,cpu_option=0)})
+                driver=Driver(images)
+                if actual is desired:
+                    menu.change(driver,1,17,'modern',GRID,self.refs)
+                    self.assertEqual([('S',),('A',),('W',),('F',)],driver.keys[-4:])
+                    self.assertEqual({},driver.images)
+                else:
+                    with self.assertRaises(menu.MenuError):
+                        menu.change(driver,1,17,'modern',GRID,self.refs)
+                    self.assertEqual([('S',),('A',),('A',)],driver.keys[-3:])
+
+    def test_transition_frames_are_reobserved_without_repeating_inputs(self):
+        images=self.change_images('modern')
+        a=images['char-17-return-menu-entry']
+        images['char-17-return-menu-entry']=[screen(),a]
+        images['char-17-grid']=[screen(),grid_screen(1)]
+        images['char-17-grid-target']=[grid_screen(1),grid_screen(17)]
+        images['char-17-p1-option']=[grid_screen(17),images['char-17-p1-option']]
+        images['char-17-style-highlight']=[grid_screen(17,option=0),grid_screen(17,option=1),grid_screen(17,option=1),grid_screen(17,option=2)]
+        images['char-17-style-changed']=[grid_screen(17,option=2),grid_screen(17,option=2,style='classic')]
+        images['char-17-style-verified']=[grid_screen(17,option=2,style='classic'),grid_screen(17,option=1,style='classic'),grid_screen(17,option=1,style='classic'),grid_screen(17,option=0,style='classic')]
+        images['char-17-p2-grid']=[grid_screen(17,option=0,style='classic'),images['char-17-p2-grid']]
+        images['char-17-p2-option']=[grid_screen(17,cpu=True),images['char-17-p2-option']]
+        driver=Driver(images)
+        menu.change(driver,1,17,'classic',GRID,self.refs)
+        self.assertEqual([('ESC',),('F',),('F',),('D',),('F',),('S',),('S',),('D',),('W',),('W',),('F',),('F',),('F',)],driver.keys)
+        self.assertEqual({},driver.images)
+        for name in ('return-menu-entry','grid','grid-target','p1-option','style-highlight','style-changed','style-verified','p2-grid','p2-option'):
+            self.assertEqual(4 if name in ('style-highlight','style-verified') else 2,driver.shots.count('char-17-'+name))
+        self.assertTrue(all(call.args==(.05,) for call in self.sleep.call_args_list))
+
+    def test_guard_transition_waits_for_target_row_and_value(self):
+        random=self.refs_images['guard-random-reference']
+        none=self.refs_images['guard-none']
+        driver=Driver({'guard-menu-entry':pause_screen(tab=0,y=79),
+                       'guard-menu-tab':[pause_screen(tab=1,y=79),pause_screen(tab=2,y=106)],
+                       'guard-menu-highlight':[pause_screen(tab=2,y=133),random],
+                       'guard-none':[random,none]})
+        self.assertTrue(menu.clear_guard(driver,self.refs))
+        self.assertEqual([('ESC',),('E',),('E',),('S',),('S',),('D',),('ESC',)],driver.keys)
+        self.assertEqual({},driver.images)
+        self.assertEqual(2,driver.shots.count('guard-menu-tab'))
+        self.assertEqual(2,driver.shots.count('guard-menu-highlight'))
+        self.assertEqual(2,driver.shots.count('guard-none'))
+
+    def test_swallowed_tab_key_is_retried_only_after_two_unchanged_frames(self):
+        before=pause_screen(tab=0,y=79)
+        after=pause_screen(tab=1,y=79)
+        none=self.refs_images['guard-none']
+        driver=Driver({'guard-menu-entry':before,
+                       'guard-menu-tab':[before,after,none],
+                       'guard-menu-tab-unchanged':before,
+                       'guard-menu-tab-unchanged-verified':before})
+        clock=iter(range(10000))
+        with patch('tools.training_menu.time.monotonic',side_effect=lambda:next(clock)*20):
+            self.assertFalse(menu.clear_guard(driver,self.refs))
+        self.assertEqual([('ESC',),('E',),('E',),('E',),('ESC',)],driver.keys)
+        self.assertEqual(['guard-menu-entry','guard-menu-tab','guard-menu-tab-unchanged',
+                          'guard-menu-tab-unchanged-verified','guard-menu-tab','guard-menu-tab'],driver.shots)
+
+    def test_each_menu_row_is_observed_before_the_next_navigation_key(self):
+        prefix='char-17-return-menu'
+        images=self.change_images()
+        images[prefix+'-entry']=pause_screen(y=159)
+        images[prefix+'-highlight']=[pause_screen(y=y) for y in (159,186,212,239,291,318)]
+        driver=Driver(images)
+        menu.change(driver,1,17,'modern',GRID,self.refs)
+        self.assertEqual([('ESC',),('S',),('S',),('S',),('S',),('S',),('F',),('F',),('D',),('F',),('F',),('F',),('F',)],driver.keys)
+        self.assertEqual({},driver.images)
+
+    def test_guard_navigation_skips_disabled_rows_by_observed_selection(self):
+        none=self.refs_images['guard-none']
+        driver=Driver({'guard-menu-entry':pause_screen(tab=2,y=265),
+                       'guard-menu-highlight':none})
+        self.assertFalse(menu.clear_guard(driver,self.refs))
+        self.assertEqual([('ESC',),('W',),('ESC',)],driver.keys)
+
+    def test_unprogressed_or_out_of_path_row_stops_without_additional_keys(self):
+        prefix='char-17-return-menu'
+        for observed in (159,106,345):
+            with self.subTest(observed=observed):
+                images=self.change_images()
+                images[prefix+'-entry']=pause_screen(y=159)
+                images[prefix+'-highlight']=pause_screen(y=observed)
+                driver=Driver(images)
+                clock=iter(range(10000))
+                with patch('tools.training_menu.time.monotonic',side_effect=lambda:next(clock)*20):
+                    with self.assertRaises(menu.MenuError):
+                        menu.change(driver,1,17,'modern',GRID,self.refs)
+                self.assertEqual([('ESC',),('S',)]+([('S',)] if observed==159 else []),driver.keys)
+
     def test_same_character_style_change_with_ken_mirror_grid(self):
         images={
             'char-10-return-menu-entry':pause_screen(y=318),
             'char-10-return-confirm':screen(),
             'char-10-grid':grid_screen(10),
             'char-10-p1-option':grid_screen(10,option=0,style='modern'),
-            'char-10-style-highlight':grid_screen(10,option=2,style='modern'),
+            'char-10-style-highlight':[grid_screen(10,option=1,style='modern'),grid_screen(10,option=2,style='modern')],
             'char-10-style-changed':grid_screen(10,option=2,style='classic'),
-            'char-10-style-verified':grid_screen(10,option=0,style='classic'),
+            'char-10-style-verified':[grid_screen(10,option=1,style='classic'),grid_screen(10,option=0,style='classic')],
             'char-10-p2-grid':grid_screen(10,cpu=True),
             'char-10-p2-option':grid_screen(10,cpu=True,cpu_option=0),
         }
         driver=Driver(images)
         menu.change(driver,10,10,'classic',GRID,self.refs)
-        self.assertEqual([('ESC',),('F',),('F',),('F',),('S','S'),('D',),('W','W'),('F',),('F',),('F',)],driver.keys)
+        self.assertEqual([('ESC',),('F',),('F',),('F',),('S',),('S',),('D',),('W',),('W',),('F',),('F',),('F',)],driver.keys)
         self.assertEqual({},driver.images)
 
     def test_p1_marker_ignores_non_glyph_pink_costume_at_cell_top(self):
@@ -189,9 +306,9 @@ class TrainingMenuTests(unittest.TestCase):
         self.assertFalse(menu.clear_guard(driver,self.refs))
         self.assertEqual([('ESC',),('ESC',)],driver.keys)
         driver=Driver({'restart-menu-entry':pause_screen(tab=1,y=133),
-                       'restart-menu-highlight':self.refs_images['chun-reset-highlight']})
+                       'restart-menu-highlight':[pause_screen(tab=1,y=106),self.refs_images['chun-reset-highlight']]})
         menu.reset_training(driver,self.refs)
-        self.assertEqual([('ESC',),('W','W'),('F',)],driver.keys)
+        self.assertEqual([('ESC',),('W',),('W',),('F',)],driver.keys)
         driver=Driver({'guard-menu-entry':pause_screen(tab=2,y=159,guard=(20,180,30))})
         with self.assertRaisesRegex(menu.MenuError,'guard-random-reference'):
             menu.clear_guard(driver,self.refs)
@@ -213,7 +330,7 @@ class TrainingMenuTests(unittest.TestCase):
         driver=Driver({'guard-menu-entry':none,'guard-random':none})
         with self.assertRaisesRegex(menu.MenuError,'did not change'):
             menu.restore_guard(driver,self.refs,True)
-        self.assertEqual([('ESC',),('A',)],driver.keys)
+        self.assertEqual([('ESC',),('A',),('A',)],driver.keys)
 
     def test_grid_path_only_uses_configured_cells_and_validates_before_keys(self):
         grid={1:[2,0],2:[2,1],3:[1,1],4:[0,1]}

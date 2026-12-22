@@ -84,13 +84,14 @@ def _ready(result, expected, *, centered=True):
 
 class SSHTransport:
     """Existing QA run.json/status.json protocol over an explicitly supplied SSH host and directory."""
-    def __init__(self, host, remote_dir, timeout=190):
+    def __init__(self, host, remote_dir, timeout=190, *, socket=None):
+        self.options = ['-S',socket,'-o','ProxyCommand=false'] if socket else []
         require(host and not host.startswith('-') and remote_dir and PurePosixPath(remote_dir).is_absolute(),
                 'SSH host and absolute remote QA directory required')
         self.host, self.directory, self.timeout = host, remote_dir.rstrip('/'), timeout
 
     def _ssh(self, command, payload=None):
-        return subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', self.host, command],
+        return subprocess.run(['ssh', *self.options, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', self.host, command],
                               input=payload, stdout=subprocess.PIPE, check=True, timeout=30).stdout
 
     def status(self):
@@ -129,8 +130,8 @@ with (d/'.training-capture-submit.lock').open('a') as lock:
     def original(self, name):
         require(re.fullmatch(r'special-\d+-[1-6]\.json', name), 'invalid QA original filename')
         remote = shlex.quote(self.directory + '/' + name)
-        sha = self._ssh('sha256sum ' + remote).decode().split()[0]
-        compressed = self._ssh('gzip -1c ' + remote)
+        header, _, compressed = self._ssh('sha256sum < '+remote+' && gzip -1c '+remote).partition(b'\n')
+        sha=header.decode().split()[0]
         return sha, compressed
 
 

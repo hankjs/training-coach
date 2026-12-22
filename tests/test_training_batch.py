@@ -137,15 +137,47 @@ class BatchTests(unittest.TestCase):
         self.assertFalse(entry.exists())
         self.assertTrue((autorun/'FootworkCoach.lua').is_file())
 
+    def test_load_polls_only_transient_states_and_never_retries_wrong_binding(self):
+        pair=self.recipe['pair']
+        probe=Mock(side_effect=[ValueError('offline training probe failed'),
+                                ValueError('native training menu/restore busy'),42])
+        with patch('tools.training_batch.time.sleep') as delay:
+            self.assertEqual(batch.wait_loaded(probe,cap.BUILD,pair),42)
+            self.assertEqual(delay.call_count,2)
+            delay.reset_mock()
+            probe=Mock(return_value=12)
+            self.assertEqual(batch.wait_loaded(probe,cap.BUILD,pair),12)
+            delay.assert_not_called()
+            probe=Mock(side_effect=ValueError('current training fighters/build differ from request'))
+            with self.assertRaisesRegex(ValueError,'fighters/build'):
+                batch.wait_loaded(probe,cap.BUILD,pair)
+            probe.assert_called_once_with(cap.BUILD,pair)
+            probe=Mock(side_effect=ValueError('offline training probe failed'))
+            with self.assertRaisesRegex(ValueError,'offline training'):
+                batch.wait_loaded(probe,cap.BUILD,pair,timeout=0)
+            probe.assert_called_once()
+
+    def test_shared_transport_is_private_and_disposed(self):
+        deck=batch.Deck(self.cfg)
+        original=deck.ssh.copy()
+        with patch.object(deck,'response',return_value=b'ready\n'),patch('subprocess.Popen') as popen:
+            with deck:
+                self.assertIn('-M',popen.call_args.args[0])
+                folder=Path(deck.socket).parent
+                self.assertEqual(folder.stat().st_mode&0o777,0o700)
+                self.assertIn(deck.socket,deck.ssh)
+            self.assertFalse(folder.exists())
+            self.assertEqual(deck.ssh,original)
+
     def test_key_sequence_stops_on_focus_loss_after_releasing_first_key(self):
         from tools.training_deck import KEYBOARD
         import sys
         from unittest.mock import MagicMock, call
         module = MagicMock()
-        device = module.UInput.return_value.__enter__.return_value
+        device = module.UInput.return_value
         with patch.dict(sys.modules,{'evdev':module}), patch('time.sleep'), \
              patch('subprocess.check_output',side_effect=[b'Street Fighter 6\n',b'Desktop\n']), \
-             patch.object(sys,'argv',['-c','S','F']):
+             patch.object(sys,'stdin',iter(['S F\n'])):
             with self.assertRaisesRegex(RuntimeError,'focus'):
                 exec(KEYBOARD,{})
         key = module.ecodes.KEY_S

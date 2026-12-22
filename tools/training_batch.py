@@ -2,6 +2,7 @@
 import argparse
 import gzip
 import json
+import time
 from pathlib import Path
 
 from . import training_capture as capture
@@ -48,6 +49,22 @@ def verified(report, recipe):
     return [Path(row['file']) for row in report['rows']]
 
 
+def wait_loaded(probe, build, pair, *, timeout=40):
+    """After a confirmed selection, send no more keys until native training is ready."""
+    deadline = time.monotonic()+timeout
+    transient = {'offline training probe failed','native training menu/restore busy',
+                 'training is paused, busy or physical input is held',
+                 'fighters are not in neutral grounded state','input interface is unavailable or busy',
+                 'probe fighter/build/battle identity missing','unknown native character or style'}
+    while True:
+        try:
+            return probe(build,pair)
+        except ValueError as exc:
+            if str(exc) not in transient or time.monotonic()>=deadline:
+                raise
+            time.sleep(.12)
+
+
 def execute(config, grid, jobs, output, deck, transport, menu):
     refs = Path(config['refs'])
     require(refs.is_dir(),f'missing menu references: {refs}')
@@ -91,7 +108,7 @@ def execute(config, grid, jobs, output, deck, transport, menu):
                                               guard=original[1])).encode(),immutable=True)
                 if current != recipe['pair']:
                     menu.change(deck,current[0],args['character'],args['style'],grid,refs,opponent=args['opponent'])
-                    probe(args['build'],recipe['pair'])
+                    wait_loaded(probe,args['build'],recipe['pair'])
                 menu.clear_guard(deck,refs)
                 deck.check()
                 report = capture.capture_current(transport,output/'raw',**args,
@@ -112,7 +129,7 @@ def execute(config, grid, jobs, output, deck, transport, menu):
         current = probe(build)['pair']
         if current != pair:
             menu.change(deck,current[0],pair[0],pair[1],grid,refs,opponent=config['opponent'])
-            probe(build,pair)
+            wait_loaded(probe,build,pair)
         menu.restore_guard(deck,refs,guard)
         probe(build,pair)
         recovery.unlink()
@@ -148,8 +165,8 @@ def main(argv=None):
     output.mkdir(parents=True,exist_ok=True)
     if args.action=='run' and args.compare:
         check_baseline(args.compare,output/'training.sqlite3')
-    transport = capture.SSHTransport(deck.host,deck.remote_dir)
     with deck:
+        transport = capture.SSHTransport(deck.host,deck.remote_dir,socket=deck.socket)
         if args.action=='probe':
             print(encode(capture.probe_current(transport,output,build=build)))
             return

@@ -2,9 +2,11 @@
 import io
 import json
 import re
+import select
 import shlex
 import subprocess
 import time
+import tempfile
 import uuid
 from pathlib import Path, PurePosixPath
 
@@ -13,15 +15,47 @@ from .cpu_match_audit import require
 
 KEYBOARD = """import evdev,time,sys,subprocess,os
 from evdev import ecodes as e
-allowed=[getattr(e,"KEY_"+k) for k in "ESC W A S D F Q E T Z C".split()]
-with evdev.UInput({e.EV_KEY:allowed},name="SF6 Coach QA Keyboard") as keyboard:
- time.sleep(.8)
- for k in sys.argv[1:]:
+allowed={k:getattr(e,"KEY_"+k) for k in "ESC W A S D F Q E T Z C".split()}
+def send(keyboard,keys):
+ if not 0<len(keys)<=24 or not set(keys)<=allowed.keys(): raise ValueError("unexpected key")
+ for k in keys:
   title=subprocess.check_output(['xdotool','getactivewindow','getwindowname'],env=dict(os.environ,DISPLAY=':1'),timeout=1)
   if title.rstrip(b'\\n')!=b'Street Fighter 6': raise RuntimeError('game lost focus')
-  code=getattr(e,"KEY_"+k)
-  keyboard.write(e.EV_KEY,code,1);keyboard.syn();time.sleep(.10)
-  keyboard.write(e.EV_KEY,code,0);keyboard.syn();time.sleep(.28)
+  try:
+   keyboard.write(e.EV_KEY,allowed[k],1);keyboard.syn();time.sleep(.08)
+  finally:
+   keyboard.write(e.EV_KEY,allowed[k],0);keyboard.syn()
+  time.sleep(.20)
+def serve():
+ keyboard=None
+ try:
+  print('ready',flush=True)
+  for line in sys.stdin:
+   if keyboard is None:
+    keyboard=evdev.UInput({e.EV_KEY:list(allowed.values())},name="SF6 Coach QA Keyboard")
+    time.sleep(.8)
+   send(keyboard,line.split())
+   print('released',flush=True)
+ finally:
+  if keyboard is not None: keyboard.close()
+serve()
+"""
+SCREENSHOT = """import os,sys,time,subprocess,pathlib
+p=pathlib.Path(sys.argv[1])
+try:
+ subprocess.run(['gamescopectl','screenshot',str(p),'1'],env=dict(os.environ,GAMESCOPE_WAYLAND_DISPLAY='gamescope-0'),
+                check=True,stdout=subprocess.DEVNULL,timeout=4)
+ deadline=time.monotonic()+5
+ while time.monotonic()<deadline:
+  if p.exists() and p.stat().st_size>20:
+   with p.open('rb') as f:
+    f.seek(-12,2)
+    if f.read()==bytes.fromhex('0000000049454e44ae426082'):
+     f.seek(0);sys.stdout.buffer.write(f.read());break
+  time.sleep(.03)
+ else: raise TimeoutError('incomplete gamescope frame')
+finally:
+ p.unlink(missing_ok=True)
 """
 FOCUS = 'test "$(DISPLAY=:1 xdotool getactivewindow getwindowname)" = "Street Fighter 6"'
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,6 +71,10 @@ class Deck:
         self.ssh = ['ssh','-o','BatchMode=yes','-o','ConnectTimeout=6',self.host]
 
     def run(self, command, data=None):
+        if hasattr(self,'socket'):
+            require(self.session.poll() is None,'Deck lock lost')
+            # A vanished master must not silently reconnect outside the lock.
+            return subprocess.check_output(['ssh','-o','ProxyCommand=false',*self.ssh[1:],command],input=data,timeout=25)
         return subprocess.check_output([*self.ssh,command],input=data,timeout=25)
 
     def build(self):
@@ -49,36 +87,62 @@ class Deck:
     def key(self,*buttons):
         require(self.session.poll() is None, 'Deck lock lost')
         require(0<len(buttons)<=24 and set(buttons)<=set('ESC W A S D F Q E T Z C'.split()),'unexpected key')
-        self.run(FOCUS+' && python3 -c '+shlex.quote(KEYBOARD)+' '+shlex.join(buttons))
+        self.session.stdin.write((shlex.join(buttons)+'\n').encode())
+        self.session.stdin.flush()
+        require(self.response()==b'released\n','Deck keyboard failed or lost focus')
+
+    def response(self):
+        if select.select([self.session.stdout],[],[],20)[0]:
+            return self.session.stdout.readline()
+        return None
 
     def shot(self,name):
         from PIL import Image
         remote = '/tmp/sf6-training-'+uuid.uuid4().hex+'.png'
-        raw = self.run(FOCUS+' && (trap "rm -f '+remote+'" EXIT; '
-                       'GAMESCOPE_WAYLAND_DISPLAY=gamescope-0 gamescopectl screenshot '+remote+
-                       ' 1 >/dev/null && sleep 1.4 && cat '+remote+')')
+        raw = self.run(FOCUS+' && '+shlex.join(['python3','-c',SCREENSHOT,remote]))
         require(raw.startswith(b'\x89PNG') and re.fullmatch('[a-zA-Z0-9_-]+',name),'invalid screenshot')
         save(self.shots/(str(time.time_ns())+'-'+name+'.png'),raw)
         return Image.open(io.BytesIO(raw)).convert('RGB').resize((850,478))
 
     def __enter__(self):
         # Keep the inhibitor tied to the SSH stream, even if the client exits unexpectedly.
-        command = ('flock -n "$HOME/.sf6-training.lock" systemd-run --user --pipe --wait --quiet systemd-inhibit --what=idle:sleep '
-                   '--why="SF6 training capture" --mode=block sh -c \'echo ready; cat >/dev/null\'')
-        self.session = subprocess.Popen([*self.ssh,command],stdin=subprocess.PIPE,stdout=subprocess.PIPE)
-        if self.session.stdout.readline()!=b'ready\n':
+        command = ('flock -n "$HOME/.sf6-training.lock" systemd-run --user --pipe --wait --quiet systemd-inhibit '
+                   '--what=idle:sleep --why="SF6 training capture" --mode=block python3 -u -c '+shlex.quote(KEYBOARD))
+        # Reuse one private SSH connection for menus, probes and raw files.
+        # The remote lock and idle inhibitor still belong to the keyboard channel.
+        self._temp = tempfile.TemporaryDirectory(dir='/tmp',prefix='sf6-')
+        self.socket = self._temp.name+'/connection'
+        self.ssh[1:1]=['-S',self.socket,'-o','ControlPersist=no']
+        try:
+            self.session = subprocess.Popen(['ssh','-M',*self.ssh[1:],command],
+                                            stdin=subprocess.PIPE,stdout=subprocess.PIPE)
+        except BaseException:
+            self._cleanup()
+            raise
+        try:
+            if self.response()!=b'ready\n':
+                raise RuntimeError('Deck lock or sleep inhibitor unavailable')
+        except BaseException:
             self.__exit__()
-            raise RuntimeError('Deck lock or sleep inhibitor unavailable')
+            raise
         return self
 
+    def _cleanup(self):
+        del self.ssh[1:5]
+        self._temp.cleanup()
+        del self.socket
+
     def __exit__(self,*args):
-        self.session.stdin.close()
-        self.session.stdout.close()
         try:
-            self.session.wait(timeout=8)
-        except subprocess.TimeoutExpired:
-            self.session.kill()
-            self.session.wait()
+            self.session.stdin.close()
+            self.session.stdout.close()
+            try:
+                self.session.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                self.session.kill()
+                self.session.wait()
+        finally:
+            self._cleanup()
 
     def check(self):
         require(self.session.poll() is None, 'Deck lock lost')
