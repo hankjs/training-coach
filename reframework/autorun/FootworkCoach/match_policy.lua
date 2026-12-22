@@ -4,6 +4,7 @@ local Observer=require('FootworkCoach/lesson_observer')
 local Contact=require('FootworkCoach/contact')
 local Executor=require('FootworkCoach/executor')
 local Commands=require('FootworkCoach/lesson_commands')
+local Normals=require('FootworkCoach/match_normals')
 local M={};local P={};P.__index=P
 local build='steam-build:26450656'
 
@@ -163,6 +164,61 @@ function P:verified(s,side,topics,point,me,other)
         end
     end
 end
+-- Other roster members use basic ordinary-attack candidates. No special,
+-- cancel or distance rule from Ingrid is applicable to these rows.
+local function normal_scene(s,me,other)
+    if me.y~=0 or other.facing_right~=not me.facing_right or not Normals.known(other.character)
+        or (other.style~='modern' and other.style~='classic') or other.hitstop~=0
+        or other.blockstun~=0 or not U.finite(other.hitstun) or other.hitstun<0
+        or (other.hitstun>0 and other.state_name~='DAMAGE') or not other.state_name
+        or not s.objects or s.objects.known~=true or s.objects.count~=0 then
+        return false
+    end
+    return true
+end
+function P:roster_normal(s,side,topics,point,me,other,rows,descending,incoming)
+    local airborne=other.y>0.08
+    if not normal_scene(s,me,other) then return guard('当前场面证据不足，保持防守',airborne)end
+    local topic,command,reason
+    if airborne then
+        local jumping=type(other.state_name)=='string' and other.state_name:match('^JUMP')
+        if enabled(topics,'air') and descending and (jumping or other.state_name=='ATCK')
+            and other.hitstun==0 and other.blockstun==0 then
+            command=Normals.select(rows,me,other,8)
+            topic,reason='air','对手正在下降，普通技对空候选'
+        end
+    elseif U.finite(other.hitstun) and other.hitstun>0 then
+        if self.hit_frame and s.frame-self.hit_frame<=45 and enabled(topics,'confirm')then topic='confirm'
+        elseif enabled(topics,'pressure')then topic='pressure'end
+        if topic then
+            command=Normals.select(rows,me,other,other.hitstun-3)
+            reason='观察到对方受击硬直，后续普通技候选'
+        end
+    elseif incoming then
+        local geometry=point and point.geometry
+        if enabled(topics,'whiff') and point_matches(s,side,point,me,other) and point.topic=='whiff'
+            and geometry and geometry.basis=='all_source_active_frames_observed' and geometry.overlap==false
+            and geometry.contact_observed==false and U.finite(geometry.active_samples) and geometry.active_samples>0 then
+            command=Normals.select(rows,me,other,remaining(other)-3)
+            topic,reason='whiff','有效帧已观察分离，普通技截收招候选'
+        end
+    elseif Observer.free(other)then
+        local candidate,startup,advance=Normals.select(rows,me,other)
+        if candidate and enabled(topics,'pressure') and startup<=6 then
+            command,topic,reason=candidate,'pressure','近身快速普通技候选'
+        elseif candidate and enabled(topics,'spacing')then
+            command,topic,reason=candidate,'spacing','当前受击框与普通技资料相交候选'
+        elseif advance and (enabled(topics,'spacing') or enabled(topics,'dash'))then
+            return output(4,enabled(topics,'spacing')and'spacing'or'dash','前走','缩短当前攻击距离')
+        end
+    end
+    if not command then return guard('等待已启用的普通技条件',airborne)end
+    reason=reason..(me.style=='classic' and '，经典训练映射' or '，现代按键参考待实测')
+    local first=self:start({steps={{relative_mask=command[1],frames=2},{relative_mask=0,frames=1}}},
+        topic,command[2],reason,me,topics)
+    if first then self.sequence.normal=true end
+    return first
+end
 function P:choose(s,side,topics,point,me,other,old_me,old_other)
     local d=math.abs(other.x-me.x)
     local airborne=other.y>0.08
@@ -215,6 +271,11 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
         local exact=self:verified(s,side,topics,point,me,other)
         if exact then return exact end
     end
+    if self.sequence and self.sequence.normal and self.sequence.index==1
+        and (not normal_scene(s,me,other) or not Normals.gap(me,other))then
+        self.sequence=nil
+        return guard('当前场面证据不足，保持防守',airborne)
+    end
     local step=self:next_step(me,topics)
     if step then return step end
     -- Modern's observed heavy-to-super input is a candidate in a match; the
@@ -248,6 +309,8 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
     if self.pending then return guard('等待上次出招读回',airborne)end
     local exact=self:verified(s,side,topics,point,me,other)
     if exact then return exact end
+    local normals=Normals.rows(me,s.build_label)
+    if normals then return self:roster_normal(s,side,topics,point,me,other,normals,descending,incoming) end
     local drive=me.drive
     if moves and enabled(topics,'impact')and other.action_id==855 and other.character==10
         and other.state_name=='SPECIAL'and U.finite(other.action_frame)and other.action_frame<=12 and d<2.5
@@ -265,7 +328,6 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
         return guard('场上有物件，谨慎防守')
     end
     if not moves then
-        if enabled(topics,'spacing')and d>2.2 and not incoming then return output(4,'spacing','前走','拉近间距')end
         return guard('当前角色或控制方式缺少已核对的输入映射')
     end
     if self.hit_frame and s.frame-self.hit_frame<=45 and U.finite(other.hitstun)and other.hitstun>0 and enabled(topics,'confirm')then
@@ -279,6 +341,14 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
     local just_blocked=old_me and U.finite(old_me.blockstun)and old_me.blockstun>0
     if incoming and d<=2.5 then
         if d<=1.25 and just_blocked and remaining(other)>=8 and enabled(topics,'punish')then
+            -- CPU capture 1797934356373 R1 2603. Catch starts at T+2,
+            -- before the measured modern response at T+3.
+            if calibrated(s,side,me,other) and other.action_id==715 and other.state_name=='ATCK'
+                and other.action_frame==4 and old_other and old_other.action_id==715 and old_other.action_frame==3
+                and old_me.action_id==182 and old_me.state_name=='DEF' and old_me.blockstun==1
+                and me.action_id==182 and me.state_name=='SIT' then
+                return guard('对手已起投，不再反击')
+            end
             return self:attack(moves.light,'punish','防御已结束，对手仍在动作中，尝试快速反击',me,topics)
         end
         -- Ken 982 is still approaching at frame 18. Animation length alone

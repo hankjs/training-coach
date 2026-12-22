@@ -422,4 +422,21 @@ test('unknown or inconsistent movement never delays the ordinary response',funct
         if case=='new' or case=='gap' or case=='hint' or case=='queue' then eq(row.relative_mask,260)end
     end
 end)
+test('skip the late punish after guard at Ken throw startup only in the measured context',function()
+    local function response(id,frame,mode)
+        local p=Policy.new()
+        local s=snap(1,.75859375)
+        s.context={mode=mode,network_battle=false,cpu_level=7}
+        local me,other=s.players[1],s.players[2]
+        me.action_id,me.state_name,me.blockstun=182,'DEF',1
+        other.action_id,other.state_name,other.action_frame=id,'ATCK',frame-1
+        p:decide(s,1)
+        s.frame,me.state_name,me.blockstun,other.action_frame=2,'SIT',0,frame
+        return p:decide(s,1)
+    end
+    eq(response(715,4,3).relative_mask,10)
+    eq(response(715,3,3).topic,'punish')
+    eq(response(716,4,3).topic,'punish')
+    eq(response(715,4,0).topic,'punish')
+end)
 print(passed..' passed')

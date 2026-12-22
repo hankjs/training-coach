@@ -256,3 +256,69 @@ test('only actual automatic walk inputs qualify the measured heavy on the first 
         end
     end
 end)
+
+-- Exercise the gamepad panel and the actual layer callback together. Expected
+-- button bits are independent of Runtime.digital and the policy's move table.
+local function roster_case(id,style,side,right)
+    local f=setup(3,false)
+    local live=f.live
+    local foe=3-side
+    local device=side+2
+    local owner,cpu=f.fighters[side],f.fighters[foe]
+    owner.CtrlType,owner.FighterId,owner.CommandType,owner.PadId=0,id,style=='modern' and 1 or 0,device
+    cpu.CtrlType,cpu.FighterId,cpu.CommandType,cpu.AILevel=2,10,0,7
+    local snapshot=f.adapter.snapshot
+    function f.adapter:snapshot()
+        local s=snapshot(self)
+        local me,other=s.players[side],s.players[foe]
+        me.character,me.style,me.facing_right,me.x=id,style,right,0
+        other.character,other.style,other.facing_right,other.x=10,'classic',not right,right and .65 or -.65
+        me.input_relative,other.input_relative=0,0
+        other.boxes={complete=true,errors=0,hurt={{left=other.x-.3,right=other.x+.3,bottom=0,top=1.6}}}
+        return s
+    end
+    f.adapter.input_snapshot=f.adapter.snapshot
+    local pad={mask=0,raw_mask=0,device=device+1}
+    live.r.alive=true
+    live.r.input.native_device=function(_,slot)assert(slot==side);return device end
+    live.r.input.reader={pad=function()return pad end}
+    local function tick(value)pad.raw_mask=value;pad.mask=value;live:tick()end
+    local function send(raw)return live:deliver(assert(live:request(88,device)),raw or 0)end
+    tick(0);tick(0);tick(16385);tick(0);tick(8);tick(0);tick(32)
+    assert(live.active=='auto' and live.binding.side==side and not live.panel)
+    assert(not live:request(88,0))
+    assert(send(16)==0)
+    tick(0);assert(send()==0)
+    local samples=0
+    live.on_sample=function()samples=samples+1 end
+    local value=send()
+    local row=assert(live.decision)
+    assert(send()==value and live.decision==row and samples==1)
+    assert(live.display.row==row and live.display.right==right and live.display.frame==f.frame)
+    assert(row.topic=='spacing' and not row.profile_id and not row.motion_id)
+    local buttons=style=='classic' and {LP=16,MP=32,HP=512,LK=64,MK=128,HK=2048}
+        or {['弱']=16,['中']=64,['强']=128}
+    local command=row.command:gsub('[%s+]','')
+    local down=command:sub(1,1)=='2'
+    local button=buttons[down and command:sub(2) or command]
+    assert(button and value==button+(down and 2 or 0),id..' '..style..' '..row.command)
+    if id~=32 then
+        f.frame=2
+        assert(send()==value and samples==2)
+    end
+    f.frame=f.frame+1
+    assert(not send() and live.decision.relative_mask==0 and samples==f.frame)
+    assert(not send(16) and not live.active and not live.display)
+end
+test('both styles, slots and facings deliver one matching panel response for all 30 fighters',function()
+    for id=1,32 do
+        if id~=23 and id~=24 then
+            for _,style in ipairs({'classic','modern'})do
+                for side=1,2 do
+                    roster_case(id,style,side,true)
+                    roster_case(id,style,side,false)
+                end
+            end
+        end
+    end
+end)

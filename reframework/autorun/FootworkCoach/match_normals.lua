@@ -1,0 +1,70 @@
+-- Single ordinary-attack candidates for the purchased roster outside Ingrid.
+-- Classic data describes a measured training onset and first strike shape.
+-- Modern controls are source-reference candidates using Classic geometry.
+local U=require('FootworkCoach/util')
+local Data=require('FootworkCoach/match_normal_data')
+local M={}
+local classic={[16]='LP',[32]='MP',[64]='HP',[128]='LK',[256]='MK',[512]='HK'}
+local modern={[16]='弱',[128]='中',[256]='强'}
+local function command(mask,names)
+    local button=mask-mask%16
+    return {mask,(mask%16==2 and '2+' or '')..names[button]}
+end
+-- Build the immutable command tables once, not during the input callback.
+for _,rows in pairs(Data.characters)do
+    for _,row in ipairs(rows)do
+        row.classic=command(row[1],classic)
+        if row[4]~=0 then row.modern=command(row[4],modern)end
+        row.crouch=row[1]%16==2
+    end
+end
+function M.rows(me,build)
+    if build==Data.build and (me.style=='classic' or me.style=='modern')then
+        return Data.characters[me.character]
+    end
+end
+function M.known(character)
+    return character==32 or Data.characters[character]~=nil
+end
+local function overlaps(box,hurt,me)
+    local left,right=me.x+box[1],me.x+box[2]
+    if not me.facing_right then left,right=me.x-box[2],me.x-box[1]end
+    return left<hurt.right and hurt.left<right and me.y+box[3]<hurt.top and hurt.bottom<me.y+box[4]
+end
+function M.gap(me,other)
+    local boxes=other.boxes
+    if not boxes or boxes.complete~=true or boxes.errors~=0 or type(boxes.hurt)~='table' or #boxes.hurt==0 then return nil end
+    local gap=math.huge
+    for _,hurt in ipairs(boxes.hurt)do
+        if type(hurt)~='table' or not U.finite(hurt.left) or not U.finite(hurt.right) or not U.finite(hurt.bottom)
+            or not U.finite(hurt.top) or hurt.left>=hurt.right or hurt.bottom>=hurt.top then return nil end
+        gap=math.min(gap,me.facing_right and hurt.left-me.x or me.x-hurt.right)
+    end
+    return gap
+end
+-- Compare the archived first-active rectangles with the present hurt boxes.
+-- The target's future position, hurt shape and the real input delay can differ.
+function M.select(rows,me,other,window)
+    local gap=M.gap(me,other)
+    if not gap then return nil end
+    local boxes,furthest=other.boxes,0
+    local crouch=me.state_name=='SIT' or me.state_name=='DUCK_WALK'
+    local best,chosen
+    for _,row in ipairs(rows)do
+        local candidate=row[me.style]
+        if candidate and row.crouch==crouch and (not window or row[3]<=window)then
+            for _,box in ipairs(row[5])do
+                furthest=math.max(furthest,box[2])
+                if not best or row[3]<best[3]then
+                    for _,hurt in ipairs(boxes.hurt)do
+                        if overlaps(box,hurt,me)then
+                            best,chosen=row,candidate;break
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return chosen,best and best[3],gap>furthest and furthest>0
+end
+return M
