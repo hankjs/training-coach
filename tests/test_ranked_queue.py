@@ -1,9 +1,11 @@
 """Offline queue fixtures with actual relative replay hrefs and a read-only DB."""
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
+from threading import Event
 import unittest
 from unittest.mock import patch
 
@@ -141,6 +143,80 @@ class RankedQueueTests(unittest.TestCase):
             # Omitting the caller's cache is the independent full-parse path.
             self.assertEqual(build_queue(self.root), [url(OTHER)])
             self.assertEqual(parse.call_count, 3)
+
+    def test_preparse_snapshot_is_closed_and_warms_only_new_verified_sources(self):
+        anchor = self.page(ANCHOR, [group([game(ANCHOR), game(OTHER)])], ready=True)
+        original = anchor.read_bytes()
+        changed = self.page('CHANGED01', [group([game('CHANGED01'), game(OTHER)])])
+        changed.write_text('<html></html>')
+        ladder = self.root / 'ranks.json'
+        ladder.write_text(json.dumps({'fighterId': '1000000001',
+                                     'ladderPositions': {'characters': [{'characterId': 32, 'rank': 2}]}}))
+        self.store.ingest_ranking(ladder, 'https://sfstats.app/players/player-a-1000000001')
+        cache = {}
+        connections = []
+        connect = sqlite3.connect
+        read_local = ranked_queue.read_local
+
+        def opened(*args, **kwargs):
+            db = connect(*args, **kwargs)
+            connections.append(db)
+            return db
+
+        def read(path):
+            self.assertEqual(len(connections), 1)
+            with self.assertRaises(sqlite3.ProgrammingError):
+                connections[0].execute('SELECT 1')
+            return read_local(path)
+
+        before = self.db_path.read_bytes()
+        with (patch.object(ranked_queue.sqlite3, 'connect', side_effect=opened),
+              patch.object(ranked_queue, 'read_local', side_effect=read) as reader):
+            self.assertEqual(ranked_queue.preparse_sources(self.root, cache), 1)
+            self.assertEqual({call.args[0] for call in reader.call_args_list}, {anchor.resolve(), changed.resolve()})
+        self.assertEqual(self.db_path.read_bytes(), before)
+        self.assertEqual(set(cache), {source_id(original)})
+        with patch.object(ranked_queue, 'parse_source', wraps=ranked_queue.parse_source) as parse:
+            self.assertEqual(build_queue(self.root, parse_cache=cache), [url(OTHER)])
+            parse.assert_not_called()
+            extra = self.page('ANCHOR002', [group([game('ANCHOR002'), game(OTHER, availability='old')])])
+            self.assertEqual(ranked_queue.preparse_sources(self.root, cache), 1)
+            self.assertEqual(set(cache), {source_id(original), source_id(extra.read_bytes())})
+            parse.assert_called_once()
+            self.assertEqual(ranked_queue.preparse_sources(self.root, cache), 0)
+            self.assertEqual(build_queue(self.root, parse_cache=cache), [])
+            extra.unlink()
+            self.assertEqual(build_queue(self.root, parse_cache=cache), [url(OTHER)])
+            anchor.write_text('<html></html>')
+            self.assertEqual(build_queue(self.root, parse_cache=cache), [])
+            parse.assert_called_once()
+
+    def test_preparse_cancellation_before_snapshot_and_after_source_read(self):
+        self.page(ANCHOR, [group([game(ANCHOR), game(OTHER)])])
+        self.page('ANCHOR002', [group([game('ANCHOR002'), game(OTHER)])])
+        cache = {}
+        stop = Event()
+        stop.set()
+        with patch.object(ranked_queue.sqlite3, 'connect') as connect:
+            self.assertEqual(ranked_queue.preparse_sources(self.root, cache, stop), 0)
+            connect.assert_not_called()
+        stop.clear()
+        read_local = ranked_queue.read_local
+
+        def cancel_after_read(path):
+            payload = read_local(path)
+            stop.set()
+            return payload
+
+        with (patch.object(ranked_queue, 'read_local', side_effect=cancel_after_read) as reader,
+              patch.object(ranked_queue, 'parse_source', wraps=ranked_queue.parse_source) as parse):
+            self.assertEqual(ranked_queue.preparse_sources(self.root, cache, stop), 0)
+            reader.assert_called_once()
+            parse.assert_not_called()
+        self.assertEqual(cache, {})
+        stop.clear()
+        self.assertEqual(ranked_queue.preparse_sources(self.root, cache, stop), 2)
+        self.assertEqual(len(cache), 2)
 
     def test_missing_or_changed_saved_source_cannot_seed_queue(self):
         raw_page = self.page(ANCHOR, [group([game(ANCHOR), game(OTHER)])])

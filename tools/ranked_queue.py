@@ -7,6 +7,7 @@ Cached pages without an indexed report remain pending for offline restoration.
 
 import argparse
 from collections import Counter, defaultdict
+from contextlib import closing
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -58,18 +59,10 @@ class ReadOnlyStore(RankedStore):
             if row is None:
                 self.validity[sha] = False
                 return False
-            path = Path(row['path'])
-            try:
-                payload = read_local(path)
-                valid = source_id(payload) == sha
-            except (OSError, ValueError):
-                valid = False
-            self.validity[sha] = valid
-            if (valid and is_replay_source(row) and sha not in self.parse_cache):
-                try:
-                    self.parse_cache[sha] = parse_source(payload)
-                except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
-                    self.parse_cache[sha] = None
+            payload = verified_source(row)
+            self.validity[sha] = payload is not None
+            if payload is not None and is_replay_source(row):
+                cache_source(self.parse_cache, sha, payload)
         return self.validity[sha]
 
     def replay_source(self, source):
@@ -97,6 +90,24 @@ def is_replay_source(source):
             and (not source['url'] or source_replay_id(source['url']) is not None))
 
 
+def verified_source(source):
+    try:
+        payload = read_local(Path(source['path']))
+        if source_id(payload) == source['sha256']:
+            return payload
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def cache_source(parse_cache, sha, payload):
+    if sha not in parse_cache:
+        try:
+            parse_cache[sha] = parse_source(payload)
+        except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+            parse_cache[sha] = None
+
+
 def parse_source(payload):
     """Retain only fields used by eligibility checks, not the large replay report."""
     _, matches, ranks = page_rows(payload)
@@ -111,6 +122,42 @@ def parse_source(payload):
         groups.append({'a': {'fighterId': group['a'].get('fighterId')},
                        'b': {'fighterId': group['b'].get('fighterId')}, 'games': games})
     return ParsedSource(SourceHTML(payload).canonical, matches, ranks, groups)
+
+
+def preparse_sources(folder, parse_cache, stop=None):
+    """Warm a caller-owned cache from a short read-only snapshot of sources.
+
+    The caller must join the warming thread before sharing the cache with a queue
+    build. Cancellation is checked between files and after reading each source.
+    The queue independently verifies all source hashes when it uses the cache.
+    """
+    if stop is not None and stop.is_set():
+        return 0
+    database = Path(folder).resolve() / DB_NAME
+    if not database.is_file():
+        raise ValueError(f'Ranked database does not exist: {database}')
+    try:
+        with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True, timeout=1)) as db:
+            db.row_factory = sqlite3.Row
+            sources = db.execute('SELECT sha256,path,url FROM sources ORDER BY sha256').fetchall()
+    except sqlite3.OperationalError as exc:
+        if getattr(exc, 'sqlite_errorcode', None) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            return 0
+        raise
+    added = 0
+    for source in sources:
+        if stop is not None and stop.is_set():
+            break
+        sha = source['sha256']
+        if sha in parse_cache or not is_replay_source(source):
+            continue
+        payload = verified_source(source)
+        if stop is not None and stop.is_set():
+            break
+        if payload is not None:
+            cache_source(parse_cache, sha, payload)
+            added += 1
+    return added
 
 
 def exact_url(game):
