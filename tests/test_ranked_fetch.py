@@ -1,0 +1,324 @@
+"""Synthetic network substitutes and isolated ranked databases."""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+from urllib.error import HTTPError
+
+from tools.archive_io import digest
+from tools.ranked_fetch import FetchFailure, NoRedirect, download_page, fetch_replays, replay_id
+from tools.ranked_store import RankedStore
+
+
+ID = 'ABCD12345'
+OTHER_ID = 'WXYZ98765'
+URL = f'https://sfstats.app/replays/synthetic-vs-player-{ID}'
+ALIAS_URL = f'https://sfstats.app/replays/%E3%81%82-vs-player-{ID}'
+
+
+def source_page(report_id=ID, *, ready=True, match_id=ID, partial=False, rank=2, action=1):
+    match = {'battleTypeId': 1, 'a': {'fighterId': '100001', 'characterId': 32,
+            'accolades': [{'kind': 'ladder-character', 'characterId': 32, 'rank': rank}]},
+            'b': {'fighterId': '100002', 'characterId': 10},
+            'games': [{'replayId': match_id, 'aCharacterId': 32, 'bCharacterId': 10,
+                       'rounds': 2, 'availability': 'available'}]}
+    content = [match]
+    if ready:
+        content.append({'replayId': report_id, 'analysis': {'status': 'ready', 'report': {
+            'kind': 'sfstats-replay-review', 'schemaVersion': 1, 'replayId': report_id,
+            'timing': 'estimated-60fps', 'sampleCount': 20, 'truncated': partial,
+            'actions': {'semantics': 'observed-action-ids', 'events': [],
+                        'characters': {'1': 32, '2': 10}},
+            'inputs': {'semantics': 'observed-input-transitions', 'events': []},
+            'timeline': {'version': 1, 'truncated': False,
+                         'available': {'simFrames': True, 'inputs': True},
+                         'rounds': [{'round': 0, 'startFrame': 1, 'endFrame': 10},
+                                    {'round': 1, 'startFrame': 21, 'endFrame': 30}],
+                         'players': [{'player': side, 'actions': [[1, action, 32]],
+                                      'inputs': [[1, 0], [21, 16]]} for side in (1, 2)]}
+        }}})
+    flight = 'a:' + json.dumps(content) + '\n'
+    return ('<script>self.__next_f.push(' + json.dumps([1, flight]) + ')</script>').encode()
+
+
+class RankedFetchTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.db = self.root / 'ranked.sqlite3'
+        with RankedStore(self.db):
+            pass
+        self.payload = source_page()
+        self.download = Mock(return_value=self.payload)
+
+    def fetch(self, *urls, **kwargs):
+        return fetch_replays(self.root, urls or [URL], downloader=self.download, **kwargs)
+
+    def counts(self):
+        with RankedStore(self.db) as store:
+            return {name: store.db.execute(f'SELECT count(*) FROM {name}').fetchone()[0]
+                    for name in ('replays', 'reports', 'sources', 'metadata')}
+
+    def test_repeat_and_alias_have_one_verified_public_report(self):
+        first = self.fetch(URL, ALIAS_URL, URL)
+        self.assertEqual(len(first), 1)
+        self.assertEqual(first[0]['status'], 'imported')
+        self.assertTrue(first[0]['report']['can_reuse'])
+        self.assertEqual(first[0]['report']['source_sha256'], digest(self.payload))
+        self.assertEqual(self.fetch(ALIAS_URL)[0]['status'], 'reused')
+        self.download.assert_called_once_with(URL)
+        self.assertEqual(self.counts(), {'replays': 1, 'reports': 1, 'sources': 1, 'metadata': 1})
+        with RankedStore(self.db) as store:
+            progress = store.progress([32])
+        self.assertEqual(progress['characters']['ingrid']['qualified_source_matches'], 1)
+        result = subprocess.run([sys.executable, '-m', 'tools.ranked_fetch', str(self.root), ALIAS_URL],
+                                check=True, capture_output=True, text=True)
+        self.assertEqual(json.loads(result.stdout)[0]['status'], 'reused')
+
+    def test_existing_report_from_another_source_reused_by_id(self):
+        path = self.root / 'existing.html'
+        path.write_bytes(self.payload)
+        with RankedStore(self.db) as store:
+            store.ingest_report(path, ALIAS_URL)
+        result = self.fetch(URL)[0]
+        self.assertEqual(result['status'], 'reused')
+        self.assertEqual(result['report']['local_path'], str(path.resolve()))
+        self.download.assert_not_called()
+        with RankedStore(self.db) as store:
+            progress = store.progress([32])
+        self.assertEqual(progress['characters']['ingrid']['qualified_source_matches'], 1)
+        self.assertEqual(self.fetch()[0]['status'], 'reused')
+        self.assertEqual(self.counts()['metadata'], 1)
+
+    def test_page_cache_can_restore_missing_report_without_network(self):
+        self.fetch()
+        with RankedStore(self.db) as store:
+            with store.db:
+                store.db.execute('DELETE FROM reports')
+        restored = self.fetch(ALIAS_URL)[0]
+        self.assertEqual(restored['status'], 'restored_cache')
+        self.assertEqual(restored['report']['source_url'], URL)
+        self.assertTrue(restored['report']['can_reuse'])
+        self.download.assert_called_once()
+
+    def test_changed_page_hash_causes_repair_and_revalidation(self):
+        first = self.fetch()[0]
+        path = Path(first['report']['local_path'])
+        path.write_bytes(b'corrupt cache page')
+        with RankedStore(self.db) as store:
+            self.assertFalse(store.reuse(ID)['can_reuse'])
+        second = self.fetch()[0]
+        self.assertEqual(second['status'], 'imported')
+        self.assertEqual(second['report']['source_sha256'], digest(self.payload))
+        self.assertEqual(path.read_bytes(), self.payload)
+        self.assertEqual(self.fetch()[0]['status'], 'reused')
+        self.assertEqual(self.download.call_count, 2)
+        self.assertEqual(self.counts()['reports'], 1)
+
+    def test_wrong_report_id_never_indexes_any_page_or_report(self):
+        self.download.return_value = source_page(OTHER_ID)
+        result = self.fetch()[0]
+        self.assertEqual(result['status'], 'failed')
+        self.assertIn(OTHER_ID, result['failure']['reason'])
+        self.assertIn(ID, result['failure']['reason'])
+        self.assertEqual(self.counts(), {'replays': 0, 'reports': 0, 'sources': 0, 'metadata': 0})
+        self.assertEqual(list((self.root / 'fetch-cache' / 'pages').iterdir()), [])
+        self.assertEqual(self.fetch(ALIAS_URL)[0]['status'], 'cached_failure')
+        self.download.assert_called_once()
+        self.download.return_value = self.payload
+        self.assertEqual(self.fetch(ALIAS_URL, retry_failed=True)[0]['status'], 'imported')
+        self.assertEqual(self.counts()['reports'], 1)
+
+    def test_invalid_page_metadata_does_not_stop_batch_or_poison_cache(self):
+        other_url = f'https://sfstats.app/replays/another-vs-player-{OTHER_ID}'
+        self.download.side_effect = [source_page(rank=10 ** 30),
+                                     source_page(OTHER_ID, match_id=OTHER_ID)]
+        results = self.fetch(URL, other_url)
+        self.assertEqual([result['status'] for result in results], ['failed', 'imported'])
+        self.assertIn('rank', results[0]['failure']['reason'])
+        self.assertEqual(self.counts()['reports'], 1)
+        self.assertEqual(self.fetch()[0]['status'], 'cached_failure')
+        self.assertEqual(self.download.call_count, 2)
+        self.download.side_effect = None
+        self.assertEqual(self.fetch(retry_failed=True)[0]['status'], 'imported')
+        self.assertEqual(self.counts()['reports'], 2)
+
+    def test_partial_report_is_preserved_until_explicit_upgrade(self):
+        self.download.return_value = source_page(partial=True)
+        partial = self.fetch()[0]
+        self.assertEqual(partial['status'], 'partial')
+        self.assertEqual(partial['disposition'], 'imported')
+        self.assertEqual(self.fetch(ALIAS_URL)[0]['status'], 'partial')
+        self.download.assert_called_once()
+        self.download.return_value = self.payload
+        complete = self.fetch(retry_failed=True)[0]
+        self.assertEqual(complete['status'], 'imported')
+        self.assertFalse(complete['report']['needs_complete_report'])
+        self.assertEqual(self.download.call_count, 2)
+
+    def test_complete_cached_page_upgrades_an_existing_partial_report(self):
+        self.fetch()
+        partial_source = self.root / 'partial.html'
+        partial_source.write_bytes(source_page(partial=True))
+        with RankedStore(self.db) as store:
+            with store.db:
+                store.db.execute('DELETE FROM reports')
+            store.ingest_report(partial_source, ALIAS_URL)
+        complete = self.fetch()[0]
+        self.assertEqual(complete['status'], 'restored_cache')
+        self.assertFalse(complete['report']['needs_complete_report'])
+        self.download.assert_called_once()
+
+    def test_conflicting_complete_reports_require_review(self):
+        self.fetch()
+        second = self.root / 'second.html'
+        second.write_bytes(source_page(action=9))
+        with RankedStore(self.db) as store:
+            self.assertTrue(store.ingest_report(second, ALIAS_URL)['needs_review'])
+        result = self.fetch(retry_failed=True)[0]
+        self.assertEqual(result['status'], 'needs_review')
+        self.assertTrue(result['report']['can_reuse'])
+        self.download.assert_called_once()
+
+    def test_failures_survive_reopen_and_explicit_retry_rechecks(self):
+        self.download.side_effect = FetchFailure('HTTP 403: Forbidden')
+        first = self.fetch()[0]
+        self.assertEqual(first['status'], 'failed')
+        self.assertEqual(first['failure']['reason'], 'HTTP 403: Forbidden')
+        self.assertEqual(self.fetch()[0]['status'], 'cached_failure')
+        result = subprocess.run([sys.executable, '-m', 'tools.ranked_fetch', str(self.root), URL],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(json.loads(result.stdout)[0]['status'], 'cached_failure')
+        self.download.assert_called_once()
+
+        self.download.side_effect = None
+        self.download.return_value = source_page(ready=False)
+        second = self.fetch(retry_failed=True)[0]
+        self.assertEqual(second['status'], 'failed')
+        self.assertIn('No ready SFStats replay report', second['failure']['reason'])
+        self.assertEqual(self.counts()['replays'], 0)
+        self.assertEqual(self.fetch(ALIAS_URL)[0]['status'], 'cached_failure')
+        self.assertEqual(self.download.call_count, 2)
+
+        self.download.return_value = self.payload
+        self.assertEqual(self.fetch(retry_failed=True)[0]['status'], 'imported')
+        self.assertEqual(self.fetch()[0]['status'], 'reused')
+        self.assertEqual(self.download.call_count, 3)
+
+    def test_invalid_links_rejected_before_any_download(self):
+        for url in (
+                URL.replace('https:', 'http:'), URL.replace('sfstats.app', 'other.example'),
+                URL.replace('sfstats.app', 'sfstats.app:443'),
+                URL.replace('sfstats.app', 'sfstats.app@other.example'),
+                URL + '?request=true', URL + '#frame', URL + '/', URL + '\n',
+                f'https://sfstats.app/replays/{ID}', URL.replace(ID, 'ABC123'),
+                URL.replace('synthetic', '%2fqueue'), URL.replace('synthetic', '%5cqueue'),
+                URL.replace('synthetic', '%FF'), URL.replace('synthetic', '%252f')):
+            with self.subTest(url=url), self.assertRaises(FetchFailure):
+                self.fetch(URL, url)
+        self.assertEqual(replay_id(ALIAS_URL), ID)
+        self.download.assert_not_called()
+        self.assertFalse((self.root / 'fetch-cache').exists())
+
+    def test_cross_process_fetch_is_serialized(self):
+        calls = self.root / 'calls.log'
+        fixture = self.root / 'fixture.html'
+        fixture.write_bytes(self.payload)
+        script = r'''
+import json
+from pathlib import Path
+import sys
+import time
+from tools.ranked_fetch import fetch_replays
+root, url, fixture, calls = sys.argv[1:]
+def fake_download(_):
+    with open(calls, 'a') as stream:
+        stream.write('download\n')
+    time.sleep(0.15)
+    return Path(fixture).read_bytes()
+print(json.dumps(fetch_replays(root, [url], downloader=fake_download)))
+'''
+        workers = [subprocess.Popen([sys.executable, '-c', script, str(self.root), url,
+                                     str(fixture), str(calls)],
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                   for url in (URL, ALIAS_URL)]
+        statuses = []
+        try:
+            for worker in workers:
+                stdout, stderr = worker.communicate(timeout=15)
+                self.assertEqual(worker.returncode, 0, stderr)
+                statuses.append(json.loads(stdout)[0]['status'])
+        finally:
+            for worker in workers:
+                if worker.poll() is None:
+                    worker.kill()
+                    worker.communicate()
+        self.assertCountEqual(statuses, ['imported', 'reused'])
+        self.assertEqual(calls.read_text().splitlines(), ['download'])
+
+
+class RankedDownloadTests(unittest.TestCase):
+    def response(self, *, url=URL, length=None, payload=b'page'):
+        response = Mock()
+        response.status = 200
+        response.headers = {} if length is None else {'Content-Length': str(length)}
+        response.geturl.return_value = url
+        response.read.return_value = payload
+        context = Mock()
+        context.__enter__ = Mock(return_value=response)
+        context.__exit__ = Mock(return_value=False)
+        opener = Mock()
+        opener.open.return_value = context
+        return opener, response
+
+    def test_exact_public_get_with_no_redirect_handler(self):
+        opener, response = self.response(length=4)
+        with patch('tools.ranked_fetch.build_opener', return_value=opener) as build:
+            self.assertEqual(download_page(URL), b'page')
+        handler = build.call_args.args[0]
+        self.assertIsInstance(handler, NoRedirect)
+        self.assertIsNone(handler.redirect_request(None, None, 302, None, None, ALIAS_URL))
+        self.assertEqual(opener.open.call_args.args[0].get_method(), 'GET')
+        self.assertEqual(opener.open.call_args.args[0].full_url, URL)
+        response.read.assert_called_once_with(32 * 1024 * 1024 + 1)
+
+    def test_no_redirect_or_oversized_or_incomplete_body(self):
+        opener, response = self.response(url=ALIAS_URL)
+        with patch('tools.ranked_fetch.build_opener', return_value=opener), self.assertRaises(FetchFailure):
+            download_page(URL)
+        response.read.assert_not_called()
+        opener, response = self.response(length=9)
+        with patch('tools.ranked_fetch.MAX_BYTES', 8), patch(
+                'tools.ranked_fetch.build_opener', return_value=opener), self.assertRaises(FetchFailure):
+            download_page(URL)
+        response.read.assert_not_called()
+        opener, response = self.response(payload=b'x' * 9)
+        with patch('tools.ranked_fetch.MAX_BYTES', 8), patch(
+                'tools.ranked_fetch.build_opener', return_value=opener), self.assertRaises(FetchFailure):
+            download_page(URL)
+        response.read.assert_called_once_with(9)
+        opener, response = self.response(length=5, payload=b'page')
+        with patch('tools.ranked_fetch.build_opener', return_value=opener), self.assertRaises(FetchFailure):
+            download_page(URL)
+        opener, response = self.response(length='9' * 4500)
+        with patch('tools.ranked_fetch.build_opener', return_value=opener), self.assertRaises(FetchFailure):
+            download_page(URL)
+        response.read.assert_not_called()
+
+    def test_http_error_remains_failure(self):
+        opener = Mock()
+        opener.open.side_effect = HTTPError(URL, 403, 'Forbidden', {}, None)
+        with patch('tools.ranked_fetch.build_opener', return_value=opener), self.assertRaisesRegex(
+                FetchFailure, 'HTTP 403'):
+            download_page(URL)
+        opener.open.assert_called_once()
+
+
+if __name__ == '__main__':
+    unittest.main()
