@@ -195,7 +195,7 @@ def clips(document, assignments):
             'counts': dict(stats), 'discrepancies': discrepancies}, result
 
 
-def run(root):
+def selected_tracks(root):
     ranked = root / 'ranked'
     database = ranked / 'ranked.sqlite3'
     require(database.is_file(), 'missing ranked database')
@@ -207,12 +207,42 @@ def run(root):
             require(len(assigned) == 1, 'invalid ranked account assignment')
             for account, side in assigned.items():
                 refs[rid].append({'character': character, 'account': account, 'side': side})
+        expected = {row[0] for row in db.execute('SELECT replay_id FROM ranked_tracks')}
         tracks = db.execute('''SELECT t.replay_id,t.source_sha,t.parser_sha,t.payload_sha,t.observations_zlib,
                 s.path,s.url,s.received_utc,r.source_sha256,r.row_json
                 FROM ranked_tracks t JOIN sources s ON s.sha256=t.source_sha
                 JOIN reports r ON r.replay_id=t.replay_id ORDER BY t.replay_id''').fetchall()
-    require(set(refs) == {row[0] for row in tracks}, 'ranked references and tracks differ')
+    require(len(tracks) == len(expected) and set(refs) == expected == {row[0] for row in tracks}, 'ranked references and tracks differ')
     parser_sha = digest(Path(import_sfstats.__file__).read_bytes())
+    return refs, tracks, parser_sha
+
+
+def checked_track(row, assignments, parser_sha):
+    rid, sha, version, payload_sha, payload, path, url, received, report_sha, report_row = row
+    report = json.loads(report_row)
+    require(sha == report_sha and report['source_complete'] and not report.get('conflicting_source_hashes'),
+            'selected report no longer complete')
+    require(digest(payload) == payload_sha, 'stored track hash mismatch')
+    doc = json.loads(zlib.decompress(payload))
+    # Revalidate the original bytes and parser provenance, as
+    # materialize() does before consuming a cached trajectory.
+    raw = read_local(Path(path))
+    require(digest(raw) == sha and doc['source']['sha256'] == sha and doc['identity']['replay_id'] == rid,
+            'source or replay hash mismatch')
+    checked_url = urlsplit(url)._replace(query='', fragment='').geturl() if url else None
+    require(version == digest(encode([parser_sha, checked_url, received]).encode()),
+            'stored parser version mismatch')
+    for ref in assignments:
+        side = ref['side']
+        if side is not None:
+            require(integer(side) in (1, 2) and SFSTATS_CHARACTERS[doc['identity']['players'][side - 1]['source_character_id']]
+                    == ref['character'], 'account side/character conflict')
+    return doc, raw
+
+
+def run(root):
+    ranked = root / 'ranked'
+    refs, tracks, parser_sha = selected_tracks(root)
     audit = {'schema': SCHEMA, 'scope': 'selected ranked tracks; source observations only',
              'source_clock_scope': 'capture = report frame + first-round capture start; video seconds estimated from source fps and offset',
              'state_scope': 'source rows with their observation indices; no interpolation or native conversion',
@@ -227,26 +257,10 @@ def run(root):
         temporary = Path(temp.name)
     try:
         with temporary.open('wb') as stream, gzip.GzipFile(fileobj=stream, mode='wb', mtime=0, filename='') as zipped:
-            for rid, sha, version, payload_sha, payload, path, url, received, report_sha, report_row in tracks:
+            for row in tracks:
+                rid, sha, _, payload_sha, _, path, *_ = row
                 try:
-                    report = json.loads(report_row)
-                    require(sha == report_sha and report['source_complete'] and not report.get('conflicting_source_hashes'),
-                            'selected report no longer complete')
-                    require(digest(payload) == payload_sha, 'stored track hash mismatch')
-                    doc = json.loads(zlib.decompress(payload))
-                    # Revalidate the original bytes and parser provenance, as
-                    # materialize() does before consuming a cached trajectory.
-                    raw = read_local(Path(path))
-                    require(digest(raw) == sha and doc['source']['sha256'] == sha and doc['identity']['replay_id'] == rid,
-                            'source or replay hash mismatch')
-                    checked_url = urlsplit(url)._replace(query='', fragment='').geturl() if url else None
-                    require(version == digest(encode([parser_sha, checked_url, received]).encode()),
-                            'stored parser version mismatch')
-                    for ref in refs[rid]:
-                        side = ref['side']
-                        if side is not None:
-                            require(side in (1, 2) and SFSTATS_CHARACTERS[doc['identity']['players'][side - 1]['source_character_id']]
-                                    == ref['character'], 'account side/character conflict')
+                    doc, _ = checked_track(row, refs[rid], parser_sha)
                     summary, replay_clips = clips(doc, refs[rid])
                     summary.update(source_sha256=sha, track_sha256=payload_sha, source_path=path)
                 except (OSError, ValueError, TypeError, KeyError, IndexError, zlib.error) as exc:
