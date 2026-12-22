@@ -62,10 +62,9 @@ class _Requests:
             raise
 
 
-def _cached(store, cache, stats):
-    """Consume queued pages. A verified matching source and candidate need no reparse."""
-    fetch._recover_pages(cache)
-    for path in sorted(cache.glob('*.json')):
+def _cached(store, cache, stats, paths):
+    """Consume only the pre-download snapshot, never a worker's new manifest."""
+    for path in paths:
         replay = path.stem
         if not re.fullmatch(r'[A-Z0-9]{9}', replay):
             continue
@@ -95,7 +94,7 @@ def _collect(store, cache, links, requester, workers, retry_failed):
     with ThreadPoolExecutor(max_workers=workers) as pool:
         pending = {}
         try:
-            for replay, url in links.items():
+            for replay, url in links:
                 result, job = fetch._prepare(store, cache, replay, retry_failed, False)
                 if result:
                     yield result, url
@@ -157,37 +156,54 @@ def run(root, urls=(), *, url_files=(), offline=False, workers=fetch.DEFAULT_WOR
     with (cache / 'fetch.lock').open('a+b') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         with fetch.open_store(folder) as store:
-            for result, url in _cached(store, cache, cache_stats):
-                cache_stats[result['status']] += 1
-                record(result, url)
-                # Don't immediately repeat an import failure via a sibling or seed.
-                # A cache miss can still be repaired from a verified URL.
-                if result['status'] != 'cache_miss' and not (retry_failed and result['status'] == 'partial'):
-                    seen.add(result['replay_id'])
-            stage = 'seeds'
-            links = {key: url for key, url in seeds.items() if key not in seen}
-            while not offline and not requester.stop.is_set():
-                if not links:
-                    stage = 'siblings'
-                    links = {}
-                    # build_queue holds a read transaction through its scan.
-                    # Avoid blocking a simultaneous SQLite refresh commit.
-                    with fetch.index_lock(folder):
-                        discovered = ranked_queue.build_queue(folder, character_ids=names, order='diversity')
-                    for url in discovered:
-                        replay = fetch.replay_id(url)
-                        if replay not in seen:
-                            links.setdefault(replay, url)
-                    if not links:
-                        break
-                seen.update(links)
+            fetch._recover_pages(cache)
+            history = sorted(cache.glob('*.json'))
+
+            def seed_jobs():
+                # Submit only new IDs before the expensive historical checks.
+                # _collect keeps downloading while this thread imports old pages.
+                if seeds:
+                    existing = {path.stem for path in history}
+                    existing.update(row[0] for row in store.db.execute('SELECT replay_id FROM reports'))
+                    for replay, url in seeds.items():
+                        if replay not in existing:
+                            seen.add(replay)
+                            yield replay, url
+                for result, url in _cached(store, cache, cache_stats, history):
+                    cache_stats[result['status']] += 1
+                    record(result, url)
+                    # Don't repeat import failures. A seed can repair a cache miss.
+                    if result['status'] != 'cache_miss' and not (retry_failed and result['status'] == 'partial'):
+                        seen.add(result['replay_id'])
+                for replay, url in seeds.items():
+                    if replay not in seen:
+                        seen.add(replay)
+                        yield replay, url
+
+            def collect(stage, jobs):
                 batch = Counter()
-                for result, url in _collect(store, cache, links, requester, workers,
+                for result, url in _collect(store, cache, jobs, requester, workers,
                                             retry_failed and stage == 'seeds'):
                     batch[result['status']] += 1
                     record(result, url)
-                passes.append({'stage': stage, 'statuses': dict(batch)})
+                if batch:
+                    passes.append({'stage': stage, 'statuses': dict(batch)})
+
+            collect('seeds', seed_jobs())
+            while not offline and not requester.stop.is_set():
                 links = {}
+                # build_queue holds a read transaction through its scan.
+                # Avoid blocking a simultaneous SQLite refresh commit.
+                with fetch.index_lock(folder):
+                    discovered = ranked_queue.build_queue(folder, character_ids=names, order='diversity')
+                for url in discovered:
+                    replay = fetch.replay_id(url)
+                    if replay not in seen:
+                        links.setdefault(replay, url)
+                if not links:
+                    break
+                seen.update(links)
+                collect('siblings', links.items())
         progress = ranked_tracks.refresh(root)
     return {'offline': offline, 'seeds': len(seeds), 'requests': requester.sent,
             'rate_limited': requester.stop.is_set(), 'cache': dict(cache_stats),

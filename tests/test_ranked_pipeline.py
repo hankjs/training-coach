@@ -56,6 +56,84 @@ class RankedPipelineTests(unittest.TestCase):
     def cache(self, rid, *siblings):
         fetch_replays(self.folder, [url(rid)], download_only=True, downloader=lambda _: page(rid, *siblings))
 
+    def test_new_seed_publishes_during_old_scan_without_being_rescanned(self):
+        self.cache(ANCHOR, OTHER)
+        cache = self.folder / 'fetch-cache'
+        history_started, published = Event(), Event()
+        read_record = pipeline.fetch.read_record
+        download_page = pipeline.fetch._download
+
+        def read(path, replay):
+            if replay == ANCHOR:
+                history_started.set()
+                self.assertTrue(published.wait(5), 'new download waited for old manifest validation')
+            return read_record(path, replay)
+
+        def download(link):
+            self.assertTrue(history_started.wait(5), 'old manifests waited for network completion')
+            return page(OTHER, ANCHOR)
+
+        def publish(*args):
+            result = download_page(*args)
+            self.assertTrue((cache / (OTHER + '.json')).exists())
+            published.set()
+            return result
+
+        self.download.side_effect = download
+        with patch.object(pipeline.fetch, 'read_record', read), patch.object(pipeline.fetch, '_download', publish):
+            result = self.inventory(url(ANCHOR), url(OTHER), url(OTHER, 'alias'))
+        self.download.assert_called_once_with(url(OTHER))
+        self.assertEqual(result['requests'], 1)
+        self.assertEqual(result['cache'], {'restored_cache': 1})
+        self.assertEqual(result['operation_counts'], {'restored_cache': 1, 'imported': 1})
+        self.assertEqual(result['passes'], [{'stage': 'seeds', 'statuses': {'imported': 1}}])
+        self.assertEqual(result['unique_stored_tracks'], 2)
+
+    def test_recover_pending_and_existing_report_before_retrying_old_seeds(self):
+        self.cache(ANCHOR)
+        cache = self.folder / 'fetch-cache'
+        (cache / (ANCHOR + '.json')).rename(cache / (ANCHOR + '.pending'))
+        path = self.root / 'other.html'
+        path.write_bytes(page(OTHER))
+        with RankedStore(self.database) as store:
+            store.ingest_report(path, url(OTHER))
+        self.download.side_effect = lambda _: page(LAST)
+        result = self.inventory(url(OTHER), url(ANCHOR), url(LAST), retry_failed=True)
+        self.download.assert_called_once_with(url(LAST))
+        self.assertEqual(result['cache'], {'restored_cache': 1})
+        self.assertEqual(result['passes'], [{'stage': 'seeds', 'statuses': {'imported': 1, 'reused': 1}}])
+        self.assertEqual(result['unique_stored_tracks'], 3)
+        self.assertTrue((cache / (ANCHOR + '.json')).exists())
+        self.assertFalse((cache / (ANCHOR + '.pending')).exists())
+
+    def test_new_seed_429_defers_old_retries_but_still_imports_history(self):
+        fetch_replays(self.folder, [url(ANCHOR)], download_only=True,
+                      downloader=lambda _: page(ANCHOR, partial=True))
+        fetch_replays(self.folder, [url(BROKEN)], download_only=True, downloader=lambda _: b'not ready')
+        self.cache(OTHER)
+        cache = self.folder / 'fetch-cache'
+        manifest = cache / (OTHER + '.json')
+        (cache / 'pages' / (json.loads(manifest.read_bytes())['sha256'] + '.html')).unlink()
+        previous = {key: (cache / (key + '.json')).read_bytes() for key in (ANCHOR, OTHER, BROKEN)}
+        self.download.side_effect = HTTPError(url(LAST), 429, 'Too Many Requests', {}, None)
+        seeds = (url(ANCHOR), url(BROKEN), url(OTHER), url(LAST))
+        result = self.inventory(*seeds, retry_failed=True, workers=1)
+        self.download.assert_called_once_with(url(LAST))
+        self.assertTrue(result['rate_limited'])
+        self.assertEqual(result['cache'], {'partial': 1, 'cached_failure': 1, 'cache_miss': 1})
+        self.assertEqual(result['passes'], [{'stage': 'seeds', 'statuses': {'failed': 1, 'deferred': 3}}])
+        self.assertEqual(result['requests'], 1)
+        self.assertEqual(result['unique_stored_tracks'], 0)
+        with RankedStore(self.database) as store:
+            self.assertEqual(store.reuse(ANCHOR)['status'], 'partial_source')
+        for key, payload in previous.items():
+            self.assertEqual((cache / (key + '.json')).read_bytes(), payload)
+        self.download.side_effect = lambda link: page(replay_id(link))
+        repaired = self.inventory(*seeds[:3], retry_failed=True)
+        self.assertEqual(repaired['requests'], 3)
+        self.assertEqual(repaired['issues'], [])
+        self.assertEqual(repaired['unique_stored_tracks'], 3)
+
     def test_multi_pass_exact_siblings_dedup_purchased_filter_and_refresh(self):
         self.cache(ANCHOR, OTHER)
         # Restricted links and unowned-only ranked matches never enter discovery.
