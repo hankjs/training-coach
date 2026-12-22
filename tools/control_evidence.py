@@ -84,22 +84,32 @@ def observe(data, build, sha):
                 clock=digest(encode(clock).encode()), body=digest(encode(shape).encode()))
 
 
+def summarize_recipe(rows):
+    """A repeated input route can have different observed motion and rectangles."""
+    if {r['wait'] for r in rows} != {16, 33}:
+        return None
+    if len({encode({k: v for k, v in r.items() if k not in ('sha', 'wait', 'body')}) for r in rows}) != 1:
+        return None
+    by_source = {r['sha']: r['body'] for r in rows}
+    if len(by_source) < 2 or len({(r['sha'], r['wait'], r['body']) for r in rows}) != len(by_source):
+        return None
+    one = {k: v for k, v in rows[0].items() if k not in ('sha', 'wait')}
+    one['sources'] = sorted(by_source)
+    one['body_by_source'] = dict(sorted(by_source.items()))
+    if len(set(by_source.values())) != 1:
+        one['body'] = None
+    return one
+
+
 def paired(rows, build):
     groups = defaultdict(list)
     for row in rows:
         groups[row['recipe']].append(row)
     stable = defaultdict(list)
     for group in groups.values():
-        if {r['wait'] for r in group} != {16, 33}:
-            continue
-        if len({encode({k:v for k,v in r.items() if k not in ('sha','wait')}) for r in group}) != 1:
-            continue
-        one = dict(group[0])
-        one['sources'] = sorted({r['sha'] for r in group})
-        if len(one['sources']) < 2:
-            continue
-        del one['sha'], one['wait']
-        stable[one['style']].append(one)
+        one = summarize_recipe(group)
+        if one:
+            stable[one['style']].append(one)
     result = []
     for c in stable['classic']:
         for m in stable['modern']:
@@ -108,7 +118,8 @@ def paired(rows, build):
             result.append(dict(character='ingrid', build=build, action_id=c['actions'][0],
                                classic=c['command'], modern=m['command'], observations=[c,m],
                                same_action_clock=c['clock']==m['clock'],
-                               same_actor_motion_and_boxes=c['body']==m['body'] and c['clock']==m['clock'],
+                               same_actor_motion_and_boxes=c['body'] is not None and c['body']==m['body']
+                               and c['clock']==m['clock'],
                                same_opponent=c['opponent']==m['opponent'],
                                scope='observed_actor_segment_only', damage_transfer_allowed=False))
     for c in stable['classic']:

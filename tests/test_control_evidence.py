@@ -1,5 +1,5 @@
 import unittest
-from tools.control_evidence import notation, paired, segment
+from tools.control_evidence import notation, paired, segment, summarize_recipe
 
 
 class EvidenceTest(unittest.TestCase):
@@ -44,13 +44,31 @@ class EvidenceTest(unittest.TestCase):
         self.assertFalse(row['same_opponent'])
         self.assertEqual([o['loss'] for o in row['observations']], [700,560])
 
-    def test_do_not_merge_hold_branch_or_unstable_pair(self):
+    def test_repeated_route_preserves_distinct_measured_bodies(self):
         rows = self.records()
         self.assertFalse(paired(rows[:-1], 'build'))
         rows[2]['body'] = 'box2'
-        self.assertFalse(paired(rows, 'build'))
+        row, = paired(rows, 'build')
+        self.assertTrue(row['same_action_clock'])
+        self.assertFalse(row['same_actor_motion_and_boxes'])
+        modern = row['observations'][1]
+        self.assertIsNone(modern['body'])
+        self.assertEqual(modern['body_by_source'], {'modern16': 'box2', 'modern33': 'box1'})
+        rows[0]['body'] = 'box2'
+        row, = paired(rows, 'build')
+        self.assertFalse(row['same_actor_motion_and_boxes'])
+        rows[0]['body'] = 'box1'
         rows[3]['body'] = 'box2'
         self.assertFalse(paired(rows, 'build')[0]['same_actor_motion_and_boxes'])
         for r in rows[2:]:
             r['actions'] = [904,901]
         self.assertFalse(paired(rows, 'build'))
+
+    def test_recipe_summary_requires_stable_nonbody_fields_and_distinct_sources(self):
+        rows = self.records()[:2]
+        self.assertEqual(summarize_recipe(rows)['body'], 'box1')
+        self.assertIsNone(summarize_recipe(rows[:1]))
+        self.assertIsNone(summarize_recipe([rows[0], dict(rows[1], clock='other')]))
+        self.assertIsNone(summarize_recipe([rows[0], dict(rows[1], loss=999)]))
+        self.assertIsNone(summarize_recipe([rows[0], dict(rows[1], actions=[906])]))
+        self.assertIsNone(summarize_recipe([rows[0], dict(rows[1], sha=rows[0]['sha'])]))

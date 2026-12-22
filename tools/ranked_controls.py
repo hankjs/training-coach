@@ -226,12 +226,12 @@ class ArchiveEvidence:
         return json.loads(payload), kind
 
     def special_observation(self, observation):
-        from .control_evidence import observe
+        from .control_evidence import observe, summarize_recipe
 
         sources = observation.get('sources') or []
         if len(set(sources)) < 2:
             return False
-        waits = set()
+        records = []
         for sha in sources:
             if sha not in self.special:
                 data, kind = self.read(sha)
@@ -239,11 +239,14 @@ class ArchiveEvidence:
             actual = self.special[sha]
             if not actual:
                 return False
-            waits.add(actual['wait'])
-            if any(actual.get(key) != observation.get(key) for key in
-                   ('style', 'command', 'recipe', 'slot', 'actions', 'clock', 'body', 'frames')):
-                return False
-        return waits == {16, 33}
+            records.append(actual)
+        summary = summarize_recipe(records)
+        if not summary:
+            return False
+        # Older summaries only recorded a single, stable body fingerprint.
+        if 'body_by_source' not in observation and summary['body'] is not None:
+            del summary['body_by_source']
+        return summary == observation
 
     def normal_observation(self, observation, character_id, action):
         from .normal_control_evidence import modern_notation, trace, validate_measure
@@ -325,6 +328,16 @@ class ArchiveEvidence:
             else:
                 if name != 'ingrid' or not all(self.special_observation(o) for o in observations):
                     return False
+                # Verify the pair's clock, geometry and conflict claims as well
+                # as each input. Legacy stable bodies omit only the per-source map.
+                from .control_evidence import paired
+                captures = [self.special[sha] for o in observations for sha in o['sources']]
+                candidates = paired(captures, self.build)
+                for candidate in candidates:
+                    for observed, supplied in zip(candidate['observations'], observations):
+                        if 'body_by_source' not in supplied and observed['body'] is not None:
+                            observed.pop('body_by_source')
+                return row in candidates
             if conflict:
                 return any(o['style'] == 'classic' and normalize_classic(o['command']) == classic
                            and o['actions'][0] != action and o['actions'] == row['observed_action_ids']

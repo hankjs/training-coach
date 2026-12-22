@@ -195,6 +195,31 @@ class ArchiveEvidenceTests(unittest.TestCase):
         self.verifier = ArchiveEvidence(self.root, catalog)
         self.verifier.build = 'B'
 
+    def test_unstable_boxes_retain_both_source_hashes(self):
+        from tools.control_evidence import summarize_recipe
+        records = [dict(recipe='tap', sha=str(i), wait=i, body='box'+str(i),
+                        actions=[945,953], clock='a') for i in (16,33)]
+        self.verifier.special.update({r['sha']:r for r in records})
+        row = summarize_recipe(records)
+        self.assertTrue(self.verifier.special_observation(row))
+        self.assertFalse(self.verifier.special_observation(dict(row, body='box16')))
+        row['body_by_source']['33'] = 'box16'
+        self.assertFalse(self.verifier.special_observation(row))
+        del row['body_by_source']
+        self.assertFalse(self.verifier.special_observation(row))
+
+    def test_recompute_pair_claims_from_both_sets_of_sources(self):
+        from tools.control_evidence import paired
+        records = [dict(recipe=style, style=style, command=cmd, sha=style+str(i),
+                        wait=i, actions=[904,900], body='box'+str(i), clock='a', opponent=10)
+                   for i in (16,33) for style, cmd in [('classic','236+LP'), ('modern','SP')]]
+        self.verifier.special.update({r['sha']:r for r in records})
+        row, = paired(records, 'B')
+        self.assertTrue(self.verifier(row))
+        self.assertFalse(self.verifier(dict(row, same_actor_motion_and_boxes=True)))
+        self.assertFalse(self.verifier(dict(row, damage_transfer_allowed=True)))
+        self.assertFalse(self.verifier(dict(row, same_action_clock=False)))
+
     def native_measure(self, origin, *, bad_walk=False, complete=True, kind='measure'):
         start = 5
         mask = 256
