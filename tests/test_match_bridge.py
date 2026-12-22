@@ -115,12 +115,34 @@ class MatchBridgeTests(unittest.TestCase):
             self.assertEqual(report['source_records'],1)
             self.assertEqual(report['positive_cases'],4)
             self.assertEqual(report['negative_cases'],3)
+            self.assertEqual(report['native_previous_positive_cases'],4)
+            self.assertEqual(report['native_previous_counts'],{'same_source_profile':4})
+            self.assertEqual(report['native_previous_negative_cases'],6)
             self.assertEqual(report['counts']['same_source_profile'],1)
             cases=report['records'][0]['cases']
             self.assertEqual([c['device'] for c in cases[:4]],[0,5,1,6])
             self.assertEqual([c['side'] for c in cases[:4]],[1,1,2,2])
             self.assertTrue(all(c['relative_masks']==[16,16,0] and c['delivered_masks']==[16,16,0] for c in cases[:4]))
-            self.assertTrue(all(c['profile_id'] is None and c['selection']=='no_measured_profile' for c in cases[4:]))
+            self.assertTrue(all(c['profile_id'] is None and c['selection']=='no_measured_profile' for c in cases[4:7]))
+            for base,current in zip(cases[:4],cases[7:11],strict=True):
+                self.assertEqual(current['case'],'native_previous_'+base['case'])
+                self.assertEqual(current['activation_source'],101)
+                self.assertEqual(current['first_response_source'],101)
+                self.assertEqual(current['previous_position_source'],100)
+                self.assertEqual(current['profile_id'],base['profile_id'])
+                self.assertEqual(current['delivered_masks'],base['delivered_masks'])
+                self.assertEqual(current['relative_masks'],base['relative_masks'])
+                self.assertEqual(current['simulated_previous_positions'][current['side']-1],{'x':0,'y':0})
+                self.assertEqual(current['observation_mode'],'simulated_native_pos_old')
+            for case in cases[11:]:
+                self.assertIsNone(case['profile_id'])
+                self.assertEqual(case['selection'],'no_measured_profile')
+                self.assertEqual(case['observation_mode'],'simulated_invalid_native_pos_old')
+                self.assertTrue(case['relative_masks'])
+            self.assertEqual(cases[11]['simulated_previous_positions'],[{'x':0,'y':0},{'y':0}])
+            self.assertEqual(cases[12]['simulated_previous_positions'],[{'x':1,'y':0},{}])
+            self.assertEqual(cases[-1]['activation_source'],101)
+            self.assertEqual(cases[-1]['simulated_previous_positions'],[{'x':1,'y':0},{'x':1.5,'y':0}])
 
 
 if __name__=='__main__':
