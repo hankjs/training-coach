@@ -300,6 +300,22 @@ test('disputed intersections stay in the audit but disappear from live timing fo
  eq(#p:projection(s,1,{dx=0}).displayed,1)
  pack.reach[1].uncertain={{1,600,-1}};assert(not Profiles.validate(pack))
 end)
+test('old packs retain raw 618 geometry but suppress disputed crouching Ken timing',function()
+ local p,s,pack=reach_fixture()
+ local m=pack.reach[1];m.build='steam-build:26450656';s.build_label=m.build
+ m.action=618;m.command='强';m.mask=256;m.sweep[1][1]=15;m.uncertain={{10,4,2.15450012}}
+ assert(p:reload())
+ local b=s.players[2];b.character=10;b.action_id=4;b.state_name='SIT';b.x=1.1423005676
+ local function show()return p:projection(s,1,{dx=0})end
+ eq(show().intersections[1].frame,15);eq(#show().displayed,0);assert(show().detail:find('实测有偏差'))
+ b.x=1.13;eq(#show().displayed,1)
+ b.x=1.1423005676;b.character=1;eq(#show().displayed,1)
+ b.character=10;b.action_id=5;eq(#show().displayed,1)
+ b.action_id=4;b.style='modern';eq(#show().displayed,1)
+ b.style='classic';m.build='steam-build:123';s.build_label=m.build;assert(p:reload())
+ eq(#show().displayed,1)
+ b.x=1.16;eq(#show().displayed,0)
+end)
 test('unconditional crouch exclusions keep the original intersection for audit',function()
  local traits=require('FootworkCoach/lesson_move_traits')
  assert(traits.analyze({notes={'Cannot hit crouching opponents'}}).misses_crouch)

@@ -497,7 +497,11 @@ function P:projection(s,side,motion,misses_crouch)
         if m.build==s.build_label then
             known=true
             local elapsed=first_overlap(m,x,hurt)
-            local disputed=false
+            -- Both D5 crouching Ken traces at 2.14230057 resolve on 16,
+            -- despite overlap on 15. Older packs warn only from 2.1545.
+            local disputed=m.build=='steam-build:26450656' and m.action==618
+                and b.character==10 and b.style=='classic' and b.action_id==4
+                and b.state_name=='SIT' and b.y==0 and distance>=2.14230057-.00001
             for _,v in ipairs(m.uncertain or{})do
                 if b.character==v[1]and b.action_id==v[2]and distance>=v[3]-.00001 then disputed=true end
             end
