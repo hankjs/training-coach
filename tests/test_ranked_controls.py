@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from tools import ranked_controls
 from tools.archive_io import digest
 from tools.ranked_controls import (ArchiveEvidence, classify_event, classic_matches, index_evidence, load_catalog,
                                    load_move_reference,
@@ -409,6 +410,76 @@ class MaterializeTests(unittest.TestCase):
         raw.write_text(json.dumps(value))
         self.store.ingest_page(page, URL)
         self.store.ingest_report(raw, URL)
+
+    def test_exact_mapping_keys_reuse_across_clocks_but_keep_every_event(self):
+        base = event(904, related=[904, 906])
+        variants = [base, dict(base, actionId=906), dict(base, actionIds=[906, 904]),
+                    dict(base, label='236+LP'), dict(base, labelConfidence='low'),
+                    dict(base, confidence='high'), dict(base, mechanic='hitstun'),
+                    dict(base, actionIds=[904, True]), dict(base, actionIds=[904, 1]),
+                    dict(base, actionIds=[904, 1.0]), dict(base, player=2)]
+        again = dict(base, id='later', frame=200, endFrame=220, seconds=3.25,
+                     round=1, detail={'link': 1}, outcome='hit')
+        self.add('FIRST', player('1000000001', 32, 1), player('1000000002', 32), [*variants, again])
+        self.add('SECOND', player('1000000003', 10, 2), player('1000000001', 32, 1),
+                 [base, dict(again, player=2)])
+        materialize_tracks(self.store, ['ingrid', 'ken'])
+        options = dict(catalog=command_catalog(), characters=['ingrid', 'ken'], reference=None)
+        with patch.object(ranked_controls, 'classify_event', wraps=classify_event) as classify:
+            result = materialize(self.source, self.output, **options)
+        # The second replay introduces a new character in classic mode. Its
+        # modern Ingrid side has the same mapping as the first replay's P2.
+        self.assertEqual(classify.call_count, len(variants)+1)
+        self.assertEqual(result['source_events'], len(variants)+3)
+        with closing(sqlite3.connect(self.output)) as db:
+            first = db.execute('''SELECT mapping_id,source_event_id,source_frame,source_end_frame,
+                source_seconds,source_round,source_detail,source_outcome FROM control_events
+                WHERE replay_id='FIRST' ORDER BY source_event_index''').fetchall()
+            self.assertEqual(first[0][0], first[-1][0])
+            self.assertEqual(first[-1][1:], ('later', 200, 220, 3.25, 1, '{"link":1}', 'hit'))
+        expected = self.output.read_bytes()
+        with patch.object(ranked_controls, 'EVENT_CACHE_LIMIT', 0):
+            self.assertEqual(materialize(self.source, self.output, **options), result)
+        self.assertEqual(self.output.read_bytes(), expected)
+
+    def test_lru_and_oversize_bypass_preserve_mapping_ids_and_evidence(self):
+        a, b, c = event(612, '5LK'), event(613, 'HK'), event()
+        oversized = event(label='长'*ranked_controls.EVENT_KEY_BYTES)
+        self.add('FIRST', player('1000000001', 32, 1), player('1000000002', 10),
+                 [a, b, a, c, a, b, oversized, oversized])
+        materialize_tracks(self.store, ['ingrid'])
+        evidence = dict(character='ingrid', classic='LK', action_id=612, modern='H')
+        options = dict(catalog=command_catalog(), characters=[32], reference=None,
+                       condition_evidence=[evidence], evidence_verifier=lambda _: True)
+        with (patch.object(ranked_controls, 'EVENT_CACHE_LIMIT', 2),
+              patch.object(ranked_controls, 'classify_event', wraps=classify_event) as classify):
+            result = materialize(self.source, self.output, **options)
+        self.assertEqual([call.args[0] for call in classify.call_args_list], [a, b, c, b, oversized, oversized])
+        self.assertEqual(result['unique_mappings'], 4)
+        self.assertEqual(result['verified_condition_evidence'], 1)
+        before = self.output.read_bytes()
+        self.assertEqual(materialize(self.source, self.output, **options), result)
+        self.assertEqual(before, self.output.read_bytes())
+
+    def test_rechecks_all_evidence_on_every_build_even_for_unused_commands(self):
+        self.add('FIRST', player('1000000001', 32, 1), player('1000000002', 10),
+                 [event(612, '5LK'), event(612, '5LK')])
+        materialize_tracks(self.store, ['ingrid'])
+        used = dict(character='ingrid', classic='LK', action_id=612, modern='H')
+        unused = dict(character='ingrid', classic='HK', action_id=613, modern='M')
+        checks = []
+        for verdict in (True, False):
+            def verify(row):
+                checks.append(row)
+                return verdict
+
+            with patch.object(ranked_controls, 'classify_event', wraps=classify_event) as classify:
+                result = materialize(self.source, self.output, catalog=command_catalog(), characters=[32],
+                                     condition_evidence=[used, unused], evidence_verifier=verify, reference=None)
+            self.assertEqual(classify.call_count, 1)
+            self.assertEqual(result['verified_condition_evidence'], int(verdict))
+            self.assertEqual(result['classifications'], {'dual_mode_candidate' if verdict else 'pending': 2})
+        self.assertEqual(checks, [used, unused, used, unused])
 
     def test_shared_track_both_purchased_sides_and_unpurchased_filter(self):
         self.add('FIRST', player('1000000001', 32, 1), player('1000000002', 10),

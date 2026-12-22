@@ -6,7 +6,7 @@ input sequence or equivalent outcome is certified by this index.
 """
 
 import argparse
-from collections import Counter, defaultdict
+from collections import Counter, OrderedDict, defaultdict
 import csv
 import json
 import os
@@ -24,6 +24,9 @@ from .roster_commands import CATALOG, _classify as classify_native_command
 
 
 BUTTON_ORDER = ('LP', 'MP', 'HP', 'LK', 'MK', 'HK')
+# Bound retained key bytes to 8 MiB even when a source has large labels or ID groups.
+EVENT_CACHE_LIMIT = 16_384
+EVENT_KEY_BYTES = 512
 CLASSIC_BUTTON = r'LP|MP|HP|LK|MK|HK|P{1,3}|K{1,3}|THROW|DI|DP|DRC'
 CLASSIC = re.compile(rf'(?P<prefix>>?(?:J\.)?)(?:(?P<motion>\[\d\]\d+|\d+)\+?)?'
                      rf'(?P<buttons>(?:{CLASSIC_BUTTON})(?:\+(?:{CLASSIC_BUTTON}))*)\Z')
@@ -592,10 +595,19 @@ def json_value(value):
     return value if value is None or isinstance(value, (str, int, float)) else encode(value)
 
 
-def store_mapping(db, mapping, cache):
+def event_key(event, character, source_mode):
+    """All event fields read by classify_event. Keep JSON types and ID ordering."""
+    return encode([character, source_mode, event.get('actionId'), event.get('actionIds'),
+                   event.get('label'), event.get('labelConfidence'), event.get('confidence'),
+                   event.get('mechanic')]).encode()
+
+
+def store_mapping(db, mapping):
+    # Distinct input keys can still yield the same mapping, including after LRU eviction.
     signature = digest(encode(mapping).encode())
-    if signature in cache:
-        return cache[signature]
+    existing = db.execute('SELECT mapping_id FROM control_mappings WHERE signature=?', (signature,)).fetchone()
+    if existing:
+        return existing[0]
     values = [mapping[name] for name in ('character', 'source_mode', 'source_action_id')]
     values.append(encode(mapping['source_action_ids']))
     values += [json_value(mapping[name]) for name in ('source_label', 'label_confidence',
@@ -614,7 +626,6 @@ def store_mapping(db, mapping, cache):
                    (evidence_id, mapping['character'], mapping['source_classic_normalized'], mapping['source_action_id'],
                     row.get('modern'), kind, int(verified), body))
         db.execute('INSERT OR IGNORE INTO mapping_evidence VALUES (?,?)', (mapping_id, evidence_id))
-    cache[signature] = mapping_id
     return mapping_id
 
 
@@ -655,7 +666,9 @@ def build_index(source, output, catalog, catalog_sha, evidence, characters, refe
     for row in source.execute('SELECT character,replay_id,player_sides_json FROM ranked_refs'):
         if row['character'] in characters:
             refs[row['replay_id']][row['character']] = json.loads(row['player_sides_json'])
-    cache = {}
+    # Catalog, evidence and reference inputs are fixed only within this build.
+    # Never cache event clocks, outcomes, qualification or the source document.
+    event_cache = OrderedDict()
     counts = Counter()
     modes = Counter()
     cohorts = Counter()
@@ -685,14 +698,25 @@ def build_index(source, output, catalog, catalog_sha, evidence, characters, refe
                 continue
             side = event['player']
             character, player, qualified, _, _ = sides[side]
-            mapping = classify_event(event, character, player['source_controls'], catalog, evidence, references)
-            mapping_id = store_mapping(output, mapping, cache)
+            mode = player['source_controls']
+            key = event_key(event, character, mode)
+            if key in event_cache:
+                mapping_id, classification = event_cache[key]
+                event_cache.move_to_end(key)
+            else:
+                mapping = classify_event(event, character, mode, catalog, evidence, references)
+                mapping_id = store_mapping(output, mapping)
+                classification = mapping['classification']
+                if EVENT_CACHE_LIMIT and len(key) <= EVENT_KEY_BYTES:
+                    if len(event_cache) >= EVENT_CACHE_LIMIT:
+                        event_cache.popitem(last=False)
+                    event_cache[key] = mapping_id, classification
             output.execute('INSERT INTO control_events VALUES (?,?,?,?,?,?,?,?,?,?,?)',
                            (replay, index, side, integer(event.get('round')), json_value(event.get('id')),
                             integer(event.get('frame')), integer(event.get('endFrame')), json_value(event.get('seconds')),
                             json_value(event.get('detail')), json_value(event.get('outcome')), mapping_id))
-            counts[mapping['classification']] += 1
-            modes[str(player['source_controls'])] += 1
+            counts[classification] += 1
+            modes[str(mode)] += 1
             cohorts['qualified' if qualified == 1 else 'unqualified' if qualified == 0 else 'unknown_side'] += 1
     track_count = output.execute('SELECT count(*) FROM control_replays').fetchone()[0]
     if track_count != len(refs):
@@ -700,7 +724,9 @@ def build_index(source, output, catalog, catalog_sha, evidence, characters, refe
     return {'unique_tracks': track_count,
             'source_sides': output.execute('SELECT count(*) FROM control_sides').fetchone()[0],
             'source_events': sum(counts.values()), 'classifications': dict(counts), 'source_modes': dict(modes),
-            'source_events_by_cohort': dict(cohorts), 'unique_mappings': len(cache), 'catalog_sha256': catalog_sha,
+            'source_events_by_cohort': dict(cohorts),
+            'unique_mappings': output.execute('SELECT count(*) FROM control_mappings').fetchone()[0],
+            'catalog_sha256': catalog_sha,
             'fat_reference_sha256': reference_sha,
             'fat_reference_events': output.execute('SELECT count(*) FROM ranked_control_events WHERE reference_candidate_json IS NOT NULL').fetchone()[0],
             'used_condition_evidence': output.execute('SELECT count(*) FROM condition_evidence').fetchone()[0],
