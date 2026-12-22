@@ -219,6 +219,21 @@ def page_rows(payload):
         replay = identity(item.get('replayId'))
         if replay:
             candidates.add(replay)
+            battle = item.get('battle')
+            if (isinstance(battle, dict) and battle.get('replayId', replay) == replay
+                    and item.get('set') is None):
+                participants = list_rows(battle.get('players'))
+                if len(participants) == 2 and all(isinstance(p, dict) for p in participants):
+                    identified = []
+                    for p in participants:
+                        link = p.get('href')
+                        account = re.fullmatch(r'/players/[^/?#]+-([0-9]{10})', link) if isinstance(link, str) else None
+                        if not account or p.get('fighterId') is not None and player_id(p['fighterId']) != account[1]:
+                            break
+                        identified.append(dict(p, fighterId=account[1]))
+                    if len(identified) == 2:
+                        record(replay, battle, battle, identified,
+                               [p.get('characterId') for p in identified], False)
             home, away = item.get('home'), item.get('away')
             side = integer(item.get('homeSide'), 1)
             if isinstance(home, dict) and isinstance(away, dict) and side in (1, 2):
@@ -230,7 +245,15 @@ def page_rows(payload):
                     sides = {integer(p.get('side'), 1): p for p in slots}
                     if set(sides) == {1, 2}:
                         players = (sides[1], sides[2])
-                        record(replay, item, item, players, [p.get('characterId') for p in players], True)
+                        details = item
+                        scores = [list_rows(p.get('rounds')) for p in players]
+                        if (isinstance(item.get('capture'), dict) and item['capture'].get('status') == 'ready'
+                                and item['capture'].get('replayId', replay) == replay
+                                and item.get('rounds') is None and len(scores[0]) in (2,3)
+                                and len(scores[0]) == len(scores[1])
+                                and all(integer(x) is not None for score in scores for x in score)):
+                            details = dict(item, rounds=len(scores[0]))
+                        record(replay, item, details, players, [p.get('characterId') for p in players], True)
         collect_player(item)
     return candidates, match_rows, rank_rows
 
@@ -650,6 +673,8 @@ class RankedStore:
                 status = 'incomplete_report_or_round_count'
             elif not eligible:
                 status = 'missing_top50_rank'
+            elif not selected.intersection(eligible):
+                status = 'only_unselected_character_qualified'
             else:
                 status = 'qualified_source'
             totals[status] += 1

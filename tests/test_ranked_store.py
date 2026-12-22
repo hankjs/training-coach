@@ -121,6 +121,26 @@ class RankedStoreTests(unittest.TestCase):
         self.assertIn('player_1_action_track_out_of_order', status['missing'])
         self.assertFalse(status['source_complete'])
 
+    def test_count_only_selected_cohort_and_require_actual_rounds(self):
+        battle = {'replayId':'SYNTHETIC','set':None,'battle':{'battleTypeId':1, 'players':[
+            {'href':'/players/name-1000000001','characterId':32},
+            {'href':'/players/another-1000000002','characterId':10}]}}
+        slots = {'replayId':'SYNTHETIC','capture':{'status':'ready'}, 'players':[
+            {'side':1,'characterId':32,'rounds':[6,1]},
+            {'side':2,'characterId':10,'rounds':[0,0]}]}
+        self.page([dict(battle, battle=dict(battle['battle'], replayId='DIFFERENT')),
+                   dict(slots, capture=dict(slots['capture'], replayId='DIFFERENT'))], 'nested.json')
+        self.assertFalse(self.store.db.execute(
+            'SELECT 1 FROM metadata WHERE replay_id=? AND (json_extract(row_json, "$.round_count") '
+            'IS NOT NULL OR json_extract(row_json, "$.battle_type_id") IS NOT NULL)', ('SYNTHETIC',)).fetchone())
+        self.page([battle, player('1000000001',32,1)])
+        self.raw(report())
+        self.assertFalse(self.store.progress([32])['qualified_character_references'])
+        self.page(slots, 'slots.json')
+        self.assertEqual(self.store.progress([32])['unique_replays_by_status']['qualified_source'], 1)
+        self.assertEqual(self.store.progress([10])['unique_replays_by_status']['only_unselected_character_qualified'], 1)
+        self.assertFalse(self.store.progress([10])['qualified_character_references'])
+
     def test_partial_then_complete_then_tamper_then_recover(self):
         self.page(match())
         partial = report()
