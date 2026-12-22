@@ -1,0 +1,264 @@
+"""Offline, synthetic replay/rank fixtures for the dedicated SQLite index."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from tools.ranked_store import RankedStore
+from tools.ranked_inventory import source_id
+
+
+URL = 'https://sfstats.app/best-matches'
+
+
+def player(uid, character, rank=None):
+    row = {'fighterId': uid, 'characterId': character, 'mr': 2400}
+    if rank:
+        row['accolades'] = [{'kind': 'ladder-character', 'characterId': character,
+                            'rank': rank, 'observedAt': '2026-12-22T00:00:00Z'}]
+    return row
+
+
+def match(replay='SYNTHETIC', p1=None, p2=None, *, mode=1, rounds=2):
+    p1 = p1 or player('1000000001', 32, 1)
+    p2 = p2 or player('1000000002', 10, 2)
+    return {'battleTypeId': mode, 'a': p1, 'b': p2,
+            'games': [{'replayId': replay, 'aCharacterId': p1['characterId'],
+                       'bCharacterId': p2['characterId'], 'rounds': rounds,
+                       'playedAt': '2026-12-21T00:00:00Z', 'availability': 'available'}]}
+
+
+def report(replay='SYNTHETIC', characters=(32, 10)):
+    return {'kind': 'sfstats-replay-review', 'schemaVersion': 1, 'replayId': replay,
+            'timing': 'estimated-60fps', 'truncated': False, 'sampleCount': 20,
+            'actions': {'semantics': 'observed-action-ids', 'events': [],
+                        'characters': {str(i): c for i, c in enumerate(characters, 1)}},
+            'inputs': {'semantics': 'observed-input-transitions', 'events': []},
+            'timeline': {'version': 1, 'truncated': False,
+                         'available': {'simFrames': True, 'inputs': True},
+                         'rounds': [{'round': 0, 'startFrame': 1, 'endFrame': 10},
+                                    {'round': 1, 'startFrame': 21, 'endFrame': 30}],
+                         'players': [{'player': i, 'actions': [[1, 1, 20], [21, 2, 12]],
+                                      'inputs': [[1, 0], [21, 16]]} for i in (1, 2)]}}
+
+
+class RankedStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.db_path = self.root / 'ranked.sqlite'
+        self.store = RankedStore(self.db_path)
+        self.addCleanup(self.store.close)
+
+    def save(self, value, name):
+        path = self.root / name
+        path.write_text(json.dumps(value))
+        return path
+
+    def page(self, value, name='page.json', url=URL):
+        return self.store.ingest_page(self.save(value, name), url)
+
+    def raw(self, value, name='report.json'):
+        path = self.save(value, name)
+        result = self.store.ingest_report(path, 'https://sfstats.app/replays/SYNTHETIC')
+        return path, result
+
+    def test_reopen_idempotent_shared_report_and_source_hash(self):
+        candidate = self.page(match())
+        self.assertEqual(candidate['replay_ids'], ['SYNTHETIC'])
+        self.assertEqual(self.store.reuse('SYNTHETIC')['status'], 'candidate_only')
+        original, stored = self.raw(report())
+        self.assertEqual(stored['source_sha256'], source_id(original.read_bytes()))
+        self.assertTrue(stored['source_complete'])
+        self.assertFalse(stored['native_frame_alignment_verified'])
+        duplicate, second = self.raw(report(), 'duplicate.json')
+        self.assertEqual(second['local_path'], str(original.resolve()))
+        self.assertEqual(duplicate.read_bytes(), original.read_bytes())
+        self.page(match())
+        with RankedStore(self.db_path) as other:
+            stats = other.progress([32, 10])
+            self.assertTrue(other.reuse('SYNTHETIC')['can_reuse'])
+            self.assertEqual(stats['unique_replays_by_status'], {'qualified_source': 1})
+            self.assertEqual(stats['characters']['ingrid']['qualified_source_matches'], 1)
+            self.assertEqual(stats['characters']['ken']['qualified_source_matches'], 1)
+            self.assertEqual(len(stats['qualified_character_references']), 2)
+            self.assertEqual(other.db.execute('SELECT count(*) FROM reports').fetchone()[0], 1)
+            self.assertEqual(other.db.execute('SELECT count(*) FROM sources').fetchone()[0], 2)
+
+    def test_mr_is_not_rank_wrong_fighter_or_character_not_credited(self):
+        self.page(match(p1=player('1000000001', 32), p2=player('1000000002', 10)))
+        self.raw(report())
+        wrong = {'fighterId': '1000000003', 'ladderPositions': {'characters': [{'characterId': 32, 'rank': 1}]}}
+        wrong_char = {'fighterId': '1000000002', 'ladderPositions': {'characters': [{'characterId': 32, 'rank': 1}]}}
+        self.store.ingest_ranking(self.save([wrong, wrong_char], 'ranks.json'), URL)
+        stats = self.store.progress([32, 10])
+        self.assertEqual(stats['unique_replays_by_status'], {'missing_top50_rank': 1})
+        self.assertEqual(stats['characters']['ingrid']['qualified_source_matches'], 0)
+        self.assertEqual(stats['characters']['ken']['requirements_pending']['rank_evidence'], 1)
+
+    def test_rank_source_url_and_hash_required(self):
+        self.page(match(), url=None)
+        self.raw(report())
+        stats = self.store.progress([32])
+        self.assertEqual(stats['characters']['ingrid']['qualified_source_matches'], 0)
+        self.page(match())
+        self.assertEqual(self.store.progress([32])['characters']['ingrid']['qualified_source_matches'], 1)
+        (self.root / 'page.json').write_text('{}')
+        stats = self.store.progress([32])
+        self.assertEqual(stats['unique_replays_by_status'], {'missing_or_conflicting_mode': 1})
+
+    def test_partial_then_complete_then_tamper_then_recover(self):
+        self.page(match())
+        partial = report()
+        partial['timeline']['players'][0]['actions'][1][0] += 1
+        path, status = self.raw(partial, 'partial.json')
+        self.assertEqual(status['status'], 'partial_source')
+        self.assertTrue(status['can_reuse'])
+        self.assertTrue(status['needs_complete_report'])
+        self.assertIn('player_1_action_track_gap', status['missing'])
+        self.assertEqual(self.store.progress([32])['characters']['ingrid']['qualified_source_matches'], 0)
+        complete, status = self.raw(report(), 'complete.json')
+        self.assertEqual(status['local_path'], str(complete.resolve()))
+        self.assertFalse(status['needs_complete_report'])
+        self.assertEqual(self.store.ingest_report(path)['local_path'], str(complete.resolve()))
+        complete.write_text('{}')
+        self.assertFalse(self.store.reuse('SYNTHETIC')['can_reuse'])
+        self.assertEqual(self.store.reuse('SYNTHETIC')['status'], 'missing_or_changed_source')
+        self.assertEqual(self.store.progress([32])['characters']['ingrid']['qualified_source_matches'], 0)
+        fresh, status = self.raw(report(), 'fresh.json')
+        self.assertTrue(status['can_reuse'])
+        self.assertEqual(status['local_path'], str(fresh.resolve()))
+
+    def test_mirror_once_with_both_eligible_players(self):
+        first = player('1000000001', 32, 1)
+        second = player('1000000002', 32, 2)
+        self.page([match('FIRST', first, second), match('SECOND', second, first)])
+        self.raw(report('FIRST', (32, 32)), 'one.json')
+        self.raw(report('SECOND', (32, 32)), 'two.json')
+        stats = self.store.progress(['ingrid'])
+        row = stats['characters']['ingrid']
+        self.assertEqual(row['qualified_source_matches'], 2)
+        self.assertEqual(row['distinct_sampled_players'], 2)
+        self.assertEqual(row['max_player_share'], .5)
+        self.assertEqual(row['matches_remaining'], 298)
+        self.assertEqual(row['native_verified_matches'], 0)
+        self.assertEqual(len(stats['qualified_character_references']), 2)
+        self.assertEqual(stats['qualified_character_references'][0]['eligible_fighter_ids'],
+                         ['1000000001', '1000000002'])
+
+    def test_independent_pending_reasons_and_raw_unranked_candidates(self):
+        value = [match(p1=player('1000000001', 32)), {'replayId': 'UNKNOWN'}]
+        self.page(value)
+        stats = self.store.progress([32])
+        self.assertEqual(stats['unique_replays_by_status'], {'missing_or_changed_report': 1,
+                                                            'missing_or_conflicting_mode': 1})
+        self.assertEqual(stats['characters']['ingrid']['requirements_pending'], {'report': 1, 'rank_evidence': 1})
+        self.assertEqual(self.store.reuse('UNKNOWN')['status'], 'candidate_only')
+
+    def test_conflicting_modes_or_player_pairs_do_not_count(self):
+        self.page(match())
+        self.raw(report())
+        self.page(match(mode=4), 'conflict.json')
+        self.assertEqual(self.store.progress([32])['unique_replays_by_status'], {'missing_or_conflicting_mode': 1})
+        self.page(match('OTHER'), 'other.json')
+        self.page(match('OTHER', p1=player('1000000003', 32, 3)), 'other-conflict.json')
+        self.raw(report('OTHER'), 'other-report.json')
+        self.assertEqual(self.store.progress([32])['unique_replays_by_status']['missing_or_conflicting_player_identity'], 1)
+
+    def test_set_unordered_but_explicit_side_and_round_count_checked(self):
+        self.page(match())
+        self.raw(report(characters=(10, 32)))
+        self.assertEqual(self.store.progress([32])['characters']['ingrid']['qualified_source_matches'], 1)
+        ordered = {'replayId': 'SYNTHETIC', 'battleTypeId': 1, 'homeSide': 1,
+                   'home': player('1000000001', 32), 'away': player('1000000002', 10), 'rounds': 2}
+        self.page(ordered, 'ordered.json')
+        self.assertEqual(self.store.progress([32])['unique_replays_by_status'], {'report_character_conflict': 1})
+        self.page(match('OTHER', rounds=3), 'other.json')
+        self.raw(report('OTHER'), 'other-report.json')
+        self.assertEqual(self.store.progress([32])['unique_replays_by_status']['incomplete_report_or_round_count'], 1)
+
+    def test_partial_order_and_distinct_fighter_identity_are_required(self):
+        self.page(match())
+        self.raw(report(characters=(10, 32)))
+        partial = {'replayId': 'SYNTHETIC', 'battleTypeId': 1, 'homeSide': 1,
+                   'home': player('1000000001', 32), 'away': {'characterId': 10}, 'rounds': 2}
+        self.page(partial, 'partial.json')
+        self.assertEqual(self.store.progress(['32'])['unique_replays_by_status'], {'report_character_conflict': 1})
+        partial['away']['characterId'] = 32
+        self.page(partial, 'contradictory.json')
+        self.assertEqual(self.store.progress([32])['unique_replays_by_status'],
+                         {'missing_or_conflicting_player_identity': 1})
+        self.page(match('SELF', p2=player('1000000001', 10, 2)), 'self.json')
+        self.raw(report('SELF'), 'self-report.json')
+        self.assertEqual(self.store.progress([32])['unique_replays_by_status'],
+                         {'missing_or_conflicting_player_identity': 2})
+
+    def test_conflicting_complete_reports_withheld_in_either_order(self):
+        self.page([match('FIRST'), match('SECOND')])
+        self.raw(report('FIRST'), 'first-correct.json')
+        self.raw(report('SECOND', (10, 32)), 'second-conflicting.json')
+        _, first = self.raw(report('FIRST', (10, 32)), 'first-conflicting.json')
+        _, second = self.raw(report('SECOND'), 'second-correct.json')
+        for row in (first, second):
+            self.assertTrue(row['can_reuse'])
+            self.assertTrue(row['needs_review'])
+            self.assertEqual(row['status'], 'conflicting_reports')
+            self.assertEqual(len(row['conflicting_source_hashes']), 1)
+        self.assertEqual(self.store.progress([32])['unique_replays_by_status'], {'conflicting_reports': 2})
+
+    def test_zero_sample_count_and_input_after_action_track_incomplete(self):
+        self.page(match())
+        raw = report()
+        raw['sampleCount'] = 0
+        raw['timeline']['players'][0]['inputs'] = [[1, 0], [999999, 99]]
+        _, stored = self.raw(raw)
+        self.assertIn('missing_or_invalid_sample_count', stored['missing'])
+        self.assertIn('player_1_input_track_gap', stored['missing'])
+        self.assertFalse(stored['source_complete'])
+
+    def test_legacy_report_index_revalidated_from_original_source(self):
+        self.page(match())
+        raw = report()
+        raw['sampleCount'] = 0
+        self.raw(raw)
+        with self.store.db:
+            legacy = json.loads(self.store.db.execute('SELECT row_json FROM reports').fetchone()[0])
+            legacy.pop('source_track_sha256')
+            legacy['source_complete'] = True
+            self.store.db.execute('UPDATE reports SET row_json=?', (json.dumps(legacy),))
+        with RankedStore(self.db_path) as reopened:
+            self.assertFalse(reopened.reuse('SYNTHETIC')['source_complete'])
+            self.assertEqual(reopened.progress([32])['characters']['ingrid']['qualified_source_matches'], 0)
+
+    def test_robkof_world_rank_ignores_missing_cfn_row_and_accepts_ties(self):
+        def row(rank, fighter_slug, char='Ingrid'):
+            return (f'<tr><td class="sf6-rank"><span>{rank}</span></td>'
+                    f'<td class="sf6-player"><a href="https://robkof.com/en/sf6/player/{fighter_slug}/">player</a></td>'
+                    f'<td class="sf6-fighter"><span>{char}</span></td></tr>')
+        html = ('<link rel="canonical" href="https://robkof.com/en/sf6-ranking/">'
+                '<h1 class="sf6-title">SF6 World Ranking · Ingrid</h1><table>'
+                + row(1, 'unknown-account') + row(2, 'conta-1000000001')
+                + row(2, 'conta-1000000003') + row(4, 'conta-1000000004', 'Ken') + '</table>')
+        path = self.root / 'ranking.html'
+        path.write_text(html)
+        self.assertEqual(self.store.ingest_ranking(path)['rank_evidence_rows'], 2)
+        self.page(match(p1=player('1000000001', 32), p2=player('1000000002', 10)))
+        self.raw(report())
+        stats = self.store.progress([32, 10])
+        self.assertEqual(stats['characters']['ingrid']['qualified_source_matches'], 1)
+        self.assertEqual(stats['characters']['ken']['qualified_source_matches'], 0)
+        self.assertEqual(stats['characters']['ingrid']['top50_source_players'], 2)
+        path.unlink()
+        self.assertEqual(self.store.progress([32])['characters']['ingrid']['qualified_source_matches'], 0)
+
+        outdated = self.root / 'outdated.html'
+        outdated.write_text(html + '<p class="sf6-alert">Showing the list, marked as outdated.</p>')
+        self.store.ingest_ranking(outdated)
+        row = self.store.progress([32])['characters']['ingrid']
+        self.assertEqual(row['qualified_source_matches'], 0)
+        self.assertEqual(row['outdated_top50_source_players'], 2)
+
+
+if __name__ == '__main__':
+    unittest.main()
