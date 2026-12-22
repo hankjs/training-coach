@@ -261,4 +261,18 @@ test('CPU profiling is opt-in and retains separate light full context and heavy 
     end)
     os.clock=clock;assert(ok,why)
 end)
+test('live snapshot reads native old position without a previous callback',function()
+    local s,a=fixture(3)
+    a.context=function()return {allowed=true,mode=3,match_verified=true} end
+    a.config.build_label='steam-build:26450656'
+    local p=s.player.mcPlayer[0]
+    p.pos_old={x={v=-9830400},y={v=3276800}}
+    s.player.mcPlayer[1].pos_old={y={v=6553600}}
+    p.speed={x={v=0},y={v=0}}
+    local data=a:snapshot()
+    eq(data.players[1].previous_x,-1.5);eq(data.players[1].previous_y,0.5)
+    eq(data.players[2].previous_x,nil);eq(data.players[2].previous_y,1)
+    eq(a:input_snapshot().players[1].previous_x,nil)
+    a.config.build_label='other';eq(a:snapshot().players[1].previous_x,nil)
+end)
 print('adapter: '..passed..' passed')

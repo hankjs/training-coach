@@ -285,6 +285,17 @@ function Adapter:read_snapshot(heavy)
         end
         local objects
         if heavy then
+            -- The live match callback exposes both positions in one read.
+            -- Keep missing axes unknown. Never treat speed as displacement.
+            if context.match_verified==true and self.config.build_label=='steam-build:26450656' then
+                for i,out in ipairs({p1,p2})do
+                    local previous=optional(function()return raw_players[i].pos_old end)
+                    if previous then
+                        out.previous_x=optional(function()return previous.x.v/6553600.0 end)
+                        out.previous_y=optional(function()return previous.y.v/6553600.0 end)
+                    end
+                end
+            end
             local boxes
             local object_source=self.config.live_lessons and optional(function()return static(td,'Work').Global_work end)
             boxes,objects=self:heavy_data(td,heavy_key(self,context,raw_frame,round_no,battle_instance,

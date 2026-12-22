@@ -82,10 +82,10 @@ function State:sample(s,side,topics,old,sequence)
     if old and not t.attacks[side] then t:track(old,nil) end
     t:track(s,old)
     local me,other=s.players[side],s.players[3-side]
-    if not old or sequence or not Observer.free(me) then return end
+    if sequence or not Observer.free(me) then return end
     local topic,geometry
-    if topics.punish and (old.players[side].blockstun or 0)>0 then topic='punish'
-    elseif topics.whiff and other.state_name=='ATCK' then
+    if topics.punish and old and (old.players[side].blockstun or 0)>0 then topic='punish'
+    elseif topics.whiff and old and other.state_name=='ATCK' then
         topic='whiff';geometry=separated(t.attacks[3-side],s,other,old.players[3-side])
     elseif topics.spacing and Observer.free(other) then topic='spacing'
     else return end
@@ -95,6 +95,29 @@ function State:sample(s,side,topics,old,sequence)
     point.geometry=geometry
     if not bucket then return point end
     local situation=t:situation(s,side,old)
+    -- pos_old describes the completed simulation tick. At neutral it
+    -- supplies displacement even if the coach was enabled on this tick.
+    -- It cannot establish prior block, active frames or contact by itself.
+    if topic=='spacing' then
+        local supplied=false
+        for i,p in ipairs(s.players)do
+            local x,y=p.previous_x,p.previous_y
+            if x~=nil or y~=nil then
+                supplied=true
+                if not U.finite(x) or not U.finite(y) or old and (old.players[i].x~=x or old.players[i].y~=y)then
+                    point.reason='position_history_mismatch';return point
+                end
+            end
+        end
+        if supplied then
+            if not me.previous_x or not other.previous_x or not U.finite(me.x) or not U.finite(other.x)then
+                point.reason='incomplete_positions';return point
+            end
+            situation.own_dx=me.x-me.previous_x
+            situation.opponent_dx=other.x-other.previous_x
+            situation.opponent_dy=other.y-other.previous_y
+        end
+    end
     if topic=='whiff' and not situation.observed_active then point.reason='missing_sweep';return point end
     local db=t.profiles
     local checked={}
