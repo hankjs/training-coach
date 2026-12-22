@@ -251,7 +251,7 @@ function P:resolve(build,own,opponent,style)
     return U.copy(key and self.bindings[key]or empty)
 end
 function P:current(s,side)
-    if not Core.allowed(s and s.context)or not s.players or(side~=1 and side~=2)
+    if not Core.can_advise(s and s.context)or not s.players or(side~=1 and side~=2)
         or not s.players[side]or not s.players[3-side]then return empty end
     local me,other=s.players[side],s.players[3-side]
     local key=binding_key(s.build_label or self.config.build_label,me.character,other.character,me.style)

@@ -1,0 +1,149 @@
+package.path='./reframework/autorun/?.lua;'..package.path
+local Context=require('FootworkCoach/match_context')
+local Runtime=require('FootworkCoach/match_runtime')
+local Core=require('FootworkCoach/core')
+local Executor=require('FootworkCoach/executor')
+local build='steam-build:26450656'
+local n=0
+local function test(name,fn)
+    fn();n=n+1;print('ok '..n..' - '..name)
+end
+local function obj(data)
+    local td={}
+    function td:get_field(key)
+        assert(data[key]~=nil,key)
+        return {get_data=function()return data[key]end}
+    end
+    function td:get_full_name()return 'app.BattleHudManager'end
+    function data:get_type_definition()return td end
+    return data
+end
+local function setup(mode,online)
+    local f={}
+    f.net=obj({GameMode=online and mode or 0})
+    local fg=obj({['<BattleRule>k__BackingField']=f.net})
+    local network=obj({['<Session>k__BackingField']=obj({['<FGBattle>k__BackingField']=fg})})
+    f.rule=obj({GameMode=mode})
+    f.desc=obj({Rule=f.rule,IsNetwork=online,SelfSessionMemberindex=online and 3 or -1})
+    f.fighters={obj({CtrlType=0,PadId=0,FighterId=32,AILevel=0,SessionMemberIndex=3,CommandType=1}),
+        obj({CtrlType=online and 1 or 2,PadId=1,FighterId=10,AILevel=8,SessionMemberIndex=2,CommandType=0})}
+    function f.desc:getPlayerFighterDesc(i)return f.fighters[i+1]end
+    function f.desc:get_address()return 501 end
+    function f.desc:call(method,i)return self[method](self,i)end
+    local hud=obj({['<BattleDesc>k__BackingField']=f.desc})
+    local gui=obj({['<Hud>k__BackingField']=obj({mHudManagerList={get_elements=function()return{hud}end}})})
+    f.adapter={context=Context.context,config={build_label=build,side=0},sdk={
+        get_managed_singleton=function(name)
+            if name=='app.network.NetworkManager'then return network end
+            if name=='app.GuiManager'then return gui end
+        end},decode_style=function(_,v)return v==1 and 'modern' or 'classic'end}
+    f.frame=1;f.instance=9
+    function f.adapter:snapshot()
+        local function player(i)
+            return {character=i==1 and 32 or 10,style=i==1 and 'modern' or 'classic',x=i*3,y=0,
+                action_id=1,action_frame=f.frame,state_name='FOOTWORK',hitstop=0,hitstun=0,blockstun=0,
+                facing_right=i==1,hp=10000,drive=60000,super=0}
+        end
+        return {context=self:context(),players={player(1),player(2)},source_frame=f.frame,
+            frame=f.frame,segment_key='a',battle_instance=f.instance,round=1,build_label=build,
+            objects={known=true,count=0},paused=f.paused or false}
+    end
+    f.adapter.input_snapshot=f.adapter.snapshot
+    local input={ready=true,array_boundary=true,mapped_api={get_layer={call=function()
+        return {get_address=function()return 88 end}end}},native_device=function()return 0 end}
+    f.live=Runtime.new({input=input,knowledge={},config={topics={spacing=true}}},f.adapter)
+    return f
+end
+test('fresh match identity never grants training or replay writes',function()
+    for mode=0,34 do
+        local f=setup(mode,mode>=14 and mode<=18)
+        local c=f.adapter:context()
+        local blocked=({[0]=1,[2]=1,[13]=1,[14]=1,[15]=1,[23]=1,[24]=1,[25]=1,[33]=1,[34]=1})[mode]
+        assert(Context.valid(c)==(not blocked),mode)
+        assert(not Core.allowed(c) and not Executor.writable(c))
+        assert(Core.can_advise(c)==(not blocked))
+    end
+end)
+test('conflicting network and local owner evidence blocks access',function()
+    for _,mode in ipairs({16,17,18}) do
+        local f=setup(mode,true)
+        f.desc.SelfSessionMemberindex=2;assert(not f.adapter:context().allowed)
+        f.desc.SelfSessionMemberindex=3;f.net.GameMode=14;assert(not f.adapter:context().allowed)
+        f.net.GameMode=15;assert(not f.adapter:context().allowed)
+        f.net.GameMode=0;f.desc.IsNetwork=false;assert(not f.adapter:context().allowed)
+    end
+    local f=setup(4,false)
+    f.fighters[2].CtrlType=0;assert(not f.adapter:context().allowed)
+    f.fighters[2].CtrlType=2;f.adapter.config.side=2;assert(not f.adapter:context().allowed)
+    f.adapter.config.side=1;f.adapter.config.build_label='unverified';assert(not f.adapter:context().allowed)
+end)
+test('same simulated frame, physical override and mode transition',function()
+    local f=setup(4,false);local live=f.live
+    assert(live:enable('auto'));assert(not live:request(88,1))
+    local function send(raw)return live:deliver(assert(live:request(88,0)),raw)end
+    local count=0
+    live.on_sample=function()count=count+1 end
+    assert(not send(0))
+    assert(send(0)==8);assert(send(0)==8);assert(count==1)
+    f.frame=2;assert(send(0)==8);assert(count==2)
+    assert(not send(16));assert(not live.active)
+    assert(live:enable('auto'));send(0)
+    local request=live:request(88,0)
+    f.net.GameMode=15
+    assert(not live:deliver(request,0));assert(not live.active)
+end)
+test('stale callback, pause and new battle cannot reuse a command',function()
+    local f=setup(17,true);local live=f.live
+    assert(live:enable('auto'))
+    local saved=live:request(88,0)
+    live:stop();assert(live:enable('auto'))
+    assert(not live:deliver(saved,0))
+    local function send()return live:deliver(assert(live:request(88,0)),0)end
+    send();assert(send()==8)
+    f.paused=true;assert(not send());assert(not live.value)
+    f.paused=false;f.instance=11;assert(not send());assert(not live.active)
+end)
+test('hint mode stays read only and unknown direction never generates input',function()
+    local f=setup(16,true);local live=f.live
+    assert(live:enable('hint'))
+    for i=1,4 do assert(not live:deliver(live:request(88,0),0)) end
+    assert(not Runtime.digital(2,nil,'modern'))
+    assert(Runtime.digital(132,true,'modern')==72 and Runtime.digital(132,false,'modern')==68)
+    assert(Runtime.digital(130,false,'classic')==66)
+    assert(Runtime.digital(576,true,'classic')==2560)
+    for mask,raw in pairs({[16]=16,[32]=32,[64]=512,[128]=64,[256]=128,[512]=2048}) do
+        assert(Runtime.digital(mask,true,'classic')==raw)
+    end
+    assert(not Runtime.digital(12,true,'classic'))
+end)
+test('DI uses native modern digital, not player bits',function()
+    assert(Runtime.digital(4096,true,'modern')==256)
+    assert(not Runtime.digital(4096,true,'classic'))
+    assert(not Runtime.digital(4098,false,'modern'))
+    assert(Runtime.digital(288,false,'modern')==160)
+end)
+test('only management keys are consumed, with no held directions lost after stop',function()
+    local f=setup(4,false);local live=f.live
+    live.r.alive=true;local mask=0
+    live.r.input.reader={pad=function(self)return {raw_mask=mask,mask=mask,device=self.device+1}end}
+    local function tick(value)mask=value;live:tick()end
+    tick(0);tick(0);tick(16388);assert(not live:owns_input(0))
+    tick(4);assert(not live:owns_input(0))
+    tick(0);mask=16385;assert(live:owns_input(0));tick(mask);assert(live.panel)
+    tick(0);tick(8);tick(0);tick(32)
+    assert(live.active=='auto' and not live.panel)
+    assert(live:deliver(live:request(88,0),16)==0)
+    tick(0);assert(live:deliver(live:request(88,0),0)==0)
+    tick(16386);assert(not live.active)
+    mask=6;assert(not live:owns_input(0));assert(not live.active)
+end)
+test('keyboard takeover need not wait for keyboard release after View down',function()
+    local f=setup(4,false);local live=f.live
+    live.r.alive=true;local mask=0
+    live.r.input.reader={pad=function(self)return {raw_mask=mask,mask=mask,device=self.device+1}end}
+    live:tick();live:tick();assert(live:enable('auto'))
+    mask=16386;assert(live:owns_input(0));assert(live:deliver(live:request(88,0),2)==0)
+    live:tick();mask=0;assert(live:owns_input(0))
+    assert(live:deliver(live:request(88,0),6)==nil)
+    assert(not live:owns_input(0))
+end)

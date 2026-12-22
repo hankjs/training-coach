@@ -10,8 +10,10 @@ function M.new(api,adapter,config,executor,thread_api)
     return setmetatable({sdk=api,adapter=adapter,config=config,executor=executor,device=0,
         diagnostic="未安装输入钩子",alive=true,hook_ready=false,armed=false,thread=thread_api or _G.thread},N)
 end
-function N:pad()
-    if not Core.allowed(self.adapter:context()) then return nil end
+function N:pad(match_adapter)
+    if match_adapter then
+        if not require('FootworkCoach/match_context').valid(match_adapter:context()) then return nil end
+    elseif not Core.allowed(self.adapter:context()) then return nil end
     return try(function()
         local manager=self.sdk.get_native_singleton("via.hid.GamePad")
         local td=self.sdk.find_type_definition("via.hid.GamePad")

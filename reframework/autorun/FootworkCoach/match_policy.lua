@@ -1,0 +1,223 @@
+-- Per-simulation-frame match policy. The caller owns permission and input delivery.
+local U=require('FootworkCoach/util')
+local Observer=require('FootworkCoach/lesson_observer')
+local Contact=require('FootworkCoach/contact')
+local Executor=require('FootworkCoach/executor')
+local Commands=require('FootworkCoach/lesson_commands')
+local M={};local P={};P.__index=P
+local build='steam-build:26450656'
+
+-- Ingrid commands and conservative starting distances informed by the local
+-- neutral-training archive. Match movement, timing and Classic transfer need
+-- independent validation. These branches produce attempts with no hit guarantee.
+local modern={light={18,'2+弱'},medium={130,'2+中'},heavy={256,'强'},
+    long={260,'6+强'},anti={36,'6+SP'},shot={32,'SP'},impact={4096,'DI'},super={288,'SP+强'}}
+local classic={light={130,'2LK'},medium={258,'2MK'},heavy={512,'HK'},
+    long={68,'6HP'},anti={'236LK','236LK'},shot={'236LP','236LP'},impact={576,'DI'}}
+local function enabled(topics,topic)return topics==nil or type(topics)=='table'and topics[topic]==true end
+local function output(mask,topic,command,reason)
+    return{relative_mask=mask,topic=topic,command=command,reason=reason}
+end
+local function guard(reason,standing)return output(standing and 8 or 10,'pressure',standing and '站防' or '蹲防',reason)end
+local function remaining(p)
+    if U.finite(p.action_total)and U.finite(p.action_frame)then return p.action_total-p.action_frame end
+    return 0
+end
+local function snapshot(p)
+    local copy={}
+    for _,k in ipairs({'hp','drive','super','hitstun','blockstun','hitstop','x','y','action_id','action_frame','state_name','facing_right'})do copy[k]=p[k]end
+    return copy
+end
+function M.new()return setmetatable({},P)end
+function P:reset()
+    self.frame=nil;self.me=nil;self.other=nil;self.binding=nil;self.cached=nil;self.sequence=nil
+    self.last_attack=nil;self.hit_frame=nil;self.last_shot=nil;self.last_retreat=nil;self.last_guard=nil
+    self.last_impact=nil;self.last_cancel=nil;self.contact=nil;self.guard_until=nil;self.retreat_until=nil
+    self.heavy_start=nil
+end
+function P:next_step(me,topics)
+    local q=self.sequence
+    if not q then return nil end
+    if not enabled(topics,q.topic)or me.facing_right~=q.facing or me.hitstun~=0 or me.blockstun~=0 then
+        self.sequence=nil;return nil
+    end
+    local step=q.plan.steps[q.index]
+    if not step then self.sequence=nil;return nil end
+    local _,relative=Executor.masks(step,me.facing_right)
+    q.elapsed=q.elapsed+1
+    if q.elapsed>=step.frames then q.index=q.index+1;q.elapsed=0 end
+    return output(relative,q.topic,q.command,q.reason)
+end
+function P:start(plan,topic,command,reason,me,topics)
+    if not Executor.validate(plan)then return nil end
+    local total=0
+    for _,step in ipairs(plan.steps)do total=total+step.frames end
+    if total>120 then return nil end
+    self.sequence={plan=plan,index=1,elapsed=0,topic=topic,command=command,reason=reason,facing=me.facing_right}
+    self.last_attack=self.frame;self.contact=nil;self.hit_frame=nil
+    return self:next_step(me,topics)
+end
+function P:attack(command,topic,reason,me,topics)
+    if not command or not enabled(topics,topic)then return nil end
+    local plan=type(command[1])=='number'and {steps={{relative_mask=command[1],frames=1},{relative_mask=0,frames=1}}}
+        or Commands.classic(command[1])
+    return self:start(plan,topic,command[2],reason,me,topics)
+end
+local function point_matches(s,side,point,me,other)
+    local b=type(point)=='table'and point._binding
+    return b and point.side==side and point.frame==s.frame and b.frame==s.frame
+        and b.battle_instance==s.battle_instance and b.segment_key==s.segment_key and b.round==s.round
+        and b.build==s.build_label and b.mode==(s.context and s.context.mode)
+        and b.own_character==me.character and b.own_style==me.style
+        and b.opponent_character==other.character and b.opponent_style==other.style
+        and b.opponent_action==other.action_id and b.opponent_action_frame==other.action_frame
+end
+function P:verified(s,side,topics,point,me,other)
+    if not point_matches(s,side,point,me,other)or not enabled(topics,point.topic)then return nil end
+    if not Observer.free(me)and not(point.topic=='confirm'and point.cancel_source and me.hitstun==0 and me.blockstun==0)then return nil end
+    if type(point.options)~='table'then return nil end
+    for _,option in ipairs(point.options)do
+        local f,p=option.feasibility,option.plan
+        if f and f.applicable==true and f.runtime_verified==true and p and p.runtime_verified==true
+            and p.build==s.build_label and p.character==me.character and p.style==me.style then
+            local decision=self:start(p,point.topic,option.command or option.title or '本机方案','当前条件匹配本机输入方案',me,topics)
+            if decision then return decision end
+        end
+    end
+end
+function P:choose(s,side,topics,point,me,other,old_me,old_other)
+    local d=math.abs(other.x-me.x)
+    local airborne=other.y>0.08
+    local descending=old_other and other.y<old_other.y
+    local incoming=other.state_name=='ATCK'or other.state_name=='SPECIAL'or other.state_name=='SUPER'
+    local faced=other.x==me.x or me.facing_right==(other.x>me.x)
+    local known=me.character==32 and s.build_label==build
+    local moves=known and (me.style=='modern'and modern or me.style=='classic'and classic)or nil
+    local ready=Observer.free(me)
+    if me.state_name=='ATCK'and me.action_id==618 then
+        if old_me and(old_me.action_id~=618 or old_me.state_name~='ATCK'
+            or U.finite(old_me.action_frame)and U.finite(me.action_frame)and me.action_frame<old_me.action_frame)then
+            self.heavy_start=s.frame
+        end
+    else self.heavy_start=nil end
+    local contact=Contact.classify(other,old_other)
+    local received=Contact.classify(me,old_me)
+    if received=='hit'or me.hitstun~=0 or me.blockstun~=0 or not faced then
+        self.sequence=nil;self.hit_frame=nil;return guard('受击、防御硬直或转向，保持防守',airborne)
+    end
+    if contact and self.last_attack and s.frame-self.last_attack<=120 and me.state_name=='ATCK'then
+        self.contact=Contact.merge(self.contact,contact)
+        if contact=='hit'then self.hit_frame=s.frame elseif contact~='hit'then self.hit_frame=nil end
+    end
+    -- A verified cancel can begin during hitstop, at the exact sampled frame.
+    if point and point.cancel_source and not self.sequence then
+        local exact=self:verified(s,side,topics,point,me,other)
+        if exact then return exact end
+    end
+    local step=self:next_step(me,topics)
+    if step then return step end
+    -- Modern's observed heavy-to-super input is a candidate in a match; the
+    -- training cancel trace is much narrower. Require actual hitstun, a
+    -- fresh observed action start, and meter, with a reserve when ahead.
+    if moves==modern and self.heavy_start and s.frame-self.heavy_start==22
+        and self.hit_frame and self.hit_frame>=self.heavy_start and self.contact=='hit'
+        and U.finite(other.hitstun)and other.hitstun>0 and U.finite(me.super)and me.super>=10000
+        and enabled(topics,'confirm')and enabled(topics,'resource')
+        and (me.super>=20000 or U.finite(other.hp)and other.hp<=1600
+            or U.finite(me.hp)and me.hp<=2500)then
+        return self:start({steps={{relative_mask=modern.super[1],frames=2},{relative_mask=0,frames=1}}},
+            'confirm',modern.super[2],'站重击已观察到命中，按资源条件尝试取消',me,topics)
+    end
+    if not ready then return guard('自身动作未结束，预备防守',airborne)end
+    local exact=self:verified(s,side,topics,point,me,other)
+    if exact then return exact end
+    local drive=me.drive
+    if moves and enabled(topics,'impact')and other.action_id==855 and other.character==10
+        and other.state_name=='SPECIAL'and U.finite(other.action_frame)and other.action_frame<=12 and d<2.5
+        and U.finite(drive)and drive>=20000 and(not self.last_impact or s.frame-self.last_impact>60)then
+        self.last_impact=s.frame
+        return self:attack(moves.impact,'impact','观察到肯 DI 起手，保有至少两格斗气，尝试返 DI',me,topics)
+    end
+    if airborne then
+        if moves and enabled(topics,'air')and descending and d<=1.85 and other.y<1.7 then
+            return self:attack(moves.anti,'air','对手正在近身下降，尝试对空',me,topics)
+        end
+        return guard('对手在空中，站防等待',true)
+    end
+    if s.objects and s.objects.known==true and U.finite(s.objects.count)and s.objects.count>0 and d>1.6 then
+        return guard('场上有物件，谨慎防守')
+    end
+    if not moves then
+        if enabled(topics,'spacing')and d>2.2 and not incoming then return output(4,'spacing','前走','拉近间距')end
+        return guard('当前角色或控制方式缺少已核对的输入映射')
+    end
+    if self.hit_frame and s.frame-self.hit_frame<=45 and U.finite(other.hitstun)and other.hitstun>0 and enabled(topics,'confirm')then
+        local follow=d<=1.1 and moves.light or d<=1.65 and moves.medium or d<=1.9 and moves.heavy
+        local attempt=self:attack(follow,'confirm','观察到对手命中硬直，尝试后续普通技',me,topics)
+        if attempt then return attempt end
+    end
+    -- When still under pressure, use a short light/medium response only if the
+    -- remaining animation or observed stun allows a plausible opening. It is
+    -- deliberately an attempt, because total animation is not recovery proof.
+    local just_blocked=old_me and U.finite(old_me.blockstun)and old_me.blockstun>0
+    if incoming and d<=2.5 then
+        if d<=1.25 and just_blocked and remaining(other)>=8 and enabled(topics,'punish')then
+            return self:attack(moves.light,'punish','防御已结束，对手仍在动作中，尝试快速反击',me,topics)
+        end
+        if d<=1.65 and remaining(other)>=16 and U.finite(other.action_frame)and other.action_frame>=18
+            and enabled(topics,'whiff')then
+            return self:attack(moves.medium,'whiff','对手较晚动作帧且仍有动画，尝试截收招',me,topics)
+        end
+        return guard('对手正在出招，优先防守')
+    end
+    if U.finite(other.hitstun)and other.hitstun>0 and d<=1.9 and enabled(topics,'pressure')then
+        return self:attack(d<=1.25 and moves.light or moves.medium,'pressure','对手仍在受击硬直，尝试续压',me,topics)
+    end
+    if d<=1.2 and enabled(topics,'pressure')then
+        if not self.last_guard or s.frame-self.last_guard>=75 then
+            self.last_guard=s.frame;self.guard_until=s.frame+5
+        end
+        if s.frame<self.guard_until then return guard('近身短时防守，防止持续抢招')end
+        return self:attack(moves.light,'pressure','近身轻攻击候选',me,topics)
+    end
+    if d<=1.7 and enabled(topics,'spacing')then
+        return self:attack(moves.medium,'spacing','保守中距离普通技候选',me,topics)
+    end
+    if d<=1.98 and enabled(topics,'spacing')then
+        return self:attack(moves.heavy,'spacing','站重攻击距离候选',me,topics)
+    end
+    if d<=2.4 and enabled(topics,'spacing')and Observer.free(other)then
+        -- Alternate advancing and longer-range poke. Retreat when ahead;
+        -- never retreat indefinitely at a wall or simply because distance is big.
+        if U.finite(me.hp)and U.finite(other.hp)and me.hp-other.hp>500
+            and (not self.last_retreat or s.frame-self.last_retreat>=90)then
+            self.last_retreat=s.frame;self.retreat_until=s.frame+8
+        end
+        if self.retreat_until and s.frame<self.retreat_until then return output(8,'spacing','后走','短时保持生命领先下的间距')end
+        return self:attack(moves.long,'spacing','较远距离前重攻击候选',me,topics)
+    end
+    if d>2.5 and enabled(topics,'projectile')and not incoming
+        and(not self.last_shot or s.frame-self.last_shot>=105)then
+        self.last_shot=s.frame
+        return self:attack(moves.shot,'projectile','远距离尝试飞行道具',me,topics)
+    end
+    if enabled(topics,'spacing')or enabled(topics,'dash')then
+        return output(4,enabled(topics,'spacing')and'spacing'or'dash','前走','缩短当前攻击距离')
+    end
+    return guard('等待已启用的攻击条件')
+end
+function P:decide(s,side,topics,point)
+    if type(s)~='table'or s.paused or not U.finite(s.frame)or(side~=1 and side~=2)or type(s.players)~='table'then self:reset();return nil end
+    local me,other=s.players[side],s.players[3-side]
+    if type(me)~='table'or type(other)~='table'or not U.finite(me.x)or not U.finite(other.x)or not U.finite(me.y)or not U.finite(other.y)
+        or type(me.facing_right)~='boolean'then self:reset();return nil end
+    local id=table.concat({tostring(s.battle_instance),tostring(s.segment_key),tostring(s.round),tostring(s.build_label),
+        side,tostring(me.character),tostring(me.style),tostring(other.character),tostring(other.style)},':')
+    if id==self.binding and self.frame==s.frame then return self.cached end
+    if id~=self.binding or not self.frame or s.frame~=self.frame+1 then self:reset()end
+    local old_me,old_other=self.me,self.other
+    self.binding=id;self.frame=s.frame;self.me=snapshot(me);self.other=snapshot(other)
+    self.cached=self:choose(s,side,topics,point,me,other,old_me,old_other)
+    return self.cached
+end
+return M

@@ -30,6 +30,11 @@ function M.allowed(c)
     return false, "mode_not_allowed"
 end
 
+-- Read-only recommendations do not grant access to training operations.
+function M.can_advise(c)
+    return M.allowed(c) or require('FootworkCoach/match_context').valid(c)
+end
+
 function M.new(config)
     return setmetatable({config = config or {}, events = {}, stats = {},
         serial = 0, segment = 0, status = "waiting", cooldown = {}}, Engine)

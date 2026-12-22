@@ -378,7 +378,7 @@ function A:track(s,old)
 end
 local previous_fields={'action_id','action_frame','blockstun','hitstun','hitstop','hp','x','y','state_name','drive','boxes','input_relative'}
 function A:update(s,side,topics,can_offer)
-    if not Core.allowed(s and s.context)then self:reset();return end
+    if not Core.can_advise(s and s.context)then self:reset();return end
     if not s.players or(side~=1 and side~=2)or not s.players[side]or not s.players[3-side]
         or not U.finite(s.frame)or s.paused then return end
     local old=self.previous

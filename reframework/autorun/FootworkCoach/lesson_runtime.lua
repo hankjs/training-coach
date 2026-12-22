@@ -289,21 +289,24 @@ end
 function R:shutdown()
     if not self.alive then return end
     self:save_calibration(true)
+    if self.match then self.match:stop()end
     self.alive=false;self.demo:cancel('shutdown');self.restore:forget_anchor()
     self.input:shutdown();self.replay:shutdown();self.pause:release_all();self.queue={}
 end
 function R:guard(fn)
     local ok,why=pcall(fn)
     if not ok then
+        if self.match then self.match:stop()end
         self.message='训练已停止：'..tostring(why);self:stop(self.message)
         if self.api.log and self.api.log.error then self.api.log.error(self.message)end
     end
 end
 function M.start(api)
     local self=M.new(api);self.replay:install()
+    require('FootworkCoach/match_runtime').attach(self)
     -- SDK mutations run on the established game-thread entry, not ImGui draw.
     if not api.re.on_pre_application_entry then self.message='游戏线程入口不可用；训练保持关闭';return self end
-    api.re.on_pre_application_entry('LateUpdateBehavior',function()self:guard(function()self:tick()end)end)
+    api.re.on_pre_application_entry('LateUpdateBehavior',function()self:guard(function()self:tick();self.match:tick()end)end)
     pcall(function()
         local td=api.sdk.find_type_definition('app.BattleFlow')
         local method=td and(td:get_method('UpdateFrameEnd()')or td:get_method('UpdateFrameEnd'))
@@ -313,7 +316,8 @@ function M.start(api)
         end
     end)
     api.re.on_frame(function()
-        if self.alive and Core.allowed(self.adapter:context())then self:guard(function()self.ui:draw(self)end)end
+        if self.alive and Core.allowed(self.adapter:context())then self:guard(function()self.ui:draw(self)end)
+        elseif self.alive then self:guard(function()self.match:draw()end)end
     end)
     api.re.on_draw_ui(function()
         if self.alive and Core.allowed(self.adapter:context())then

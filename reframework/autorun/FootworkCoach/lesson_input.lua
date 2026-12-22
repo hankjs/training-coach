@@ -381,13 +381,31 @@ function I:install_mapped(storage)
             local a,b=self:hook(function(args)
                 local h=storage();h[key]=nil
                 if is_array then
+                    h.match_request=nil
+                    if owner.match and owner.match:owns_input(owner.sdk.to_int64(args[4])) then
+                        h.match_request=owner.match:request(owner.sdk.to_int64(args[2]),owner.sdk.to_int64(args[4]))
+                        h[key]='match'
+                        return
+                    end
                     h.lesson_mapped_source='digital_array'
                     pre({[2]=args[2],[3]=args[4],[4]=args[5]});return
                 end
                 if owner.reading_native or not Core.allowed(owner.adapter:context())then return end
                 increment(diag,'calls');h[key]=true
             end,function(ret)
-                if is_array then return post(ret)end
+                if is_array then
+                    local h=storage()
+                    if h[key]=='match' then
+                        local request=h.match_request
+                        h[key]=nil;h.match_request=nil
+                        if request and owner.match then
+                            local value=owner.match:deliver(request,uint(owner.sdk.to_int64(ret)))
+                            if value then return owner.sdk.to_ptr(value) end
+                        end
+                        return ret
+                    end
+                    return post(ret)
+                end
                 local h=storage();local observed=h[key];h[key]=nil
                 if observed and Core.allowed(owner.adapter:context())then diag.last_mask=uint(owner.sdk.to_int64(ret))end
                 return ret
@@ -399,10 +417,10 @@ function I:install_mapped(storage)
     end
     self.mapped_ready=true;self.player_boundary=true;self.mapped_diagnostics.installed=true;return true
 end
-function I:install()
+function I:install(match_pad)
     if self.ready then return true end
     if self.attempted then return false end
-    local pad=self:read();local object=self.reader.pad_object
+    local pad=match_pad or self:read();local object=self.reader.pad_object
     local storage=self.thread and self.thread.get_hook_storage
     if not pad or not object or type(storage)~='function'then self.status='HID 或线程存储不可用';return false end
     self.attempted=true
