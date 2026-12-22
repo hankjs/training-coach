@@ -105,6 +105,10 @@ def main():
     runtime = ROOT / 'reframework/autorun/FootworkCoach/lesson_runtime.lua'
     if f"local M={{version='{VERSION}'}}" not in runtime.read_text():
         raise ValueError('runtime and package versions differ')
+    normals = runtime.parent / 'match_normal_data.lua'
+    priors = runtime.parent / 'match_ranked_data.lua'
+    if ('-- Normal table SHA256: ' + hashlib.sha256(normals.read_bytes()).hexdigest()) not in priors.read_text().splitlines():
+        raise ValueError('ranked preferences use a different normal table; recompile before packaging')
     inputs = release_inputs()
     glyph_count = glyphs(inputs)
     syntax = [p for p in inputs if p.suffix == '.lua' and
@@ -218,13 +222,13 @@ def main():
     archive = DIST / f'SF6-Training-Coach-{VERSION}-source.zip'
     with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
         for name, payload in payloads.items():
-            z.writestr('training-coach/' + name, payload)
+            z.writestr(zipfile.ZipInfo.from_file(ROOT/name, 'training-coach/'+name), payload, zipfile.ZIP_DEFLATED)
         for name in ('validation.json', 'manifest.json'):
             z.write(DIST / name, 'training-coach/' + name)
     install = DIST / f'SF6-Training-Coach-{VERSION}.zip'
     with zipfile.ZipFile(install, 'w', zipfile.ZIP_DEFLATED) as z:
         for name, payload in payloads.items():
-            z.writestr(name, payload)
+            z.writestr(zipfile.ZipInfo.from_file(ROOT/name, name), payload, zipfile.ZIP_DEFLATED)
         for name in ('validation.json', 'manifest.json'):
             z.write(DIST / name, name)
     data_archive = DIST / 'SF6-Coach-Offline-Data.zip'

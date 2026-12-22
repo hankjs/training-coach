@@ -82,7 +82,11 @@ test('conflicting network and local owner evidence blocks access',function()
     local f=setup(4,false)
     f.fighters[2].CtrlType=0;assert(not f.adapter:context().allowed)
     f.fighters[2].CtrlType=2;f.adapter.config.side=2;assert(not f.adapter:context().allowed)
-    f.adapter.config.side=1;f.adapter.config.build_label='unverified';assert(not f.adapter:context().allowed)
+    f.adapter.config.side=1;f.adapter.config.build_label='unverified';assert(f.adapter:context().allowed)
+    f.adapter.config.build_label='steam-build:99999999';assert(f.adapter:context().allowed)
+    for _,mode in ipairs({14,15})do
+        f.desc.Rule.GameMode=mode;assert(not f.adapter:context().allowed)
+    end
 end)
 test('offline 1v1 CPU uses mode 3 and cannot carry control into local versus',function()
     local f=setup(3,false)

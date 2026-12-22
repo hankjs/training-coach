@@ -287,7 +287,7 @@ function Adapter:read_snapshot(heavy)
         if heavy then
             -- The live match callback exposes both positions in one read.
             -- Keep missing axes unknown. Never treat speed as displacement.
-            if context.match_verified==true and self.config.build_label=='steam-build:26450656' then
+            if context.match_verified==true then
                 for i,out in ipairs({p1,p2})do
                     local previous=optional(function()return raw_players[i].pos_old end)
                     if previous then

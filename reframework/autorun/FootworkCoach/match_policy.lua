@@ -179,19 +179,19 @@ end
 function P:roster_normal(s,side,topics,point,me,other,rows,descending,incoming)
     local airborne=other.y>0.08
     if not normal_scene(s,me,other) then return guard('当前场面证据不足，保持防守',airborne)end
-    local topic,command,reason
+    local topic,command,reason,ranked,unused,advance
     if airborne then
         local jumping=type(other.state_name)=='string' and other.state_name:match('^JUMP')
         if enabled(topics,'air') and descending and (jumping or other.state_name=='ATCK')
             and other.hitstun==0 and other.blockstun==0 then
-            command=Normals.select(rows,me,other,8)
+            command,unused,advance,ranked=Normals.select(rows,me,other,8,'air')
             topic,reason='air','对手正在下降，普通技对空候选'
         end
     elseif U.finite(other.hitstun) and other.hitstun>0 then
         if self.hit_frame and s.frame-self.hit_frame<=45 and enabled(topics,'confirm')then topic='confirm'
         elseif enabled(topics,'pressure')then topic='pressure'end
         if topic then
-            command=Normals.select(rows,me,other,other.hitstun-3)
+            command,unused,advance,ranked=Normals.select(rows,me,other,other.hitstun-3,'confirm')
             reason='观察到对方受击硬直，后续普通技候选'
         end
     elseif incoming then
@@ -203,7 +203,8 @@ function P:roster_normal(s,side,topics,point,me,other,rows,descending,incoming)
             topic,reason='whiff','有效帧已观察分离，普通技截收招候选'
         end
     elseif Observer.free(other)then
-        local candidate,startup,advance=Normals.select(rows,me,other)
+        local candidate,startup
+        candidate,startup,advance,ranked=Normals.select(rows,me,other,nil,'ground')
         if candidate and enabled(topics,'pressure') and startup<=6 then
             command,topic,reason=candidate,'pressure','近身快速普通技候选'
         elseif candidate and enabled(topics,'spacing')then
@@ -214,6 +215,7 @@ function P:roster_normal(s,side,topics,point,me,other,rows,descending,incoming)
     end
     if not command then return guard('等待已启用的普通技条件',airborne)end
     reason=reason..(me.style=='classic' and '，经典训练映射' or command.measured and '，现代训练映射' or '，现代按键参考待实测')
+    if ranked then reason=reason..'，同速按排位样本排序' end
     local first=self:start({steps={{relative_mask=command[1],frames=2},{relative_mask=0,frames=1}}},
         topic,command[2],reason,me,topics)
     if first then self.sequence.normal=true end
@@ -225,7 +227,7 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
     local descending=old_other and other.y<old_other.y
     local incoming=other.state_name=='ATCK'or other.state_name=='SPECIAL'or other.state_name=='SUPER'
     local faced=other.x==me.x or me.facing_right==(other.x>me.x)
-    local known=me.character==32 and s.build_label==build
+    local known=me.character==32
     local moves=known and (me.style=='modern'and modern or me.style=='classic'and classic)or nil
     local ready=Observer.free(me)
     local forward=self.forward_pending

@@ -273,6 +273,6 @@ test('live snapshot reads native old position without a previous callback',funct
     eq(data.players[1].previous_x,-1.5);eq(data.players[1].previous_y,0.5)
     eq(data.players[2].previous_x,nil);eq(data.players[2].previous_y,1)
     eq(a:input_snapshot().players[1].previous_x,nil)
-    a.config.build_label='other';eq(a:snapshot().players[1].previous_x,nil)
+    a.config.build_label='other';eq(a:snapshot().players[1].previous_x,-1.5)
 end)
 print('adapter: '..passed..' passed')

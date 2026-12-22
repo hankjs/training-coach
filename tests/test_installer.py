@@ -157,6 +157,20 @@ class InstallerTests(unittest.TestCase):
         self.install()
         self.assertEqual(environment.read_bytes(), b'{"steam_build_id":"existing-local-marker"}')
 
+    def test_unreadable_version_does_not_block_install(self):
+        self.write(self.manifest, b'\xff')
+        self.install()
+        self.assertFalse((self.game/self.data_rel/'install_environment.json').exists())
+
+    def test_ambiguous_manifest_drops_old_build_but_keeps_backup(self):
+        self.install()
+        rel=self.data_rel/'install_environment.json'
+        old=(self.game/rel).read_bytes()
+        self.write(self.manifest,b'"buildid" "26450656" "buildid" "99999999"')
+        report=self.install()
+        self.assertIsNone(json.loads((self.game/rel).read_text())['steam_build_id'])
+        self.assertEqual((Path(report['backup'])/rel).read_bytes(),old)
+
     def test_repeat_install_does_not_reset_local_profiles_or_updater_history(self):
         first = self.install()
         profiles = self.game / self.data_rel / 'lesson_profiles.json'

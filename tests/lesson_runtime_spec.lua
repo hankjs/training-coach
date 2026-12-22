@@ -70,6 +70,8 @@ local function boot(options)
   on_frame=function(fn)f.callbacks.frame=fn end,on_draw_ui=function(fn)f.callbacks.ui=fn end,
   on_config_save=function(fn)f.callbacks.save=fn end,on_script_reset=function(fn)f.callbacks.reset=fn end}
  _G.json={load_file=function(path)
+  if path=='FootworkCoach/lesson_config.json'then return options.saved_config end
+  if path=='FootworkCoach/install_environment.json'then return options.environment end
   if path=='FootworkCoach/input_calibration.json'then return options.saved_calibration end
  end,dump_file=function(path,value)
   f.writes=f.writes+1;f.dumps[#f.dumps+1]={path=path,value=U.copy(value)}
@@ -132,6 +134,12 @@ local function boot(options)
  end
  return f
 end
+test('saved preferences do not certify a stale game version',function()
+ local f=boot{saved_config={schema=2,build_label='steam-build:26450656'}}
+ eq(f.runtime.config.build_label,'unverified')
+ local fresh=boot{environment={schema='footwork-coach.install-environment.v1',steam_build_id='99999999'}}
+ eq(fresh.runtime.config.build_label,'steam-build:99999999')
+end)
 test('actual autorun boots the new runtime and starts with no panel or control',function()
  local f=boot();f:tick();eq(f.runtime.config.enabled,false);eq(f.bits,64);eq(#f.windows,0);eq(f.arms,0)
 end)

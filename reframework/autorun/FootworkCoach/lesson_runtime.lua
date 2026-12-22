@@ -21,7 +21,7 @@ function M.new(api)
     local ok,saved=pcall(api.json.load_file,'FootworkCoach/lesson_config.json')
     local config=Config.load(ok and saved)
     local env_ok,env=pcall(api.json.load_file,'FootworkCoach/install_environment.json')
-    config.build_label=Config.environment(env_ok and env)or config.build_label
+    config.build_label=Config.environment(env_ok and env)or 'unverified'
     local self=setmetatable({api=api,config=config,lesson=Lesson.new(),observer=Observer.new(),controls=Controls.new(),
         queue={},alive=true,modifier=16384,modifier_name='View',message='选择模式与训练内容后开始'},R)
     self.adapter=Adapter.new(api.sdk,config)

@@ -20,6 +20,12 @@ local function snap(id,style,side,right,stance,frame,d)
         context={mode=3,network_battle=false,cpu_level=7},objects={known=true,count=0},
         players=side==1 and {me,other} or {other,me}}
 end
+check('future and missing build labels retain executable normals',function()
+    for _,build in ipairs({'unverified','steam-build:99999999'})do
+        local s=snap(1,'classic',1,true,'STAND');s.build_label=build
+        assert(Policy.new():decide(s,1,{spacing=true}).relative_mask>=16)
+    end
+end)
 local styles={'classic','modern'}
 local stances={'STAND','SIT'}
 local function mapped(id,style,mask)
@@ -101,7 +107,6 @@ check('separate hurt shapes, unknown collision data, objects and invalid charact
         function(s)s.players[2].character=33 end,
         function(s)s.players[1].character=33 end,
         function(s)s.players[1].style='unknown'end,
-        function(s)s.build_label='unknown'end,
         function(s)s.players[2].state_name='GETUP'end,
         function(s)s.players[2].state_name='ATCK'end,
         function(s)s.players[2].facing_right=true end,
@@ -153,5 +158,30 @@ check('incomplete or conflicting evidence prevents starting or extending a norma
         eq(Policy.new():decide(s,1).relative_mask,10)
     end
     eq(Policy.new():decide(snap(33,'modern',1,true,'STAND',1,3),1).relative_mask,10)
+end)
+check('ranked priorities never bypass timing, geometry, input or scene filters',function()
+    local normals=require('FootworkCoach/match_normals')
+    local ranked=require('FootworkCoach/match_ranked_data')
+    local old=ranked.characters[1]
+    ranked.characters[1]={classic={ground={[32]=20,[64]=200},air={[16]=10}}}
+    local s=snap(1,'classic',1,true,'STAND')
+    local me,other=s.players[1],s.players[2]
+    local function row(mask,startup)
+        return {mask,600,startup,0,{{0,.5,0,1}},classic={mask},crouch=false}
+    end
+    local rows={row(16,4),row(32,4),row(64,5)}
+    local function pick(scene,window)
+        local c,_,_,changed=normals.select(rows,me,other,window,scene)
+        return c and c[1],changed
+    end
+    local result,changed=pick('ground')
+    eq(result,32);eq(changed,true);eq(pick('air'),16);eq(pick('confirm'),16)
+    eq(pick(nil),16);eq(pick('ground',3),nil)
+    rows[2][5][1][2]=.1;eq(pick('ground'),16)
+    rows[2][5][1][2]=.5;rows[2].crouch=true;eq(pick('ground'),16)
+    rows[2].crouch=false;rows[2][3]=5;eq(pick('ground'),16)
+    rows[2][3]=4;ranked.characters[1].classic.ground[16]=20;eq(pick('ground'),16)
+    me.style='modern';eq(pick('ground'),nil)
+    ranked.characters[1]=old
 end)
 print(tests..' passed')

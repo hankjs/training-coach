@@ -16,7 +16,7 @@ function M.bound(p)
     local plan=p.plan
     local steps=plan and plan.steps
     return expected~=nil and p.verified==true and p.own_character==32 and p.style=='modern'
-        and p.build=='steam-build:26450656' and p.opponent_style=='classic' and p.own_ready=='free'
+        and type(p.build)=='string' and p.build:match('^steam%-build:%d+$')~=nil and p.opponent_style=='classic' and p.own_ready=='free'
         and p.expected_contact=='hit' and p.own_facing_right==true
         and type(p.observed_hits)=='table' and #p.observed_hits>0
         and type(p.observed_frames)=='table' and #p.observed_frames==#p.observed_hits

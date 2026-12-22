@@ -256,9 +256,13 @@ def main():
     data = Path('reframework/data/FootworkCoach')
     appmanifest = game.parent.parent / 'appmanifest_1364780.acf'
     build_id = None
-    if appmanifest.is_file():
-        match = re.search(r'"buildid"\s+"([0-9]{1,32})"', appmanifest.read_text())
-        if match:
+    try:
+        content = appmanifest.read_text(encoding='utf-8')
+    except (OSError, UnicodeError):
+        content = ''
+    if content:
+        match = re.search(r'"buildid"\s+"([0-9]{1,32})"', content)
+        if match and content.count('"buildid"') == 1:
             build_id = match.group(1)
     defaults = {
         'lesson_profiles.json': {'schema': 'footwork-coach.lesson-profiles.v1', 'profiles': []},
@@ -269,6 +273,14 @@ def main():
                                    'build': f'steam-build:{build_id}' if build_id else 'unverified',
                                    'samples': {}, 'rejected_combinations': 0},
     }
+    marker = checked_path(game, data / 'install_environment.json')
+    if not build_id and marker.is_file():
+        try:
+            old = json.loads(marker.read_bytes())
+        except (ValueError, UnicodeError):
+            old = None
+        if isinstance(old, dict) and old.get('schema') == 'footwork-coach.install-environment.v1':
+            defaults['install_environment.json'] = {'schema': old['schema'], 'steam_build_id': None}
     if build_id:
         defaults['install_environment.json'] = {'schema': 'footwork-coach.install-environment.v1',
                                                 'steam_build_id': build_id}

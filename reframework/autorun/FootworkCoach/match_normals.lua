@@ -3,6 +3,7 @@
 -- Prefer the native Modern first strike over the source-reference fallback.
 local U=require('FootworkCoach/util')
 local Data=require('FootworkCoach/match_normal_data')
+local Ranked=require('FootworkCoach/match_ranked_data')
 local M={}
 local classic={[16]='LP',[32]='MP',[64]='HP',[128]='LK',[256]='MK',[512]='HK'}
 local modern={[16]='弱',[128]='中',[256]='强'}
@@ -22,7 +23,7 @@ for _,rows in pairs(Data.characters)do
     end
 end
 function M.rows(me,build)
-    if build==Data.build and (me.style=='classic' or me.style=='modern')then
+    if me.style=='classic' or me.style=='modern' then
         return Data.characters[me.character]
     end
 end
@@ -47,12 +48,17 @@ function M.gap(me,other)
 end
 -- Compare the archived first-active rectangles with the present hurt boxes.
 -- The target's future position, hurt shape and the real input delay can differ.
-function M.select(rows,me,other,window)
+-- Frequency only resolves ties between already reachable, equally fast normals.
+-- Drop stale priors when training mappings are regenerated for another build.
+function M.select(rows,me,other,window,scene)
     local gap=M.gap(me,other)
     if not gap then return nil end
     local boxes,furthest=other.boxes,0
     local crouch=me.state_name=='SIT' or me.state_name=='DUCK_WALK'
-    local best,chosen
+    local priors=Ranked.build==Data.build and Ranked.characters[me.character]
+    local weights=priors and priors[me.style] and priors[me.style][scene]
+    local best,chosen,score,tied
+    score=0
     for _,row in ipairs(rows)do
         local candidate=row[me.style]
         local native=me.style=='modern' and row[6]
@@ -60,16 +66,22 @@ function M.select(rows,me,other,window)
         if candidate and row.crouch==crouch and (not window or startup<=window)then
             for _,box in ipairs(native and native[3] or row[5])do
                 furthest=math.max(furthest,box[2])
-                if not best or startup<best then
+                if not best or startup<=best then
                     for _,hurt in ipairs(boxes.hurt)do
                         if overlaps(box,hurt,me)then
-                            best,chosen=startup,candidate;break
+                            local count=(weights and (me.style=='classic' or native) and weights[candidate[1]]) or 0
+                            if not best or startup<best then
+                                best,chosen,score,tied=startup,candidate,count,false
+                            elseif count>score then
+                                chosen,score,tied=candidate,count,true
+                            end
+                            break
                         end
                     end
                 end
             end
         end
     end
-    return chosen,best,gap>furthest and furthest>0
+    return chosen,best,gap>furthest and furthest>0,tied
 end
 return M

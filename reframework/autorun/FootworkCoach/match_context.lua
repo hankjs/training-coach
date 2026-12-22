@@ -13,7 +13,7 @@ function M.supported(mode)
 end
 function M.valid(c)
     if type(c)~='table' or c.match_verified~=true or c.network_checked~=true or not M.supported(c.mode)
-        or (c.side~=1 and c.side~=2) or c.build~='steam-build:26450656' then return false end
+        or (c.side~=1 and c.side~=2) then return false end
     if c.network_battle==true then
         return c.network_mode==c.mode and c.member~=nil and c.member>=0
     end
