@@ -278,7 +278,7 @@ def _collect(transport, directory, receipt, expected, completed):
 
 
 def capture_current(transport, output, *, character, style, slot, opponent, opponent_style,
-                    build=BUILD, masks=None, tail=150):
+                    build=BUILD, masks=None, tail=150, reset_position=None):
     expected = plan(character, style, slot, opponent, opponent_style, build, masks, tail)
     directory = Path(output) / f'{character}-{style}-p{slot}'
     directory.mkdir(parents=True, exist_ok=True)
@@ -308,6 +308,15 @@ def capture_current(transport, output, *, character, style, slot, opponent, oppo
     max_batch = min(6, max(1, 1100 // (tail + 23)))
     for i in range(0, len(pending), max_batch):
         probe = probe_current(transport, output, build=build)
+        # Idle motion can shift the actor while the previous six files transfer.
+        if reset_position is not None and probe['result'].get('x') != [-1.5, 1.5]:
+            _ready(probe['result'], expected, centered=False)
+            positions = probe['result'].get('x')
+            require(positions == [p['x'] for p in probe['result']['players']]
+                    and all(type(x) in (int,float) and math.isfinite(x) for x in positions),
+                    'invalid training coordinates')
+            reset_position()
+            probe = probe_current(transport, output, build=build)
         _ready(probe['result'], expected)
         request = dict(build=build, pair=expected['pair'], battle=probe['battle'], trials=pending[i:i+max_batch])
         receipt = _run(transport, directory, request)

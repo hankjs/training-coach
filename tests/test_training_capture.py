@@ -91,6 +91,44 @@ class TrainingCaptureTests(unittest.TestCase):
             with self.assertRaises(ValueError):capture.plan(1,'modern',1,10,'classic',masks=masks)
         with self.assertRaises(ValueError):capture.plan(1,'classic',1,10,'classic',tail=601)
 
+    def test_second_classic_batch_rechecks_idle_drift_once(self):
+        fake=Transport([4,'classic',10,'classic'])
+        original_submit=fake.submit
+        resets=[]
+        def drifting(command):
+            original_submit(command)
+            if not command.get('probe'):
+                fake.drift=True
+        fake.submit=drifting
+        def reset():
+            resets.append(len(fake.originals))
+            fake.drift=False
+        with tempfile.TemporaryDirectory() as folder:
+            report=capture.capture_current(fake,folder,character=4,style='classic',slot=1,
+                opponent=10,opponent_style='classic',reset_position=reset)
+        self.assertEqual(resets,[6])
+        self.assertEqual(len(report['rows']),12)
+
+    def test_drift_never_bypasses_identity_input_or_center_check(self):
+        for failure in ('pair','held','persistent','invalid'):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as folder:
+                fake=Transport([1 if failure=='pair' else 4,'classic',10,'classic'])
+                fake.drift=True
+                original_submit=fake.submit
+                resets=[]
+                def submit(command):
+                    original_submit(command)
+                    if failure=='held':
+                        fake.result['buttons_released']=False
+                    if failure=='invalid':
+                        fake.result['x']=None
+                fake.submit=submit
+                with self.assertRaises(ValueError):
+                    capture.capture_current(fake,folder,character=4,style='classic',slot=1,
+                        opponent=10,opponent_style='classic',reset_position=lambda:resets.append(True))
+                self.assertEqual(len(resets),int(failure=='persistent'))
+                self.assertFalse(fake.originals)
+
     def test_dry_run_creates_nothing_and_needs_no_connection(self):
         with tempfile.TemporaryDirectory() as folder:
             output=Path(folder)/'new'

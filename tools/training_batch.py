@@ -93,11 +93,9 @@ def execute(config, grid, jobs, output, deck, transport, menu):
                     menu.change(deck,current[0],args['character'],args['style'],grid,refs,opponent=args['opponent'])
                     probe(args['build'],recipe['pair'])
                 menu.clear_guard(deck,refs)
-                now = probe(args['build'],recipe['pair'])
-                if now['result']['x']!=[-1.5,1.5]:
-                    menu.reset_training(deck,refs)
-                    probe(args['build'],recipe['pair'])
-                report = capture.capture_current(transport,output/'raw',**args)
+                deck.check()
+                report = capture.capture_current(transport,output/'raw',**args,
+                                                 reset_position=lambda: menu.reset_training(deck,refs))
                 paths = verified(report,recipe)
                 save(marker,encode(report).encode(),immutable=True)
                 status = 'captured'
