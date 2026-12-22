@@ -8,7 +8,7 @@ from . import training_capture as capture
 from .archive_io import digest, encode, save
 from .cpu_match_audit import require
 from .training_deck import Deck
-from .training_export import compare, export, inspect
+from .training_export import check_baseline, compare, export, inspect
 
 DEFAULT = Path(__file__).with_name('training_roster.json')
 
@@ -146,6 +146,8 @@ def main(argv=None):
     grid,jobs = schedule(config,build,args.only,styles,args.masks)
     output = (args.output or Path(config['output']))/build.split(':')[1]/'qa'/'training-batch'
     output.mkdir(parents=True,exist_ok=True)
+    if args.action=='run' and args.compare:
+        check_baseline(args.compare,output/'training.sqlite3')
     transport = capture.SSHTransport(deck.host,deck.remote_dir)
     with deck:
         if args.action=='probe':

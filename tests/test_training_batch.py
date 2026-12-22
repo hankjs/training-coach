@@ -137,6 +137,37 @@ class BatchTests(unittest.TestCase):
         self.assertFalse(entry.exists())
         self.assertTrue((autorun/'FootworkCoach.lua').is_file())
 
+    def test_key_sequence_stops_on_focus_loss_after_releasing_first_key(self):
+        from tools.training_deck import KEYBOARD
+        import sys
+        from unittest.mock import MagicMock, call
+        module = MagicMock()
+        device = module.UInput.return_value.__enter__.return_value
+        with patch.dict(sys.modules,{'evdev':module}), patch('time.sleep'), \
+             patch('subprocess.check_output',side_effect=[b'Street Fighter 6\n',b'Desktop\n']), \
+             patch.object(sys,'argv',['-c','S','F']):
+            with self.assertRaisesRegex(RuntimeError,'focus'):
+                exec(KEYBOARD,{})
+        key = module.ecodes.KEY_S
+        self.assertEqual(device.write.call_args_list,[call(module.ecodes.EV_KEY,key,i) for i in (1,0)])
+
+    def test_compare_rejects_alias_before_device_input_and_marks_reused_original(self):
+        dest = self.out/'26450656/qa/training-batch'
+        export.export([self.path],dest)
+        target = dest/'training.sqlite3'
+        alias = self.out/'alias.sqlite3'
+        alias.hardlink_to(target)
+        with patch.object(batch,'Deck') as deck:
+            deck.return_value.build.return_value=cap.BUILD
+            with self.assertRaisesRegex(ValueError,'separate baseline'):
+                batch.main(['run','--output',str(self.out),'--compare',str(alias)])
+            with self.assertRaisesRegex(ValueError,'incompatible comparison'):
+                batch.main(['run','--output',str(self.out),'--compare',str(batch.DEFAULT)])
+            deck.return_value.__enter__.assert_not_called()
+        export.export([self.path],self.out)
+        export.compare(self.out/'training.sqlite3',target,self.out/'changes.csv')
+        self.assertIn('identical_original',(self.out/'changes.csv').read_text())
+
     def test_comparison_reports_only_changed_native_speed(self):
         import csv
         older = self.out/'old'

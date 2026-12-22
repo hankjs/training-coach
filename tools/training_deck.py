@@ -11,12 +11,14 @@ from pathlib import Path, PurePosixPath
 from .archive_io import save
 from .cpu_match_audit import require
 
-KEYBOARD = """import evdev,time,sys
+KEYBOARD = """import evdev,time,sys,subprocess,os
 from evdev import ecodes as e
 allowed=[getattr(e,"KEY_"+k) for k in "ESC W A S D F Q E T Z C".split()]
 with evdev.UInput({e.EV_KEY:allowed},name="SF6 Coach QA Keyboard") as keyboard:
  time.sleep(.8)
  for k in sys.argv[1:]:
+  title=subprocess.check_output(['xdotool','getactivewindow','getwindowname'],env=dict(os.environ,DISPLAY=':1'),timeout=1)
+  if title.rstrip(b'\\n')!=b'Street Fighter 6': raise RuntimeError('game lost focus')
   code=getattr(e,"KEY_"+k)
   keyboard.write(e.EV_KEY,code,1);keyboard.syn();time.sleep(.10)
   keyboard.write(e.EV_KEY,code,0);keyboard.syn();time.sleep(.28)

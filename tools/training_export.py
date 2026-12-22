@@ -161,7 +161,24 @@ def signatures(database):
     return groups
 
 
+def check_baseline(previous, current):
+    require(previous.is_file(), 'missing comparison database')
+    require(not current.exists() or not previous.samefile(current), 'comparison needs a separate baseline')
+    try:
+        db = sqlite3.connect(previous.resolve().as_uri()+'?mode=ro',uri=True)
+        try:
+            db.execute('SELECT sha,build,character,style,slot,opponent,opponent_style,mask,press_frames,'
+                       'frames,onset_id,first_strike,last_strike,strike_ticks,first_neutral FROM trials LIMIT 0')
+            db.execute('SELECT sha,tick,slot,x,y,facing_right,action_id,action_frame,hitstop,'
+                       'native_speed_x,native_speed_y,boxes,action_total FROM frames LIMIT 0')
+        finally:
+            db.close()
+    except sqlite3.Error as exc:
+        raise ValueError(f'incompatible comparison database: {previous}') from exc
+
+
 def compare(previous, current, output):
+    check_baseline(previous,current)
     old, new = signatures(previous), signatures(current)
     stream = io.StringIO()
     rows = csv.writer(stream)
@@ -174,6 +191,8 @@ def compare(previous, current, output):
             status = 'new_sample' if b else 'not_resampled'
         elif len(a)!=1 or len(b)!=1:
             status = 'multiple_samples'
+        elif a[0][1]==b[0][1]:
+            status = 'identical_original'
         elif a[0][2]!=b[0][2]:
             status = 'different_setup'
         else:
