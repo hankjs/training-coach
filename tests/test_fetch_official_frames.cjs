@@ -54,3 +54,33 @@ for(const code of [403,429,500]) test('HTTP '+code+' stops after one request and
   assert.ok(!done(dir,'ryu'));
   assert.ok(Number(fs.readFileSync(path.join(dir,'.next'))) >= start+(code===500?10000:120000));
 });
+test('movelist requires icon-preserving format and both payload hashes', t=>{
+  const dir=root(t);
+  const info={url:'https://www.streetfighter.com/6/zh-hans/character/ryu/movelist'};
+  for(const s of ['classic','modern']){
+    fs.mkdirSync(path.join(dir,s));
+    fs.writeFileSync(path.join(dir,s,'ryu.json'),s);
+    info[s]=createHash('sha256').update(s).digest('hex');
+  }
+  const file=path.join(dir,'ryu.json');
+  fs.writeFileSync(file,JSON.stringify(info));
+  assert.ok(!done(dir,'ryu',true));
+  fs.writeFileSync(file,JSON.stringify({...info,format:2}));
+  assert.ok(done(dir,'ryu',true));
+  fs.writeFileSync(path.join(dir,'modern','ryu.json'),'classic');
+  assert.ok(!done(dir,'ryu',true));
+});
+test('one background page for every pending character, closed once',async t=>{
+  const dir=root(t), page={}, seen=[];
+  let pages=0,closed=0,launches=0;
+  const launch=async opts=>{
+    assert.equal(opts.headless,true);
+    launches++;
+    return {newPage:async()=>{pages++;return page;},close:async()=>{closed++;}};
+  };
+  await run(dir,true,{launch,collect:async(p,base,slug,commands)=>{
+    assert.equal(p,page);assert.ok(commands);seen.push(slug);
+  }});
+  assert.deepEqual(seen,roster);
+  assert.deepEqual([launches,pages,closed],[1,1,1]);
+});

@@ -9,7 +9,7 @@ const aliases = {akuma:'gouki_akuma', mbison:'vega_mbison'};
 const roster = characters.map(c => c.name.toLowerCase()).map(n => aliases[n] || n).sort();
 const styles = ['classic','modern'];
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
-const urlFor = slug => 'https://www.streetfighter.com/6/zh-hans/character/'+slug+'/frame';
+const urlFor = (slug,commands) => 'https://www.streetfighter.com/6/zh-hans/character/'+slug+(commands?'/movelist':'/frame');
 function write(file, content) {
   const tmp = file+'.'+process.pid+'.tmp';
   fs.writeFileSync(tmp, content);
@@ -19,14 +19,14 @@ function cooldown(value, now) {
   const deadline = /^\d+$/.test(value) ? now+Number(value)*1000 : Date.parse(value);
   return Math.max(now+60000, deadline || 0);
 }
-function done(root, slug) {
+function done(root, slug, commands=false) {
   try {
     const info = JSON.parse(fs.readFileSync(path.join(root,slug+'.json')));
-    return info.url === urlFor(slug) && styles.every(s =>
-      info[s] === sha(fs.readFileSync(path.join(root,s,slug+'.html'))));
+    return (!commands || info.format===2) && info.url === urlFor(slug,commands) && styles.every(s =>
+      info[s] === sha(fs.readFileSync(path.join(root,s,slug+(commands?'.json':'.html')))));
   } catch { return false; }
 }
-async function capture(page, url, style) {
+async function capture(page, url, style, commands) {
   const tabs = page.locator('ul[class*="frame_movelist_tabs"] li');
   const tab = tabs.nth(styles.indexOf(style));
   await tab.waitFor({state:'visible'});
@@ -35,9 +35,38 @@ async function capture(page, url, style) {
     if (await cookies.isVisible()) await cookies.click();
     await tab.click();
   }
-  await page.locator('#framearea tbody td p[class*="frame_'+style+'__"]').first().waitFor();
+  const target = commands ? 'span[class*="movelist_'+style+'__"]' : '#framearea tbody td p[class*="frame_'+style+'__"]';
+  await page.locator(target).first().waitFor();
   if (page.url() !== url || !(await tab.getAttribute('class') || '').includes('movelist_active'))
     throw Error('Unexpected page or tab '+page.url());
+  if (commands) {
+    const rows = await page.evaluate(({style,url})=>{
+      if (document.querySelector('meta[property="og:url"]')?.content !== url)
+        throw Error('Command list metadata mismatch');
+      const rows = [];
+      let section;
+      const elements = document.querySelectorAll('[class*="movelist_movelist_title__"],[class*="movelist_movelist_command__"]');
+      for (const el of elements) {
+        if (el.className.includes('movelist_movelist_title__')) {section=el.innerText.trim();continue;}
+        const name=el.querySelector('[class*="movelist_arts__"]')?.textContent.trim();
+        const cmd=el.querySelector('[class*="movelist_'+style+'__"]');
+        if (!cmd || !name || !section) throw Error('Incomplete command row '+name);
+        const text=node=>{
+          if (node.nodeType===3) return node.nodeValue.replace(/\s+/g,' ');
+          if (node.tagName==='IMG') return '['+node.src.split('/').pop()+']';
+          if (node.tagName==='BR') return ' ';
+          return Array.from(node.childNodes,text).join('');
+        };
+        const note=el.querySelector('[class*="movelist_skill_text__"]');
+        const input=text(cmd).trim();
+        if (!input) throw Error('empty input: '+name);
+        rows.push({section,name,input,note:note?text(note).trim():''});
+      }
+      return rows;
+    },{style,url});
+    if (!rows.length) throw Error('Empty command page');
+    return JSON.stringify({style,url,rows},null,2);
+  }
   return page.evaluate(() => {
     const doc = document.implementation.createHTMLDocument(document.title);
     const og = document.querySelector('meta[property="og:url"]');
@@ -52,11 +81,11 @@ async function capture(page, url, style) {
     return '<!doctype html><meta charset="utf-8">'+doc.head.innerHTML+doc.body.outerHTML;
   });
 }
-async function fetchOne(page,root,slug) {
-  const gate = path.join(root,'.next');
+async function fetchOne(page,root,slug,commands=false) {
+  const gate = path.join(commands?path.dirname(root):root,'.next');
   const next = fs.existsSync(gate) ? Number(fs.readFileSync(gate)) : 0;
   if (!Number.isSafeInteger(next)) throw Error('Invalid rate limit file');
-  const url = urlFor(slug);
+  const url = urlFor(slug,commands);
   while (Date.now()<next) await delay(Math.min(next-Date.now(),60000));
   const start = Date.now();
   write(gate,String(start+10100));
@@ -68,37 +97,40 @@ async function fetchOne(page,root,slug) {
     throw Error(url+' HTTP '+response.status());
   }
   const info = {url,started:start};
+  if (commands) info.format=2;
   const staged = [];
   for (const style of styles) {
-    const html = await capture(page,url,style);
-    const file = path.join(root,style,slug+'.html');
+    const html = await capture(page,url,style,commands);
+    const file = path.join(root,style,slug+(commands?'.json':'.html'));
     const tmp = path.join(root,'.'+slug+'-'+style+'.tmp');
     write(tmp,html);
     staged.push([tmp,file]);
     info[style]=sha(html);
-    execFileSync('python3',['-c',
+    if (!commands) execFileSync('python3',['-c',
       'from official_frames import parse_page; import sys; from pathlib import Path; parse_page(Path(sys.argv[1]),expected_slug=sys.argv[2],expected_style=sys.argv[3])',
       path.resolve(tmp),slug,style], {cwd:__dirname});
   }
   for (const [tmp,file] of staged) fs.renameSync(tmp,file);
   write(path.join(root,slug+'.json'),JSON.stringify(info,null,2));
 }
-async function run(root) {
+async function run(base,commands=false,{launch=opts=>require('playwright-core').chromium.launch(opts),collect=fetchOne}={}) {
+  const root = commands?path.join(base,'commands'):base;
   for (const s of styles) fs.mkdirSync(path.join(root,s),{recursive:true});
-  const lock = path.join(root,'.running');
+  const lock = path.join(base,'.running');
   try { fs.writeFileSync(lock,String(process.pid),{flag:'wx'}); }
   catch (err) {
     if (err.code!=='EEXIST') throw err;
     throw Error('Check PID in '+lock+' before removing a stale lock');
   }
-  let browser;
+  let browser,page;
   try {
     for (const slug of roster) {
-      if (done(root,slug)) continue;
-      if (!browser) browser = await require('playwright-core').chromium.launch({channel:'chrome',headless:false});
-      const page = await browser.newPage();
-      await fetchOne(page,root,slug);
-      await page.close();
+      if (done(root,slug,commands)) continue;
+      if (!browser) {
+        browser = await launch({channel:'chrome',headless:true});
+        page = await browser.newPage();
+      }
+      await collect(page,root,slug,commands);
     }
   } finally {
     try { await browser?.close(); } finally { fs.unlinkSync(lock); }
@@ -106,6 +138,6 @@ async function run(root) {
 }
 module.exports = {cooldown,done,roster,run,fetchOne};
 if (require.main===module) {
-  if (process.argv.length!==3) throw Error('Usage: node tools/fetch_official_frames.cjs OUTPUT');
-  run(path.resolve(process.argv[2])).catch(err=>{console.error(err.message); process.exitCode=1;});
+  if (process.argv.length!==3 && !(process.argv.length===4 && process.argv[3]==='--commands')) throw Error('Usage: node tools/fetch_official_frames.cjs OUTPUT [--commands]');
+  run(path.resolve(process.argv[2]),process.argv[3]==='--commands').catch(err=>{console.error(err.message); process.exitCode=1;});
 }
