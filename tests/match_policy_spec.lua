@@ -159,15 +159,16 @@ test('counter timing includes measured extra live delay and excludes ties',funct
     s.context.cpu_level=nil;eq(id(),nil);eq(point.reason,'uncalibrated_delay')
 end)
 test('measured throw tech binds both participants and only starts on catch entry',function()
-    local function play(id,level,left,same)
+    local function play(id,level,left,same,action,input)
         local p=Policy.new();local s=snap(1,1)
         s.context={mode=3,network_battle=false,cpu_level=level}
         local a,b=s.players[1],s.players[2]
         if left then a.x,b.x=b.x,a.x;a.facing_right=false;b.facing_right=true end
         if same then b.facing_right=a.facing_right end
-        a.input_relative=10;b.action_id=id;b.action_frame=3;b.state_name='ATCK'
+        a.action_id=action or 5;a.state_name=action and 'ATCK' or 'SITD'
+        a.input_relative=input or 10;b.action_id=id;b.action_frame=3;b.state_name='ATCK'
         p:decide(s,1)
-        s.frame=2;a.action_id=721;a.action_frame=0;a.state_name='HOLD';a.hitstop=6
+        s.frame=2;a.input_relative=10;a.action_id=721;a.action_frame=0;a.state_name='HOLD';a.hitstop=6
         b.action_id=720;b.action_frame=0;b.state_name='CATCH';b.hitstop=6
         local d=p:decide(s,1)
         s.frame=3;a.hitstop=5;b.hitstop=5
@@ -178,6 +179,11 @@ test('measured throw tech binds both participants and only starts on catch entry
     local mask,source=play(715,7,true)
     eq(mask,144);eq(source,'throw-tech-e282b922e360-cb6d65bef273')
     eq(play(715,7,true,true),10)
+    for _,left in ipairs({true,false})do
+        eq(play(715,7,left,false,635,0),10)
+        eq(play(715,7,left,false,635,10),10)
+        eq(play(715,7,left,false,nil,0),10)
+    end
     eq(play(715,7),144);eq(play(715,nil),10);eq(play(716,7),10)
 end)
 print(passed..' passed')

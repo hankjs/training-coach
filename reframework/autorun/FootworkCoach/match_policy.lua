@@ -25,7 +25,7 @@ local function remaining(p)
 end
 local function snapshot(p)
     local copy={}
-    for _,k in ipairs({'hp','drive','super','hitstun','blockstun','hitstop','x','y','action_id','action_frame','state_name','facing_right'})do copy[k]=p[k]end
+    for _,k in ipairs({'hp','drive','super','hitstun','blockstun','hitstop','input_relative','x','y','action_id','action_frame','state_name','facing_right'})do copy[k]=p[k]end
     return copy
 end
 function M.new()return setmetatable({},P)end
@@ -130,6 +130,11 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
     local received=Contact.classify(me,old_me)
     -- Each facing was measured twice. Only enter on the first catch frame.
     if calibrated(s,side,me,other) and enabled(topics,'pressure') and old_other
+        -- Catch entry looks identical after 635, but two +3/+4 presses
+        -- failed after that startup. Require the preceding crouch guard.
+        and old_me and old_me.action_id==5 and (old_me.state_name=='SITD' or old_me.state_name=='SIT')
+        and old_me.input_relative==10 and old_me.hitstun==0 and old_me.blockstun==0 and old_me.hitstop==0
+        and old_me.facing_right==me.facing_right and old_other.facing_right==other.facing_right
         and old_other.action_id==715 and old_other.action_frame==3
         and me.action_id==721 and me.state_name=='HOLD' and me.action_frame==0 and me.hitstop==6
         and other.action_id==720 and other.state_name=='CATCH' and other.action_frame==0 and other.hitstop==6
