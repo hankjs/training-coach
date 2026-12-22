@@ -207,4 +207,103 @@ test('Ken walking in suppresses slow fallback 663 only in the measured matchup',
         eq(run(left,-.032,7),260);eq(run(left,0,7),260);eq(run(left,.047,6),260)
     end
 end)
+local function forward_snap(frame,phase,left)
+    local s=snap(frame,2.82)
+    s.context={mode=3,network_battle=false,cpu_level=7}
+    s.objects={known=true,count=0}
+    local a,b=s.players[1],s.players[2]
+    if left then a.x,b.x=b.x,a.x;a.facing_right=false;b.facing_right=true end
+    a.input_relative=10;b.input_relative=10
+    a.previous_x=a.x;b.previous_x=b.x
+    if phase then
+        a.action_id=5;a.state_name='SITD';a.action_frame=phase
+        b.action_id=5;b.state_name='SITD';b.action_frame=phase
+    end
+    return s
+end
+test('three-frame forward readback continues across the measured crouch guard transition',function()
+    for _,left in ipairs({true,false})do
+        local p=Policy.new()
+        local s=forward_snap(2312,nil,left)
+        eq(p:decide(s,1,{spacing=true}).relative_mask,4)
+        eq(p.forward_pending.frame,2312)
+        for elapsed=1,2 do
+            s=forward_snap(2312+elapsed,elapsed-1,left)
+            local decision=p:decide(s,1,{spacing=true})
+            eq(decision.relative_mask,4)
+            eq(p:decide(s,1,{spacing=true}),decision)
+            eq(p.forward_pending.frame,2312)
+        end
+        s=forward_snap(2315,nil,left)
+        local a=s.players[1];a.action_id=9;a.state_name='WALK';a.action_frame=0;a.input_relative=4
+        a.x=a.x+(left and -.0117 or .0117)
+        eq(p:decide(s,1,{spacing=true}).relative_mask,4)
+        eq(p.forward_pending,nil)
+        s.frame=2316;a.action_frame=1;a.x=a.x+(left and -.047 or .047)
+        eq(p:decide(s,1,{spacing=true}).relative_mask,4)
+        s.frame=2317;a.x=s.players[2].x+(left and 1.6 or -1.6)
+        eq(p:decide(s,1,{spacing=true}).relative_mask,130)
+    end
+end)
+test('forward extension expires without readback and never starts from SITD',function()
+    local p=Policy.new()
+    eq(p:decide(forward_snap(1),1,{spacing=true}).relative_mask,4)
+    eq(p:decide(forward_snap(2,0),1,{spacing=true}).relative_mask,4)
+    eq(p:decide(forward_snap(3,1),1,{spacing=true}).relative_mask,4)
+    eq(p:decide(forward_snap(4,2),1,{spacing=true}).relative_mask,10)
+    eq(p.forward_pending,nil)
+    eq(Policy.new():decide(forward_snap(2,0),1,{spacing=true}).relative_mask,10)
+end)
+test('forward readback continuation ends on a threat, interruption or changed context',function()
+    local function stopped(change,topics)
+        local p=Policy.new()
+        eq(p:decide(forward_snap(1),1,{spacing=true}).relative_mask,4)
+        local s=forward_snap(2,0)
+        if change then change(s,s.players[1],s.players[2])end
+        local result=p:decide(s,1,topics or {spacing=true})
+        eq(result.relative_mask~=4,true)
+        eq(p.forward_pending,nil)
+        eq(p:decide(forward_snap(3,1),1,{spacing=true}).relative_mask,10)
+    end
+    stopped(function(_,a,b)b.state_name='ATCK';b.action_id=657 end)
+    stopped(function(_,a,b)b.state_name='SPECIAL';b.action_id=982 end)
+    stopped(function(_,a,b)b.y=.3 end)
+    stopped(function(_,a,b)b.x=b.x-.047 end)
+    stopped(function(_,a,b)b.state_name='WALK';b.action_id=9 end)
+    stopped(function(_,a,b)b.x=2.5 end)
+    stopped(function(_,a,b)b.input_relative=16 end)
+    stopped(function(_,a,b)b.facing_right=true end)
+    stopped(function(_,a,b)a.facing_right=false end)
+    stopped(function(_,a,b)a.hitstop=1 end)
+    stopped(function(_,a,b)a.hitstun=1 end)
+    stopped(function(_,a,b)a.blockstun=1 end)
+    stopped(function(_,a,b)a.hp=a.hp-20 end)
+    stopped(function(_,a,b)a.previous_x=a.x-.047 end)
+    stopped(function(_,a,b)a.previous_y=.1 end)
+    stopped(function(_,a,b)a.action_id=721;a.state_name='HOLD' end)
+    stopped(function(_,a,b)a.action_frame=2 end)
+    stopped(function(_,a,b)a.input_relative=0 end)
+    stopped(function(s)s.objects.count=1 end)
+    stopped(function(s)s.objects.known=false end)
+    stopped(function(s)s.context.cpu_level=6 end)
+    stopped(function(s)s.context.mode=0 end)
+    stopped(function(s)s.round=2 end)
+    stopped(function(s)s.frame=4 end)
+    stopped(nil,{spacing=false,dash=true})
+end)
+test('a current verified cancel can take precedence over the forward readback',function()
+    local p=Policy.new()
+    eq(p:decide(forward_snap(1),1,{spacing=true}).relative_mask,4)
+    local s=forward_snap(2,0)
+    local point={side=1,topic='confirm',frame=s.frame,cancel_source='verified-cancel',
+        _binding={battle_instance=s.battle_instance,segment_key=s.segment_key,round=s.round,mode=3,build=s.build_label,
+            frame=s.frame,own_character=32,own_style='modern',opponent_character=10,opponent_style='classic',
+            opponent_action=5,opponent_action_frame=0},
+        options={{feasibility={applicable=true,runtime_verified=true,profile_id='verified-cancel'},
+            plan={runtime_verified=true,build=s.build_label,character=32,style='modern',steps={{relative_mask=288,frames=1}}}}}}
+    local result=p:decide(s,1,{spacing=true,confirm=true},point)
+    eq(result.relative_mask,288)
+    eq(result.profile_id,'verified-cancel')
+    eq(p.forward_pending,nil)
+end)
 print(passed..' passed')

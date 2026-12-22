@@ -33,7 +33,7 @@ function P:reset()
     self.frame=nil;self.me=nil;self.other=nil;self.binding=nil;self.cached=nil;self.sequence=nil
     self.last_attack=nil;self.hit_frame=nil;self.last_shot=nil;self.last_retreat=nil;self.last_guard=nil
     self.last_impact=nil;self.last_cancel=nil;self.contact=nil;self.guard_until=nil;self.retreat_until=nil
-    self.heavy_start=nil;self.pending=nil
+    self.heavy_start=nil;self.pending=nil;self.forward_pending=nil
 end
 function P:next_step(me,topics)
     local q=self.sequence
@@ -80,6 +80,19 @@ local function calibrated(s,side,me,other)
         and me.character==32 and me.style=='modern' and other.character==10 and other.style=='classic'
         and s.build_label==build
 end
+local function forward_safe(s,side,me,other,old_other,d)
+    return calibrated(s,side,me,other) and d>2.5 and me.y==0 and other.y==0
+        and other.facing_right==not me.facing_right
+        and (Observer.free(other) and (other.state_name=='FOOTWORK' or other.state_name=='STAND' or other.state_name=='SIT')
+            or other.action_id==5 and other.state_name=='SITD'
+            and other.hitstop==0 and other.hitstun==0 and other.blockstun==0)
+        and (other.input_relative==0 or other.input_relative==10)
+        and (other.previous_x==nil or other.previous_x==other.x)
+        and (other.previous_y==nil or other.previous_y==other.y)
+        and (old_other and old_other.x==other.x and old_other.y==other.y
+            and old_other.facing_right==other.facing_right or not old_other and other.previous_x==other.x)
+        and s.objects and s.objects.known==true and s.objects.count==0
+end
 local function fits_window(f,s,side,me,other)
     if f.window_frames==nil then return true end
     return calibrated(s,side,me,other) and U.finite(f.slack_frames) and f.slack_frames>2
@@ -120,6 +133,8 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
     local known=me.character==32 and s.build_label==build
     local moves=known and (me.style=='modern'and modern or me.style=='classic'and classic)or nil
     local ready=Observer.free(me)
+    local forward=self.forward_pending
+    self.forward_pending=nil
     if me.state_name=='ATCK'and me.action_id==618 then
         if old_me and(old_me.action_id~=618 or old_me.state_name~='ATCK'
             or U.finite(old_me.action_frame)and U.finite(me.action_frame)and me.action_frame<old_me.action_frame)then
@@ -175,7 +190,22 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
         return self:start({steps={{relative_mask=modern.super[1],frames=2},{relative_mask=0,frames=1}}},
             'confirm',modern.super[2],'站重击已观察到命中，按资源条件尝试取消',me,topics)
     end
-    if not ready then return guard('自身动作未结束，预备防守',airborne)end
+    if not ready then
+        -- In the measured match, a forward press after crouch guard is read
+        -- back three frames later. Holding it through SITD 0/1 prevents the
+        -- next two guard decisions from repeatedly restarting WALK frame 0.
+        if forward and not received and not contact and not pending and not self.sequence and not(point and point.cancel_source)
+            and forward.right==me.facing_right and enabled(topics,forward.topic)
+            and s.frame-forward.frame<3 and me.action_id==5 and me.state_name=='SITD'
+            and me.action_frame==s.frame-forward.frame-1 and me.input_relative==10 and me.hitstop==0
+            and old_me and old_me.x==me.x and old_me.facing_right==me.facing_right
+            and (me.previous_x==nil or me.previous_x==me.x) and (me.previous_y==nil or me.previous_y==me.y)
+            and forward_safe(s,side,me,other,old_other,d) then
+            self.forward_pending=forward
+            return output(4,forward.topic,'前走','缩短当前攻击距离')
+        end
+        return guard('自身动作未结束，预备防守',airborne)
+    end
     if self.pending then return guard('等待上次出招读回',airborne)end
     local exact=self:verified(s,side,topics,point,me,other)
     if exact then return exact end
@@ -269,7 +299,15 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
         return self:attack(moves.shot,'projectile','远距离尝试飞行道具',me,topics)
     end
     if enabled(topics,'spacing')or enabled(topics,'dash')then
-        return output(4,enabled(topics,'spacing')and'spacing'or'dash','前走','缩短当前攻击距离')
+        local topic=enabled(topics,'spacing')and'spacing'or'dash'
+        if me.input_relative==10 and not received and not contact and forward_safe(s,side,me,other,old_other,d) then
+            if forward and forward.right==me.facing_right and forward.topic==topic and s.frame-forward.frame<3 then
+                self.forward_pending=forward
+            elseif not forward and (not self.cached or self.cached.relative_mask~=4)then
+                self.forward_pending={frame=s.frame,right=me.facing_right,topic=topic}
+            end
+        end
+        return output(4,topic,'前走','缩短当前攻击距离')
     end
     return guard('等待已启用的攻击条件')
 end
