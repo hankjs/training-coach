@@ -253,6 +253,81 @@ class CpuMatchAuditTests(unittest.TestCase):
                 self.assertEqual(report['complete_matches'],0)
                 self.assertIsNone(report['win_rate'])
 
+    def test_intro_source_reset_needs_unchanged_score_and_opening_timer(self):
+        for case in ('normal','score','timer'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                root=Path(directory)
+                frames,samples,boundaries=complete_fixture()
+                intro=boundary(1,fight_st=2,timer=99)
+                ready=boundary(0,fight_st=3,timer=98 if case=='timer' else 99,
+                               score=(1,0) if case=='score' else (0,0))
+                write(root,frames,samples,[intro,ready]+boundaries)
+                close(root,len(frames),len(samples))
+                self.assertEqual(run(root)['complete_matches'],int(case=='normal'))
+
+    def test_result_screen_prefix_does_not_supply_new_round_score(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            frames,samples,boundaries=complete_fixture()
+            previous=boundary(4115,1,active=False,finish=True,score=(0,2),time=100)
+            init=boundary(0,active=False,score=(0,0),fight_st=1,is_fight_end=False,
+                          fight_state_enum=dict(ROUND_INIT=1),timer=99,timer_ms=60,time=104)
+            write(root,[],[],[previous],chunk=1)
+            write(root,[],[],[init,dict(init,fight_st=2,source=1),dict(init,fight_st=3)],chunk=2)
+            write(root,frames,samples,boundaries,chunk=3)
+            close(root,len(frames),len(samples),paths=['match-1-1.json','match-1-2.json','match-1-3.json'])
+            report=run(root)
+            capture=report['captures'][0]
+            self.assertTrue(capture['complete_match'])
+            self.assertEqual(1,report['wins'])
+            self.assertEqual([(0,[0,0],[1,0]),(1,[1,0],[2,0])],
+                             [(r['round'],r['initial_score'],r['final_score']) for r in capture['rounds']])
+            self.assertEqual(8,len(capture['boundaries']))
+            self.assertEqual([capture['boundaries'][0]['_loc']],capture['excluded_prior_result_markers'])
+            self.assertEqual((1,4115),(capture['boundaries'][0]['round'],capture['boundaries'][0]['source']))
+            self.assertEqual((2,0),tuple(t['mWinCount'] for t in capture['boundaries'][-1]['teams']))
+
+    def test_result_screen_prefix_requires_clear_restart_and_does_not_hide_gaps(self):
+        for bad in ('prior_activity','prior_frame','prior_sample','multiple_results','reset_score',
+                    'reset_state','reset_source','reset_timer','no_active_from_start','later_restart','missing_chunk',
+                    'same_round_reset','post_score_reset','clock_regression','restart_without_rewind'):
+            with self.subTest(bad=bad), tempfile.TemporaryDirectory() as directory:
+                root=Path(directory)
+                frames,samples,boundaries=complete_fixture()
+                previous=boundary(4115,1,active=False,finish=True,score=(0,2),time=100)
+                init=boundary(0,active=False,score=(0,0),fight_st=1,is_fight_end=False,
+                              fight_state_enum=dict(ROUND_INIT=1),timer=99,timer_ms=60,time=104)
+                prior_frames,prior_samples,prior_boundaries=[],[],[previous]
+                if bad=='prior_activity': prior_boundaries.insert(0,boundary(4000,1,score=(0,1)))
+                elif bad=='prior_frame': prior_frames.append(frame(4114,1))
+                elif bad=='prior_sample': prior_samples.append(sample(4114,1))
+                elif bad=='multiple_results': prior_boundaries.append(dict(previous,source=4116))
+                elif bad=='reset_score': init['teams'][0]['mWinCount']=1
+                elif bad=='reset_state': init['fight_st']=3
+                elif bad=='reset_source': init['source']=1
+                elif bad=='reset_timer': init['timer']=98
+                elif bad=='no_active_from_start': frames=frames[1:]; samples=samples[1:]
+                elif bad=='later_restart': boundaries.append(init)
+                elif bad=='same_round_reset': boundaries[1:1]=[init,dict(boundaries[0])]
+                elif bad=='post_score_reset': boundaries.insert(2,init)
+                elif bad=='clock_regression': boundaries[0]['time']=99
+                elif bad=='restart_without_rewind': boundaries.insert(1,dict(init,source=10))
+                write(root,prior_frames,prior_samples,prior_boundaries,chunk=1)
+                write(root,[],[],[init],chunk=2)
+                last=4 if bad=='missing_chunk' else 3
+                write(root,frames,samples,boundaries,chunk=last)
+                close(root,len(frames)+len(prior_frames),len(samples)+len(prior_samples),
+                      paths=['match-1-1.json','match-1-2.json',f'match-1-{last}.json'])
+                report=run(root)
+                capture=report['captures'][0]
+                self.assertFalse(capture['complete_match'])
+                self.assertIsNone(report['win_rate'])
+                if bad in ('missing_chunk','later_restart','same_round_reset','post_score_reset',
+                           'clock_regression','restart_without_rewind'):
+                    self.assertEqual(1,len(capture['excluded_prior_result_markers']))
+                else:
+                    self.assertEqual([],capture['excluded_prior_result_markers'])
+
     def test_automation_requires_bound_start_and_unique_aligned_decisions_each_round(self):
         for bad in ('orphan','decisionless','round_missing','duplicate','start','partial_valid'):
             with self.subTest(bad=bad), tempfile.TemporaryDirectory() as directory:

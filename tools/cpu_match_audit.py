@@ -490,6 +490,59 @@ def match_terminal(boundary, identity):
             and max(scores)==target)
 
 
+def source_rewinds(prior, now):
+    # The character intro at source 1 resets to 0 at READY, before play.
+    intro_reset = ((prior['fight_st'],prior['source'],now['fight_st'],now['source']) == (2,1,3,0)
+                   and prior.get('timer') == now.get('timer') == 99
+                   and team_wins(prior) is not None and team_wins(prior) == team_wins(now))
+    return now['source'] < prior['source'] and not intro_reset
+
+
+def prior_result_prefix(boundaries, frames, samples, identity):
+    """Locate only a previous result screen preceding an evidenced fresh match."""
+    if not frames or not boundaries or not match_terminal(boundaries[0],identity):
+        return []
+    initial_result = boundaries[0]
+    prefix = []
+    for boundary in boundaries:
+        if not match_terminal(boundary,identity):
+            break
+        if (boundary['round'],boundary['source'],team_wins(boundary)) != (
+                initial_result['round'],initial_result['source'],team_wins(initial_result)):
+            return []
+        prefix.append(boundary)
+    if len(prefix) == len(boundaries) or initial_result['source'] <= 0:
+        return []
+    init = boundaries[len(prefix)]
+    enum = init.get('fight_state_enum') or {}
+    if (enum.get('ROUND_INIT') != 1 or init.get('fight_st') != 1 or init.get('is_fight_end') is not False
+            or init['round'] != 0 or init['source'] != 0 or team_wins(init) != [0,0]
+            or init.get('timer') != 99 or init.get('timer_ms') not in (59,60)):
+        return []
+    # The terminal and the reset must be distinct, ordered native captures.
+    # A frame or decision in the preceding chunks could belong to a match
+    # already in progress. Such evidence cannot be discarded as a result screen.
+    init_chunk = location(init)['chunk']
+    if (location(prefix[-1])['chunk'] >= init_chunk
+            or not all(number(b.get('time')) and number(init.get('time')) and b['time'] <= init['time'] for b in prefix)
+            or any(location(r)['chunk'] < init_chunk for collection in (frames,samples) for r in collection)):
+        return []
+    first_active = next((i for i,b in enumerate(boundaries[len(prefix):],len(prefix)) if active(b)),None)
+    if first_active is None:
+        return []
+    opening = boundaries[len(prefix):first_active+1]
+    active_boundary = opening[-1]
+    if ((frames[0]['round'],frames[0]['source']) != (0,active_boundary['source'])
+            or active_boundary.get('timer') != 99 or active_boundary.get('timer_ms') not in (59,60)
+            or any(b['round'] != 0 or team_wins(b) != [0,0] or b['fight_st'] not in (0,1,2,3) for b in opening[:-1])
+            or active_boundary['round'] != 0 or team_wins(active_boundary) != [0,0]
+            or any(source_rewinds(a,b) for a,b in zip(opening,opening[1:]))
+            or any(location(r)['chunk'] < location(active_boundary)['chunk'] for collection in (frames,samples) for r in collection)
+            or samples and samples[0]['round']==0 and samples[0]['source'] < frames[0]['source']):
+        return []
+    return prefix
+
+
 def capture_status(root, run_id, identity, command, sources, frames, samples):
     candidates = []
     for path in root.rglob('*match-status*.json'):
@@ -512,18 +565,32 @@ def analyze_capture(root, paths, calibration_reports):
     run_id, identity, command, data, sources, missing, native_manifest = load_capture(root, paths)
     frames, samples, boundaries = (data.get(k, []) for k in ('frames', 'samples', 'boundaries'))
     status = capture_status(root, run_id, identity, command, sources, frames, samples)
+    prior_result = prior_result_prefix(boundaries, frames, samples, identity)
+    match_boundaries = boundaries[len(prior_result):]
     by_round, boundary_by_round = defaultdict(list), defaultdict(list)
     for f in frames:
         by_round[f['round']].append(f)
-    for b in boundaries:
+    for b in match_boundaries:
         boundary_by_round[b['round']].append(b)
     round_results = [round_review(f, boundary_by_round[r], boundary_by_round[r+1], identity) for r, f in by_round.items()]
     training = calibration_reports.get(STYLE[identity['player']['style']], {}).get('exact_training_offset')
     analysis = analyze_frames(frames, samples, identity['side'], training)
-    regression = any(b['round']<a['round'] for a,b in zip(frames,frames[1:]))
-    terminal = next((b for b in reversed(boundaries) if match_terminal(b,identity) and frames
+    regression = any(b['round']<a['round'] for collection in (frames,match_boundaries)
+                     for a,b in zip(collection,collection[1:]))
+    # A result page may precede the reset, but its wall clock still
+    # belongs to the capture. Source counters reset only between rounds.
+    times = [b['time'] for b in boundaries if number(b.get('time'))]
+    if any(now < prior for prior,now in zip(times,times[1:])):
+        regression = True
+    for group in boundary_by_round.values():
+        for prior,now in zip(group,group[1:]):
+            if (source_rewinds(prior,now)
+                    or prior['fight_st'] >= 4 and now['fight_st'] < 4
+                    or end_of_round(prior) and active(now)):
+                regression = True
+    terminal = next((b for b in reversed(match_boundaries) if match_terminal(b,identity) and frames
                      and b['round']==frames[-1]['round'] and b['source']>=frames[-1]['source']), None)
-    if terminal and any(active(b) for b in boundaries[boundaries.index(terminal)+1:]):
+    if terminal and any(active(b) for b in match_boundaries[match_boundaries.index(terminal)+1:]):
         terminal = None
     reasons = []
     if missing: reasons.append('missing_chunks')
@@ -580,7 +647,7 @@ def analyze_capture(root, paths, calibration_reports):
                 automation_sample_coverage_complete=automation_sample_coverage_complete, partial_reasons=reasons, rounds=round_results, capture_status=status,
                 result=result,
                 winner=winner, terminal=location(terminal) if terminal else None, winner_evidence=match_evidence,
-                boundaries=boundaries, **analysis)
+                excluded_prior_result_markers=[location(b) for b in prior_result], boundaries=boundaries, **analysis)
 
 
 def run(directory, calibration_directory=None, level_evidence=None, menu_native_level=None):
