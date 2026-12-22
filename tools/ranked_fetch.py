@@ -28,7 +28,7 @@ CACHE_SCHEMA = 1
 DEFAULT_WORKERS = 2
 MAX_WORKERS = 4
 REPLAY_URL = re.compile(
-    r'https://sfstats\.app/replays/((?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)-([A-Z0-9]{9})'
+    r'https://sfstats\.app/(?:zh-cn/)?replays/((?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)-([A-Z0-9]{9})'
 )
 
 

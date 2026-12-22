@@ -28,6 +28,7 @@ ID = 'ABCD12345'
 OTHER_ID = 'WXYZ98765'
 URL = f'https://sfstats.app/replays/synthetic-vs-player-{ID}'
 ALIAS_URL = f'https://sfstats.app/replays/%E3%81%82-vs-player-{ID}'
+LOCALIZED_URL = ALIAS_URL.replace('/replays/', '/zh-cn/replays/')
 OTHER_URL = URL.replace(ID, OTHER_ID)
 LAST_URL = URL.replace(ID, 'LAST12345')
 
@@ -91,6 +92,33 @@ class RankedFetchTests(unittest.TestCase):
         result = subprocess.run([sys.executable, '-m', 'tools.ranked_fetch', str(self.root), ALIAS_URL],
                                 check=True, capture_output=True, text=True)
         self.assertEqual(json.loads(result.stdout)[0]['status'], 'reused')
+
+    def test_localized_public_replay_preserves_exact_source_and_reuses_by_id(self):
+        first, = self.fetch(LOCALIZED_URL, URL, download_only=True)
+        self.assertEqual(first['status'], 'page_cached')
+        self.assertEqual(first['cache']['url'], LOCALIZED_URL)
+        self.assertEqual(first['cache']['sha256'], digest(self.payload))
+        self.assertEqual(self.counts()['reports'], 0)
+        cached, = fetch_replays(self.root, offline=True, downloader=self.download)
+        self.assertEqual(cached['status'], 'restored_cache')
+        self.assertEqual(cached['report']['source_url'], LOCALIZED_URL)
+        self.assertEqual(Path(cached['report']['local_path']).read_bytes(), self.payload)
+        self.assertEqual(cached['report']['source_sha256'], digest(self.payload))
+        self.assertEqual(self.fetch(URL)[0]['report']['source_url'], LOCALIZED_URL)
+        self.assertEqual(self.fetch(LOCALIZED_URL)[0]['status'], 'reused')
+        self.download.assert_called_once_with(LOCALIZED_URL)
+        self.assertEqual(self.counts(), {'replays': 1, 'reports': 1, 'sources': 1, 'metadata': 1})
+
+    def test_localized_replay_recovers_prior_failed_default_request_with_existing_retry(self):
+        self.download.side_effect = FetchFailure('HTTP 403: Forbidden')
+        self.assertEqual(self.fetch(URL)[0]['status'], 'failed')
+        self.assertEqual(self.fetch(LOCALIZED_URL)[0]['status'], 'cached_failure')
+        self.download.side_effect = None
+        restored, = self.fetch(LOCALIZED_URL, retry_failed=True)
+        self.assertEqual(restored['status'], 'imported')
+        self.assertEqual(restored['report']['source_url'], LOCALIZED_URL)
+        self.assertEqual(self.fetch(URL)[0]['status'], 'reused')
+        self.assertEqual([call.args[0] for call in self.download.call_args_list], [URL, LOCALIZED_URL])
 
     def test_existing_report_from_another_source_reused_by_id(self):
         path = self.root / 'existing.html'
@@ -230,10 +258,18 @@ class RankedFetchTests(unittest.TestCase):
                 URL + '?request=true', URL + '#frame', URL + '/', URL + '\n',
                 f'https://sfstats.app/replays/{ID}', URL.replace(ID, 'ABC123'),
                 URL.replace('synthetic', '%2fqueue'), URL.replace('synthetic', '%5cqueue'),
-                URL.replace('synthetic', '%FF'), URL.replace('synthetic', '%252f')):
+                URL.replace('synthetic', '%FF'), URL.replace('synthetic', '%252f'),
+                LOCALIZED_URL.replace('zh-cn', 'ja-jp'), LOCALIZED_URL.replace('zh-cn', 'zh-tw'),
+                LOCALIZED_URL.replace('zh-cn', 'ZH-CN'), LOCALIZED_URL.replace('zh-cn', '%7Ah-cn'),
+                LOCALIZED_URL.replace('/replays/', '/replays/browse/'),
+                LOCALIZED_URL.replace('/zh-cn/', '//zh-cn/'), LOCALIZED_URL.replace('/zh-cn/', '/zh-cn/../'),
+                LOCALIZED_URL + '?request=true', LOCALIZED_URL + '#frame',
+                LOCALIZED_URL.replace('%E3%81%82', '%2fqueue'),
+                LOCALIZED_URL.replace('%E3%81%82', '%5cqueue')):
             with self.subTest(url=url), self.assertRaises(FetchFailure):
                 self.fetch(URL, url)
         self.assertEqual(replay_id(ALIAS_URL), ID)
+        self.assertEqual(replay_id(LOCALIZED_URL), ID)
         self.download.assert_not_called()
         self.assertFalse((self.root / 'fetch-cache').exists())
 
@@ -559,6 +595,17 @@ class RankedDownloadTests(unittest.TestCase):
         self.assertEqual(opener.open.call_args.args[0].full_url, URL)
         response.read.assert_called_once_with(32 * 1024 * 1024 + 1)
         self.assertEqual(opener.open.call_args.args[0].get_header('Accept-encoding'), 'identity')
+
+    def test_exact_localized_public_get_without_alias_redirect(self):
+        opener, _ = self.response(url=LOCALIZED_URL, length=4)
+        with patch('tools.ranked_fetch.build_opener', return_value=opener) as build:
+            self.assertEqual(download_page(LOCALIZED_URL), b'page')
+        self.assertEqual(opener.open.call_args.args[0].full_url, LOCALIZED_URL)
+        self.assertIsNone(build.call_args.args[0].redirect_request(None, None, 302, None, None, URL))
+        opener, response = self.response(url=URL)
+        with patch('tools.ranked_fetch.build_opener', return_value=opener), self.assertRaises(FetchFailure):
+            download_page(LOCALIZED_URL)
+        response.read.assert_not_called()
 
     def test_no_redirect_or_oversized_or_incomplete_body(self):
         opener, response = self.response(url=ALIAS_URL)
