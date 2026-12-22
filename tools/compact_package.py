@@ -35,7 +35,7 @@ INSTALL = '''# Steam Deck 安装、升级与卸载
 
 这是开发版安装包。请先关闭游戏，并确认 SF6 已装有与当前游戏版本兼容的官方 REFramework（游戏目录中已有 StreetFighter6.exe 和 dinput8.dll）。
 
-解压后进入包含 tools/ 和 reframework/ 的目录。默认安装同时配置用户级资料更新服务。
+请解压至空目录，再进入包含 tools/ 和 reframework/ 的目录。安装前会检查清单及文件完整性。默认安装同时配置用户级资料更新服务。
 
 ```sh
 python3 tools/install_steamdeck.py
@@ -51,39 +51,13 @@ python3 tools/install_steamdeck.py --no-updater
 
 ## 卸载
 
-关闭游戏后运行下方命令。若曾使用自定义安装路径，请先设置 SF6_GAME_DIR 和 SF6_SUPPORT_DIR 为对应目录。脚本将教练文件、更新器与本机设置移入备份目录。
+关闭游戏后，在解压目录运行以下命令。自定义安装路径请传入安装时相同的 `--game-dir` 和 `--support-dir`。卸载器会先备份教练文件及本机设置，保留自定义更新器目录中的其他文件。更新服务路径与安装记录不一致时会停止操作。
 
 ```sh
-set -eu
-game="${SF6_GAME_DIR:-$HOME/.local/share/Steam/steamapps/common/Street Fighter 6}"
-support="${SF6_SUPPORT_DIR:-$HOME/.local/share/sf6-training-coach}"
-unit="$HOME/.config/systemd/user/sf6-coach-update.service"
-test -f "$game/StreetFighter6.exe"
-backups="$HOME/.local/state/sf6-training-coach/uninstalled"
-mkdir -p "$backups"
-archive=$(mktemp -d "$backups/coach-XXXXXXXX")
-mkdir -p "$archive/autorun" "$archive/data" "$archive/fonts"
-if [ -f "$unit" ]; then
-  systemctl --user disable --now sf6-coach-update.service
-  mv "$unit" "$archive/"
-  systemctl --user daemon-reload
-fi
-if [ -d "$support" ]; then
-  mv "$support" "$archive/support"
-fi
-for path in "$game/reframework/autorun/FootworkCoach.lua" "$game/reframework/autorun/FootworkCoach"; do
-  if [ -e "$path" ]; then mv "$path" "$archive/autorun/"; fi
-done
-if [ -d "$game/reframework/data/FootworkCoach" ]; then
-  mv "$game/reframework/data/FootworkCoach" "$archive/data/"
-fi
-for path in "$game/reframework/fonts/FootworkCoach-"*; do
-  if [ -f "$path" ]; then mv "$path" "$archive/fonts/"; fi
-done
-printf '备份目录 %s\\n' "$archive"
+python3 tools/install_steamdeck.py --uninstall
 ```
 
-游戏、官方 REFramework 和其他 Mod 保留在原目录。重新安装需再次运行安装器。
+游戏、官方 REFramework 和其他 Mod 保留在原目录。重新安装需再次运行安装器。重装不会自动导入备份。要恢复个人设置，先关闭游戏，备份当前配置，再从卸载输出的备份目录下 `data/FootworkCoach` 选取需要的 `lesson_config.json`、`user_config.json` 和 `lesson_profiles.json`，复制到游戏目录的 `reframework/data/FootworkCoach`。仅在相同游戏版本和手柄配置下恢复 `input_calibration.json`。
 '''
 
 

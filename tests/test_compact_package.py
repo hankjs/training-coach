@@ -143,6 +143,20 @@ class CompactPackageTests(unittest.TestCase):
             result = subprocess.run(command, env=env, capture_output=True, text=True, check=True, timeout=30)
             return json.loads(result.stdout)
 
+        # The archive may have been changed after it was created.
+        entry = packaged / ENTRY
+        original = entry.read_bytes()
+        entry.write_bytes(b'tampered')
+        failed = subprocess.run(command, env=env, capture_output=True, timeout=30)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertFalse((game / 'reframework').exists())
+        entry.write_bytes(original)
+        extra = packaged / 'reframework/autorun/unexpected.lua'
+        extra.write_bytes(b'extra')
+        failed = subprocess.run(command, env=env, capture_output=True, timeout=30)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertFalse((game / 'reframework').exists())
+        extra.unlink()
         first = install()
         self.assertEqual(first['updater'], updater)
         profile = game / DATA / 'lesson_profiles.json'
@@ -162,6 +176,21 @@ class CompactPackageTests(unittest.TestCase):
         else:
             self.assertFalse(support.exists())
             self.assertFalse(log.exists())
+        if updater:
+            stub.write_text('''#!/bin/sh
+case "$*" in
+  *restart*)
+    if [ ! -e "$SYSTEMCTL_LOG.failed" ]; then touch "$SYSTEMCTL_LOG.failed"; exit 9; fi
+    touch "$SYSTEMCTL_LOG.restored" ;;
+esac
+''')
+            failure = subprocess.run(command, env=env, capture_output=True, timeout=30)
+            self.assertNotEqual(failure.returncode, 0)
+            self.assertTrue(Path(str(log)+".restored").exists())
+            self.assertEqual((game / ENTRY).read_bytes(), b'previous runtime')
+            self.assertEqual(profile.read_bytes(), private)
+            self.assertEqual(history.read_bytes(), private)
+            stub.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$SYSTEMCTL_LOG"\n')
         second = install()
         self.assertEqual(second['initialized'], [])
         self.assertEqual((Path(second['backup']) / ENTRY).read_bytes(), b'previous runtime')
@@ -171,7 +200,16 @@ class CompactPackageTests(unittest.TestCase):
         # Execute the exact uninstall instructions against this isolated fake game.
         guide = (packaged / 'INSTALL.md').read_text()
         script = guide.split('## 卸载', 1)[1].split('```sh\n', 1)[1].split('```', 1)[0]
-        result = subprocess.run(['/bin/sh', '-c', script], env=env, capture_output=True,
+        if updater:
+            unrelated_support = support / 'my-private-file'
+            unrelated_support.write_bytes(private)
+            wrong = subprocess.run(command[:4]+['--support-dir',str(home),'--uninstall'], env=env, capture_output=True)
+            self.assertNotEqual(wrong.returncode, 0)
+            self.assertTrue((game / ENTRY).exists())
+        other_font = game / 'reframework/fonts/FootworkCoach-unrelated.ttf'
+        other_font.write_bytes(private)
+        script = script.strip() + ' --game-dir "$SF6_GAME_DIR" --support-dir "$SF6_SUPPORT_DIR"'
+        result = subprocess.run(['/bin/sh', '-c', script], cwd=packaged, env=env, capture_output=True,
                                 text=True, check=True, timeout=30)
         archive = Path(result.stdout.strip().split('备份目录 ', 1)[1])
         self.assertEqual((archive / 'data/FootworkCoach/lesson_profiles.json').read_bytes(), private)
@@ -179,8 +217,10 @@ class CompactPackageTests(unittest.TestCase):
         self.assertFalse((game / DATA).exists())
         self.assertEqual(unrelated.read_bytes(), b'other mod')
         self.assertEqual((game / 'dinput8.dll').read_bytes(), b'REFramework mock')
-        self.assertFalse(support.exists())
+        self.assertEqual(other_font.read_bytes(), private)
         if updater:
+            self.assertEqual(list(support.iterdir()), [unrelated_support])
+            self.assertEqual(unrelated_support.read_bytes(), private)
             self.assertIn('--user disable --now sf6-coach-update.service', log.read_text())
             self.assertEqual((archive / 'support/.data-sync/last-success.json').read_bytes(), private)
             self.assertFalse((home / '.config/systemd/user/sf6-coach-update.service').exists())
