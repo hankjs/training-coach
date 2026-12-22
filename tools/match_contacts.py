@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter, defaultdict
 from pathlib import Path
+import re
 
 from . import cpu_match_audit as audit
 from . import match_execution as execution
@@ -126,6 +127,177 @@ def trace(frames, start_index, side, round_ends):
                                  exit_observations=exit_events))
 
 
+def normal_reference(links, prior, own, side):
+    """Accept only a consistent direct ground-normal trace in the observed setup."""
+    edge = links[0]['execution']
+    mapping = edge.get('normal_mapping') or {}
+    command = mapping.get('command')
+    style = own.get('style')
+    if (mapping.get('status') != 'observed_training_candidate' or not isinstance(command,str)
+            or style not in ('classic','modern') or not re.fullmatch(
+                r'(2\+)?[LMH][PK]' if style=='classic' else r'(2\+)?[LMH]', command)):
+        return None
+    if any(link['execution'].get('normal_mapping') != mapping
+           or any(link['execution'].get(k) != edge.get(k) for k in ('character','style','slot','mask','facing_right'))
+           for link in links):
+        return dict(reason='ambiguous_linked_decisions')
+    observations = [obs for obs in mapping['observations'] if obs['slot']==side
+                    and obs['facing_right'] is own.get('facing_right') and obs['jump_direction'] is None
+                    and obs.get('before_state')==prior.get('state_name')]
+    signatures = set()
+    press_lengths = set()
+    used = []
+    for obs in observations:
+        segments, strike = obs.get('segments'),obs.get('first_strike_frame')
+        if not segments or not audit.integer(strike):
+            continue
+        if not isinstance(segments,list):
+            return dict(reason='invalid_reference_segments')
+        parts = []
+        for seg in segments:
+            if not isinstance(seg,dict):
+                return dict(reason='invalid_reference_segments')
+            action, first, last = seg.get('action_id'),seg.get('first'),seg.get('last')
+            if (not audit.integer(action) or action<0 or not all(audit.number(n) and int(n)==n for n in (first,last))
+                    or not 0<=first<=last or parts and action==parts[-1][0]):
+                return dict(reason='invalid_reference_segments')
+            parts.append((action,int(first),int(last)))
+        if parts[0][:2]!=(own['action_id'],0) or not 0<=strike<sum(last-first+1 for _,first,last in parts):
+            return dict(reason='invalid_reference_segments')
+        # The legacy D3 extraction only recorded two-frame presses. Newer
+        # observations can explicitly identify one- or two-frame recipes.
+        press = obs.get('press_frames',2)
+        if not audit.integer(press) or press not in (1,2):
+            return dict(reason='invalid_reference_press')
+        press_lengths.add(press)
+        signatures.add((tuple(parts),strike))
+        used.append(obs)
+    if not signatures:
+        return dict(reason='no_exact_segment_reference')
+    if len(signatures)!=1:
+        return dict(reason='conflicting_reference_segments')
+    segments,strike = next(iter(signatures))
+    if len(segments)==1:
+        return dict(reason='single_action_reference')
+    return dict(segments=segments,first_strike_frame=strike,press_lengths=sorted(press_lengths),
+                observations=used,mask=edge['mask'],command=command)
+
+
+def native_identity(players):
+    if any(not audit.integer(p.get('character')) or p.get('style') not in audit.STYLE.values()
+           or type(p.get('facing_right')) is not bool for p in players):
+        return None
+    return tuple(tuple(p[k] for k in execution.IDENTITY_FIELDS) for p in players)
+
+
+def normal_followup(frames, start_index, side, links, original, round_ends, other_starts):
+    """Record only subsequent native frames that follow the measured action clock."""
+    start=frames[start_index]
+    prior=frames[start_index-1]
+    actor=side-1
+    reference=normal_reference(links,prior['players'][actor],start['players'][actor],side)
+    if reference is None:
+        return None
+    if 'reason' in reference:
+        if original['termination']['reason']=='next_attack_action':
+            return dict(status='unverified',termination=dict(reason=reference['reason']),segments=[])
+        return None
+    identity=native_identity(start['players'])
+    if identity is None:
+        return dict(status='followup_not_reached',reference=reference,segments=[],contacts_by_target={},
+                    termination=dict(reason='native_identity_or_facing_unknown',last_matched=None,
+                                     next_observed=compact(start)))
+    reference_segments=reference['segments']
+    segment_index=0
+    expected_frame=reference_segments[0][1]
+    matched_pair=None
+    pressed=0
+    released=False
+    matched_segments=[]
+    counts=Counter()
+    reason='capture_end'
+    index=start_index
+    previous=prior
+    while index<len(frames):
+        current=frames[index]
+        own,old=current['players'][actor],previous['players'][actor]
+        if current['round']!=previous['round'] or (previous['round'],previous['source']) in round_ends:
+            reason='round_boundary';break
+        if not audit.adjacent(previous,current):
+            reason='native_frame_gap';break
+        if index>start_index and (current['round'],current['source']) in other_starts:
+            reason='independent_observed_start';break
+        if native_identity(current['players'])!=identity:
+            reason='native_identity_or_facing_changed';break
+        if own.get('state_name')!='ATCK' or any(not audit.number(own.get(k)) or own[k]!=0 for k in ('hitstun','blockstun')):
+            reason='attack_interrupted';break
+        rel,absolute=own.get('input_relative'),own.get('input_absolute')
+        if (not audit.integer(rel) or rel<0 or rel%4==3 or rel%16>=12 or not audit.integer(absolute)
+                or audit.expected_absolute(rel,own.get('facing_right'))!=absolute):
+            reason='native_input_unknown_or_conflicting';break
+        if rel>=16:
+            if released or rel!=reference['mask'] or pressed>=max(reference['press_lengths']):
+                reason='new_or_extended_press';break
+            pressed+=1
+        elif not released:
+            if pressed not in reference['press_lengths']:
+                reason='press_duration_unobserved';break
+            released=True
+        pair=(own.get('action_id'),own.get('action_frame'))
+        if not audit.integer(pair[0]) or not audit.number(pair[1]):
+            reason='native_action_clock_unknown';break
+        old_stop,now_stop=old.get('hitstop'),own.get('hitstop')
+        if not all(audit.integer(v) and v>=0 for v in (old_stop,now_stop)):
+            reason='native_hitstop_unknown';break
+        # Native records advance the action clock on entering hitstop. Each
+        # subsequent frozen tick keeps its action/frame and decrements by one.
+        if old_stop>0:
+            if pair!=matched_pair or now_stop!=old_stop-1:
+                reason='native_hitstop_clock_mismatch';break
+        else:
+            action,first,last=reference_segments[segment_index]
+            if pair!=(action,expected_frame):
+                reason='reference_action_clock_mismatch';break
+            matched_pair=pair
+            matched_index=segment_index
+            if expected_frame==last:
+                segment_index+=1
+                if segment_index<len(reference_segments):
+                    expected_frame=reference_segments[segment_index][1]
+            else:
+                expected_frame+=1
+        if matched_index>0:
+            if not matched_segments or matched_segments[-1]['reference_segment']!=matched_index:
+                matched_segments.append(dict(reference_segment=matched_index,action_id=pair[0],start=compact(current),
+                                             frames_checked=0,observations=[]))
+            part=matched_segments[-1]
+            part['frames_checked']+=1
+            part['last']=compact(current)
+            for event in observations(previous,current,'normal_followup_interval'):
+                if event['kind'] is not None:
+                    target=event['target_side']
+                    counts[target]+=1
+                    event['contact_ordinal']=counts[target]
+                part['observations'].append(event)
+        previous=current
+        index+=1
+        if segment_index==len(reference_segments) and now_stop==0:
+            reason='reference_sequence_complete';break
+    if reason=='capture_end' and (previous['round'],previous['source']) in round_ends:
+        reason='round_terminal'
+    # Even when a reference changes action on the held button frame, the
+    # observed initial press/release still has to match a recorded duration.
+    if not released and matched_segments:
+        matched_segments=[]
+        counts.clear()
+        if reason=='reference_sequence_complete':
+            reason='press_duration_unobserved'
+    return dict(status='matched_followup' if matched_segments else 'followup_not_reached',
+                reference=reference,segments=matched_segments,contacts_by_target=dict(counts),
+                termination=dict(reason=reason,last_matched=compact(previous) if index>start_index else None,
+                                 next_observed=compact(frames[index]) if index<len(frames) else None))
+
+
 def intervals(frames, samples, edges, side, round_ends=()):
     positions={(row['round'],row['source']):i for i,row in enumerate(frames)}
     decisions={(row['round'],row['source']):row for row in samples}
@@ -173,9 +345,36 @@ def intervals(frames, samples, edges, side, round_ends=()):
                 audit.require(edge.get('motion_chain')==chain_status,'execution motion chain differs')
                 link.update(motion=motion,hud=decision.get('hud'),motion_chain=chain_status)
             bound.append(link)
-        results.append(dict(round=round_no, action_id=own['action_id'], state_name=own['state_name'],
-                            linked_decisions=bound, **trace(frames,index,side,round_ends)))
+        chain=dict(round=round_no, action_id=own['action_id'], state_name=own['state_name'],
+                   linked_decisions=bound, **trace(frames,index,side,round_ends))
+        followup=normal_followup(frames,index,side,bound,chain,round_ends,groups)
+        if followup is not None:
+            chain['normal_followup']=followup
+        results.append(chain)
     return results
+
+
+def summarize_followups(chains):
+    """Keep follow-up observations independent of the original action intervals."""
+    statuses,endings,targets,losses,gains=Counter(),Counter(),Counter(),Counter(),Counter()
+    segments=frames=0
+    for chain in chains:
+        followup=chain.get('normal_followup')
+        if followup is None:
+            continue
+        statuses[followup['status']]+=1
+        endings[followup['termination']['reason']]+=1
+        for segment in followup['segments']:
+            segments+=1
+            frames+=segment['frames_checked']
+            for event in segment['observations']:
+                side,loss=event['target_side'],event['hp_loss']
+                if loss is not None and loss!=0:
+                    (losses if loss>0 else gains)[side]+=abs(loss)
+                if event['kind'] is not None:
+                    targets[f"{side}:{event['kind']}"]+=1
+    return dict(statuses=dict(statuses),ending_reasons=dict(endings),subsequent_segments=segments,
+                subsequent_frames=frames,target_contacts=dict(targets),observed_hp_loss=dict(losses),observed_hp_gain=dict(gains))
 
 
 def summarize(chains):
@@ -251,10 +450,16 @@ def run(root, mappings=None):
         captures.append(dict(id=run_id,identity=identity,command=command,sources=sources,native_checksum_manifest=manifest,
                              native_readback_offset=item['offset'],offset_evidence=item['offset_evidence'],
                              delivery=item.get('delivery'),execution_counts=item['counts'],
-                             summary=summarize(chains),intervals=chains))
+                             summary=summarize(chains),normal_followup_summary=summarize_followups(chains),intervals=chains))
     return dict(schema='footwork-coach.match-contacts.v1',build=audit.BUILD,captures=captures,rejected=evidence['rejected'],
                 normal_mapping=evidence['normal_mapping'],
-                summary=summarize(all_chains),scope='Contacts classified from both targets\' successive native HP and stun observations using the Lua contact rule. '
+                summary=summarize(all_chains),normal_followup_summary=summarize_followups(all_chains),
+                normal_followup_scope='Separate temporal contact observations in subsequent ground-normal action segments matched to the scoped training clock. '
+                'The original interval and exit counts retain their previous scope and may overlap the first subsequent frame. '
+                'A frozen tick requires the preceding native hitstop to be positive, an exact decrement, and the same action frame. '
+                'Evidence stops at a new press, clock or identity mismatch, or interruption. '
+                'Unobserved continuation frames and attack origin remain unknown.',
+                scope='Contacts classified from both targets\' successive native HP and stun observations using the Lua contact rule. '
                 'Action intervals include the first native start frame through the last unchanged action/state/frame sequence. '
                 'The first changed frame is a separate exit observation; contacts there may also appear as a subsequent interval start. '
                 'Motion candidate counts describe intervals with an unambiguous recorded decision and HUD marker. '

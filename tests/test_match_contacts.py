@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tools.match_contacts import classify, intervals, summarize, trace, run
+from tools.match_contacts import classify, intervals, summarize, summarize_followups, trace, run
 from tools.match_execution import edges as execution_edges, NormalMappings
 from tests.test_match_execution import motion_sample, mapping_fixture
 from tests.test_cpu_match_audit import boundary, BUILD
@@ -24,11 +24,152 @@ def contact_source(events):
     return [(e['at']['location']['source'],e['target_side'],e['kind'],e.get('contact_ordinal')) for e in events]
 
 
+def multi_segment_fixture(root):
+    path=mapping_fixture(root)
+    data=json.loads(path.read_text())
+    obs=data['mappings'][0]['observations'][0]
+    obs.update(segments=[dict(action_id=622,first=0,last=1),dict(action_id=623,first=0,last=2),
+                         dict(action_id=624,first=3,last=4)],first_strike_frame=2,press_frames=2)
+    path.write_text(json.dumps(data))
+    frames=[]
+    for source in range(9,20):
+        own=player(5,source,'SIT',character=1,style='classic',facing_right=False,x=1)
+        other=player(character=10,style='classic')
+        if source in (12,13):
+            own.update(action_id=622,action_frame=source-12,state_name='ATCK',input_relative=18,input_absolute=18)
+        elif 14<=source<=16:
+            own.update(action_id=623,action_frame=source-14,state_name='ATCK')
+        elif 17<=source<=18:
+            own.update(action_id=624,action_frame=source-14,state_name='ATCK')
+        if source>=14:
+            other.update(hp=9700,hitstun=20-(source-14))
+        if source>=17:
+            other.update(hp=9500,hitstun=20-(source-17))
+        frames.append(row(source,other,own))
+    samples=[dict(frames[0],decision=dict(relative_mask=0,command='无')),
+             dict(frames[1],decision=dict(relative_mask=18,command='2+LP'))]
+    return path,frames,samples
+
+
 class MatchContactsTests(unittest.TestCase):
+    def test_followup_segments_keep_original_intervals_and_exit_contacts_separate(self):
+        with TemporaryDirectory() as directory:
+            path,frames,samples=multi_segment_fixture(Path(directory))
+            links=execution_edges(frames,samples,2,2,NormalMappings(path))
+            chains=intervals(frames,samples,links,2)
+            self.assertEqual('observed_start',links[0]['status'])
+            chain=chains[0]
+            self.assertEqual('next_attack_action',chain['termination']['reason'])
+            self.assertEqual(2,chain['frames_checked'])
+            self.assertEqual({},summarize(chains)['target_contacts'])
+            self.assertEqual({'1:hit':1},summarize(chains)['exit_target_contacts'])
+            followup=chain['normal_followup']
+            self.assertEqual('matched_followup',followup['status'])
+            self.assertEqual('reference_sequence_complete',followup['termination']['reason'])
+            self.assertEqual([623,624],[s['action_id'] for s in followup['segments']])
+            self.assertEqual([3,2],[s['frames_checked'] for s in followup['segments']])
+            self.assertEqual([(14,1,'hit',1),(17,1,'hit',2)],contact_source(
+                [e for s in followup['segments'] for e in s['observations']]))
+            self.assertEqual({'1:hit':2},summarize_followups(chains)['target_contacts'])
+            self.assertEqual({1:500},summarize_followups(chains)['observed_hp_loss'])
+
+    def test_followup_stops_at_unobserved_transition_input_or_identity(self):
+        with TemporaryDirectory() as directory:
+            path,frames,samples=multi_segment_fixture(Path(directory))
+            mappings=NormalMappings(path)
+            for changes,reason in (
+                ({'action_frame':1},'reference_action_clock_mismatch'),
+                ({'action_id':625},'reference_action_clock_mismatch'),
+                ({'input_relative':18,'input_absolute':18},'new_or_extended_press'),
+                ({'facing_right':True},'native_identity_or_facing_changed'),
+                ({'state_name':'DAMAGE','hitstun':8},'attack_interrupted'),
+                ({'input_relative':4,'input_absolute':8},'native_input_unknown_or_conflicting'),
+            ):
+                with self.subTest(reason=reason):
+                    altered=list(frames)
+                    altered[5]=row(14,frames[5]['players'][0],dict(frames[5]['players'][1],**changes))
+                    chains=intervals(altered,samples,execution_edges(altered,samples,2,2,mappings),2)
+                    followup=chains[0]['normal_followup']
+                    self.assertEqual('followup_not_reached',followup['status'])
+                    self.assertEqual(reason,followup['termination']['reason'])
+                    self.assertEqual(0,summarize_followups(chains)['subsequent_frames'])
+            round_boundary=frames[:5]+[row(0,round=1)]
+            gap=frames[:5]+frames[6:]
+            for altered,reason in ((round_boundary,'round_boundary'),(gap,'native_frame_gap')):
+                chains=intervals(altered,samples,execution_edges(altered,samples,2,2,mappings),2)
+                self.assertEqual(reason,chains[0]['normal_followup']['termination']['reason'])
+                self.assertEqual({},summarize_followups(chains)['target_contacts'])
+
+    def test_followup_hitstop_repeats_require_native_evidence_and_later_interruptions_stop(self):
+        with TemporaryDirectory() as directory:
+            path,frames,samples=multi_segment_fixture(Path(directory))
+            # Hitstop begins on the newly mapped frame 14 and decrements on
+            # the frozen frame 15. The following frame advances normally.
+            stopped=row(14,frames[5]['players'][0],dict(frames[5]['players'][1],hitstop=1))
+            repeat=row(15,frames[6]['players'][0],dict(frames[5]['players'][1],hitstop=0))
+            shifted=[dict(f,source=f['source']+1,_loc=dict(f['_loc'],source=f['source']+1)) for f in frames[6:]]
+            frozen=frames[:5]+[stopped,repeat]+shifted
+            mappings=NormalMappings(path)
+            chains=intervals(frozen,samples,execution_edges(frozen,samples,2,2,mappings),2)
+            self.assertEqual(6,summarize_followups(chains)['subsequent_frames'])
+            self.assertEqual({'1:hit':2},summarize_followups(chains)['target_contacts'])
+            for before,after,same_frame,reason in (
+                (0,2,True,'reference_action_clock_mismatch'),
+                (3,3,True,'native_hitstop_clock_mismatch'),
+                (4,0,False,'native_hitstop_clock_mismatch'),
+                (1,None,True,'native_hitstop_unknown'),
+            ):
+                with self.subTest(before=before,after=after,same_frame=same_frame):
+                    modified=list(frozen if same_frame else frames)
+                    modified[5]=row(14,frames[5]['players'][0],dict(frames[5]['players'][1],hitstop=before))
+                    changed=frames[5 if same_frame else 6]['players'][1]
+                    modified[6]=row(15,frames[6]['players'][0],dict(changed,hitstop=after))
+                    chains=intervals(modified,samples,execution_edges(modified,samples,2,2,mappings),2)
+                    self.assertEqual(1,summarize_followups(chains)['subsequent_frames'])
+                    self.assertEqual({'1:hit':1},summarize_followups(chains)['target_contacts'])
+                    self.assertEqual(reason,chains[0]['normal_followup']['termination']['reason'])
+
+    def test_followup_requires_known_opponent_facing_at_start(self):
+        with TemporaryDirectory() as directory:
+            path,frames,samples=multi_segment_fixture(Path(directory))
+            for frame in frames[3:]:
+                frame['players'][0].pop('facing_right')
+            links=execution_edges(frames,samples,2,2,NormalMappings(path))
+            self.assertEqual('observed_start',links[0]['status'])
+            chains=intervals(frames,samples,links,2)
+            self.assertEqual('native_identity_or_facing_unknown',chains[0]['normal_followup']['termination']['reason'])
+            self.assertEqual(0,summarize_followups(chains)['subsequent_frames'])
+            self.assertEqual({},summarize_followups(chains)['target_contacts'])
+
+    def test_followup_needs_exact_reference_and_rejects_conflicting_observations(self):
+        with TemporaryDirectory() as directory:
+            path,frames,samples=multi_segment_fixture(Path(directory))
+            data=json.loads(path.read_text())
+            obs=data['mappings'][0]['observations'][0]
+            for changes,reason in (({'slot':1},'no_exact_segment_reference'),
+                                   ({'segments':[dict(action_id=622,first=0,last=1)],'first_strike_frame':1},'single_action_reference'),
+                                   ({'first_strike_frame':99},'invalid_reference_segments')):
+                data['mappings'][0]['observations']=[dict(obs,**changes)]
+                path.write_text(json.dumps(data))
+                chains=intervals(frames,samples,execution_edges(frames,samples,2,2,NormalMappings(path)),2)
+                self.assertEqual(reason,chains[0]['normal_followup']['termination']['reason'])
+                self.assertEqual({},summarize_followups(chains)['target_contacts'])
+            other=dict(obs,segments=[dict(action_id=622,first=0,last=1),dict(action_id=625,first=0,last=3)])
+            data['mappings'][0]['observations']=[obs,other]
+            path.write_text(json.dumps(data))
+            chains=intervals(frames,samples,execution_edges(frames,samples,2,2,NormalMappings(path)),2)
+            self.assertEqual('conflicting_reference_segments',chains[0]['normal_followup']['termination']['reason'])
+
     def test_roster_capture_recomputes_native_offset_and_contact_from_exact_mapping(self):
         with TemporaryDirectory() as directory:
             root=Path(directory)
-            mappings=NormalMappings(mapping_fixture(root))
+            path=mapping_fixture(root)
+            data=json.loads(path.read_text())
+            data['mappings'][0]['observations'][0].update(
+                segments=[dict(action_id=622,first=0,last=3),dict(action_id=623,first=4,last=5)],
+                first_strike_frame=2,press_frames=1,before_state='FOOTWORK')
+            path.write_text(json.dumps(data))
+            mappings=NormalMappings(path)
             frames,samples,boundaries=[],[],[]
             for round_no, first in enumerate((10,40)):
                 initial=(0,round_no)
@@ -41,10 +182,14 @@ class MatchContactsTests(unittest.TestCase):
                     other=player(character=10,style='classic')
                     if first+5 <= tick <= first+8:
                         own.update(action_id=622,state_name='ATCK',action_frame=tick-first-5)
+                    elif first+9 <= tick <= first+10:
+                        own.update(action_id=623,state_name='ATCK',action_frame=tick-first-5)
                     if tick==first+5:
                         own.update(input_relative=18,input_absolute=18)
                     if tick>=first+7:
                         other.update(hp=9700,hitstun=max(0,14-(tick-first-7)))
+                    if tick>=first+9:
+                        other.update(hp=9500,hitstun=max(0,16-(tick-first-9)))
                     native=row(tick,other,own,round=round_no)
                     native.update(native=dict(round=round_no,source=tick,fight_st=4,is_fight_end=False))
                     frames.append(native)
@@ -66,6 +211,8 @@ class MatchContactsTests(unittest.TestCase):
             self.assertEqual({'observed_start':2},result['captures'][0]['execution_counts'])
             self.assertEqual({'1:hit':2},result['summary']['target_contacts'])
             self.assertEqual(2,result['summary']['action_intervals'])
+            self.assertEqual({'1:hit':2},result['normal_followup_summary']['target_contacts'])
+            self.assertEqual(4,result['normal_followup_summary']['subsequent_frames'])
             self.assertTrue(result['captures'][0]['intervals'][0]['linked_decisions'][0]['execution']['normal_mapping']['exact_slot_and_facing'])
             legacy=run(root)
             self.assertEqual({'unmapped':2},legacy['captures'][0]['execution_counts'])
