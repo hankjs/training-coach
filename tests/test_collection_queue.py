@@ -10,6 +10,8 @@ import tempfile
 import unittest
 
 from tools.collection_queue import inventory, planned_recipes
+from tools.motion_index import SCALE, schema
+from tools.side_motion_audit import run as side_motion_audit
 
 
 AUDIT_FIELDS = ['试验', '操作侧', '等待', '首选候选', '首次按键', '候选首次出现帧', '该帧实测动作',
@@ -168,6 +170,119 @@ class CollectionQueueTests(unittest.TestCase):
                              capture_output=True, text=True, check=True)
         self.assertEqual(json.loads(run.stdout)['file'], str(destination.resolve()))
         self.assertEqual(json.loads(destination.read_text())['wait_counts'], result['wait_counts'])
+
+    def side_fixture(self):
+        path = self.root/'motion.sqlite3'
+        with sqlite3.connect(path) as db:
+            schema(db)
+            db.execute("INSERT INTO shapes VALUES (1,'[]')")
+            db.execute('INSERT INTO captures VALUES (?,?,?,?,?,?,?,?)',
+                       (1, 'f'*64, 'capture.json', 'normals', BUILD, 32, 16, 3))
+            db.execute('INSERT INTO captures VALUES (?,?,?,?,?,?,?,?)',
+                       (2, 'e'*64, 'another-capture.json', 'normals', BUILD, 32, 16, 1))
+            for idx, side, action in ((0, 1, 612), (0, 2, 613), (1, 1, 612)):
+                sample = (1, idx, side, 100+idx, None, None, 32, action, idx, 'ATCK',
+                          int(side == 1), 0, 0, 0, 0, 0, 0, 0, 1000, 0, 60000, 0, 0, 0, 0, 1, 1)
+                db.execute('INSERT INTO samples VALUES ('+','.join('?'*27)+')', sample)
+            db.execute('INSERT INTO samples VALUES ('+','.join('?'*27)+')', (2, *sample[1:7], 614, *sample[8:]))
+        db.close()
+        meta = {'build': BUILD, 'file': path.name, 'version': 'snapshot-v1', 'scale': SCALE,
+                'captures': 2, 'observations': 4}
+        (self.root/'derived'/'motion-index.json').write_text(json.dumps(meta))
+        fields = ['版本', '角色编号', '动作', '已读到的动作帧数', '原生形态候选', '原生来源 SHA256', '受击时间段',
+                  '证据', '框形差异样本', '同帧不同框形的帧数']
+        with (self.root/'derived'/'hurt-audit.csv').open('w', encoding='utf-8-sig', newline='') as stream:
+            writer = csv.writer(stream)
+            writer.writerow(fields)
+            writer.writerows([[BUILD, '32', 612, 0, 0, 'a'*64, 1, '无实测动作帧', 0, 0],
+                              [BUILD, '32', 612, 0, 3, 'b'*64, 1, '无实测动作帧', 0, 0],
+                              [BUILD, '32', 613, 1, 0, 'a'*64, 1, '有差异', 1, 0],
+                              [BUILD, '32', 631, 5, 0, 'a'*64, 1, '部分匹配', 0, 0],
+                              [BUILD, '32', 969, 0, 0, 'a'*64, 1, '无实测动作帧', 0, 0],
+                              [BUILD, '10', 900, 0, 0, 'c'*64, 1, '无实测动作帧', 0, 0],
+                              [BUILD, 'common', 1, 0, 0, 'd'*64, 1, '共享定义，未推断归属', 0, 0]])
+        audit_path = self.root/'derived'/'side-motion-audit.json'
+        audit_path.write_text(json.dumps(side_motion_audit(self.root)))
+        self.raw('ingrid-969', 16, 'special-90-1.json', folder='spool')
+        return path, audit_path
+
+    def side_states(self, tasks):
+        result = {}
+        for bucket in ('offline_review', 'training_gaps'):
+            for group in tasks[bucket]:
+                self.assertFalse(group['execution_ready'])
+                for actions in group['actions_by_command_category'].values():
+                    for action in actions:
+                        key = group['character_id'], action, group['native_style'], group['side']
+                        self.assertNotIn(key, result)
+                        result[key] = group['state']
+        for row in tasks['offline_reuse_p1']:
+            key = row['character_id'], row['action_id'], row['native_style'], row['side']
+            self.assertNotIn(key, result)
+            result[key] = 'offline_reuse_p1'
+        return result
+
+    def test_current_side_audit_keeps_p1_reuse_and_p2_training_separate(self):
+        self.side_fixture()
+        gaps = inventory(self.root)['native_action_gaps']
+        self.assertEqual(gaps['side_audit']['status'], 'current')
+        self.assertTrue(gaps['side_audit']['usable_for_p1_reuse'])
+        tasks = gaps['side_tasks']
+        self.assertEqual(len(tasks['offline_reuse_p1']), 2)
+        for row in tasks['offline_reuse_p1']:
+            self.assertEqual(row['runtime_form'], 'unresolved')
+            self.assertEqual(row['control'], 'modern')
+            self.assertEqual(row['observed_scope']['action_frame_count'], 2)
+            self.assertEqual(row['observed_scope']['example_capture_ids'], [1])
+        states = self.side_states(tasks)
+        self.assertEqual(len(states), 12)
+        for form in (0, 3):
+            self.assertEqual(states[32, 612, form, 1], 'offline_reuse_p1')
+            self.assertEqual(states[32, 612, form, 2], 'training_observation_gap')
+        self.assertEqual(states[32, 613, 0, 1], 'training_observation_gap')
+        self.assertEqual(states[32, 613, 0, 2], 'review_rectangle_difference')
+        anomaly, = tasks['rectangle_anomalies']
+        self.assertEqual((anomaly['action_id'], anomaly['native_style'], anomaly['audit_differing_samples']), (613, 0, 1))
+        self.assertEqual(states[32, 631, 0, 2], 'review_hurt_audit_mismatch')
+        self.assertEqual(states[32, 969, 0, 1], 'review_archived_probe_candidates')
+        self.assertEqual(states[32, 969, 0, 2], 'training_observation_gap')
+        self.assertEqual(states[10, 900, 0, 1], 'training_observation_gap')
+        self.assertEqual(states[10, 900, 0, 2], 'training_observation_gap')
+        self.assertEqual(tasks['counts_by_side']['1']['offline_reuse_p1'], 2)
+        self.assertEqual(tasks['counts_by_side']['2']['training_observation_gap'], 4)
+
+    def test_stale_or_missing_side_audit_never_promotes_reuse(self):
+        _, audit_path = self.side_fixture()
+        old = json.loads(audit_path.read_text())
+        for mode in ('wrong_version', 'changed_source', 'wrong_action_source', 'forged_shape_count',
+                     'forged_facing', 'invalid_form', 'old_timestamp', 'missing'):
+            with self.subTest(mode=mode):
+                doc = json.loads(json.dumps(old))
+                if mode == 'wrong_version':
+                    doc['motion_index']['version'] = 'old'
+                if mode == 'changed_source':
+                    doc['sources']['1']['sha256'] = '0'*64
+                if mode == 'wrong_action_source':
+                    doc['p1_native_gaps']['items'][0]['example_capture_ids'] = [2]
+                if mode == 'forged_shape_count':
+                    doc['p1_native_gaps']['items'][0]['known_hurt_action_frames'] = 1
+                if mode == 'forged_facing':
+                    doc['p1_native_gaps']['items'][0]['facings'] = ['left']
+                if mode == 'invalid_form':
+                    doc['p1_native_gaps']['items'][0]['native_definition_candidates'][0]['native_form_candidate'] = 9
+                audit_path.write_text(json.dumps(doc))
+                if mode == 'old_timestamp':
+                    os.utime(audit_path, (1, 1))
+                if mode == 'missing':
+                    audit_path.unlink()
+                gaps = inventory(self.root)['native_action_gaps']
+                self.assertIn(gaps['side_audit']['status'], ('stale', 'invalid', 'missing'))
+                self.assertFalse(gaps['side_audit']['usable_for_p1_reuse'])
+                tasks = gaps['side_tasks']
+                self.assertEqual(tasks['offline_reuse_p1'], [])
+                states = self.side_states(tasks)
+                self.assertEqual(states[32, 612, 0, 1], 'refresh_side_audit')
+                self.assertEqual(states[32, 612, 0, 2], 'training_observation_gap')
 
 
 if __name__ == '__main__':

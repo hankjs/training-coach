@@ -1,15 +1,18 @@
 """Read-only inventory of collected, executable and unresolved native probes."""
 import argparse
 from collections import Counter, defaultdict
-from contextlib import closing
+from contextlib import closing, ExitStack
 import csv
+import io
 import json
 from pathlib import Path
 import re
 import sqlite3
+import tempfile
 
 from . import ingrid_extensions, roster_commands, special_trials
-from .archive_io import encode, save
+from .archive_io import digest, encode, save
+from .normal_control_evidence import MEMORY_SNAPSHOT_LIMIT
 from .special_audit import verdict
 
 
@@ -269,7 +272,130 @@ def readonly(path):
     return sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True)
 
 
-def native_gaps(root, roster):
+def motion_action_observations(path, build, check_p1):
+    """Use the existing action index once, including the exact player slot."""
+    with ExitStack() as stack:
+        source = stack.enter_context(closing(readonly(path)))
+        source.execute('BEGIN')
+        pages, = source.execute('PRAGMA page_count').fetchone()
+        page_size, = source.execute('PRAGMA page_size').fetchone()
+        snapshot = ':memory:'
+        if pages * page_size > MEMORY_SNAPSHOT_LIMIT:
+            directory = stack.enter_context(tempfile.TemporaryDirectory(dir=path.parent, prefix='.collection-queue-'))
+            snapshot = Path(directory)/'motion.sqlite3'
+        db = stack.enter_context(closing(sqlite3.connect(snapshot)))
+        source.backup(db)
+        source.close()
+        db.execute('PRAGMA query_only=ON')
+        db.execute('PRAGMA temp_store=MEMORY')
+        fields = {row[1] for row in db.execute('PRAGMA table_info(samples)')}
+        frame_count = 'count(DISTINCT action_frame)' if 'action_frame' in fields else 'NULL'
+        observed = defaultdict(dict)
+        for character, side, action, samples, frames in db.execute(f'''
+                SELECT character,side,action,count(*),{frame_count} FROM samples GROUP BY 1,2,3'''):
+            if side not in (1, 2):
+                raise ValueError('Unexpected motion index actor slot.')
+            observed[character, action][side] = {'samples': samples, 'action_frames': frames}
+        captures = {}
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='captures'").fetchone():
+            if db.execute('SELECT 1 FROM captures WHERE build<>? LIMIT 1', (build,)).fetchone():
+                raise ValueError('Motion index capture build mismatch.')
+            captures = {str(cid): {'sha256': sha, 'file': file, 'kind': kind, 'p2_character_id': opponent}
+                        for cid, sha, file, kind, opponent in db.execute('SELECT id,sha,file,kind,opponent FROM captures')}
+        only_p1 = [action for (cid, action), sides in observed.items() if cid == 32 and set(sides) == {1}]
+        p1_evidence = {}
+        if check_p1 and only_p1 and captures and {'action_frame', 'hurt', 'strike', 'right_facing', 'capture'} <= fields:
+            placeholders = ','.join('?' for _ in only_p1)
+            for action, hurt, strike, nonempty_hurt, nonempty_strike, source_ids, facings in db.execute(f'''
+                    SELECT action,
+                           count(DISTINCT CASE WHEN hurt IN (SELECT id FROM shapes) THEN action_frame END),
+                           count(DISTINCT CASE WHEN strike IN (SELECT id FROM shapes) THEN action_frame END),
+                           count(DISTINCT CASE WHEN hurt IN (SELECT id FROM shapes WHERE rects<>'[]') THEN action_frame END),
+                           count(DISTINCT CASE WHEN strike IN (SELECT id FROM shapes WHERE rects<>'[]') THEN action_frame END),
+                           group_concat(DISTINCT capture),group_concat(DISTINCT right_facing)
+                    FROM samples WHERE character=32 AND side=1 AND action IN ({placeholders}) GROUP BY action
+                    ''', only_p1):
+                ids = set(source_ids.split(','))
+                p1_evidence[action] = {'known_hurt_action_frames': hurt, 'known_strike_action_frames': strike,
+                                       'nonempty_hurt_action_frames': nonempty_hurt, 'nonempty_strike_action_frames': nonempty_strike,
+                                       'facings': sorted({'0': 'left', '1': 'right'}[f] for f in facings.split(',')),
+                                       'capture_kinds': sorted({captures[c]['kind'] for c in ids}),
+                                       'opponent_ids': sorted({captures[c]['p2_character_id'] for c in ids}),
+                                       'capture_ids': ids}
+    return observed, captures, p1_evidence
+
+
+def side_audit_evidence(root, meta, hurt_sha, definitions, observed, captures, p1_evidence):
+    """A saved side audit must describe this index and these raw capture identities."""
+    path = root/'derived'/'side-motion-audit.json'
+    result = {'file': path.name, 'status': 'missing', 'usable_for_p1_reuse': False}
+    if not path.is_file():
+        return result, {}
+    try:
+        payload = path.read_bytes()
+        doc = json.loads(payload)
+        result['sha256'] = digest(payload)
+        index = doc['motion_index']
+        gaps = doc['p1_native_gaps']
+        samples = sum(r['samples'] for sides in observed.values() for r in sides.values())
+        inputs = [root/'derived'/'motion-index.json', root/'derived'/'hurt-audit.csv', root/meta['file'],
+                  Path(str(root/meta['file'])+'-wal')]
+        audit_mtime = path.stat().st_mtime_ns
+        newer = [p.name for p in inputs if p.is_file() and p.stat().st_size > 0 and p.stat().st_mtime_ns > audit_mtime]
+        if (doc['schema'] != 1 or doc['build'] != meta['build']
+                or any(index[k] != meta.get(k) for k in ('file', 'version', 'scale'))
+                or not index['metadata_counts_match'] or index['snapshot_captures'] != len(captures)
+                or index['snapshot_samples'] != samples or meta.get('captures') != len(captures)
+                or meta.get('observations') != samples or gaps['status'] != 'available'
+                or gaps['hurt_audit_sha256'] != hurt_sha or newer):
+            return {**result, 'status': 'stale', 'reason': 'snapshot_or_hurt_audit_changed', 'newer_inputs': newer}, {}
+        if any(captures.get(cid) != value for cid, value in doc['sources'].items()):
+            return {**result, 'status': 'stale', 'reason': 'source_capture_identity_changed'}, {}
+        reuse = {}
+        for item in gaps['items']:
+            cid, action = item['character_id'], item['action_id']
+            sources = item['example_capture_ids']
+            sides = observed.get((cid, action), {})
+            checked = p1_evidence.get(action, {})
+            if (cid != 32 or item['side'] != 1 or item['control'] != 'modern'
+                    or item['runtime_form'] != 'unresolved' or 1 not in sides or 2 in sides
+                    or item['action_frame_count'] != sides[1]['action_frames']
+                    or not checked or not sources or any(str(source) not in doc['sources'] for source in sources)
+                    or not {str(source) for source in sources} <= checked['capture_ids']):
+                raise ValueError('Invalid P1-only evidence scope or source index.')
+            if any(value != item[key] for key, value in checked.items() if key != 'capture_ids'):
+                raise ValueError('P1-only shape frame counts or observed conditions differ from current observations.')
+            for candidate in item['native_definition_candidates']:
+                key = cid, action, candidate['native_form_candidate'], candidate['native_source_sha256']
+                if key in reuse or candidate['audit_p2_action_frames'] != 0 or definitions.get(key) != 0:
+                    raise ValueError('Invalid or duplicated native definition candidate.')
+                reuse[key] = item
+        expected = {key for key, p2_frames in definitions.items() if p2_frames == 0
+                    and set(observed.get(key[:2], {})) == {1}}
+        if reuse.keys() != expected:
+            raise ValueError('P1-only definition candidates differ from current side observations.')
+        return {**result, 'status': 'current', 'usable_for_p1_reuse': True}, reuse
+    except (OSError, KeyError, IndexError, ValueError, TypeError, AttributeError) as exc:
+        return {**result, 'status': 'invalid', 'reason': str(exc)}, {}
+
+
+def archived_probe_candidates(recipes):
+    """Pending captures may contain a missing ID; check them offline before remeasuring."""
+    result = defaultdict(set)
+    for recipe in recipes:
+        cid, side = recipe['character_id'], recipe['plan']['slot']
+        candidates = set()
+        for wait in recipe['waits']:
+            if wait['unindexed'] or wait['state'] == 'review_conditions':
+                candidates.update(recipe['candidate_action_ids'])
+            for audited in wait['audited']:
+                candidates.update(audited['observed_action_ids'])
+        for action in candidates:
+            result[cid, action, side].add(recipe['recipe'])
+    return result
+
+
+def native_gaps(root, roster, recipes=()):
     path = root/'derived'/'hurt-audit.csv'
     meta_path = root/'derived'/'motion-index.json'
     if not path.is_file() or not meta_path.is_file():
@@ -279,37 +405,110 @@ def native_gaps(root, roster):
         raise ValueError('motion index build mismatch')
     if not (root/meta['file']).is_file():
         return {'status': 'source_missing'}
-    with closing(readonly(root/meta['file'])) as db:
-        observed = defaultdict(set)
-        for character, action, side in db.execute('SELECT DISTINCT character,action,side FROM samples'):
-            observed[(character, action)].add(side)
+    observed, captures, p1_evidence = motion_action_observations(root/meta['file'], meta['build'],
+                                                                (root/'derived'/'side-motion-audit.json').is_file())
+    payload = path.read_bytes()
+    rows = list(csv.DictReader(io.StringIO(payload.decode('utf-8-sig'))))
+    if any(row['版本'] != roster['build'] for row in rows):
+        raise ValueError('hurt audit build mismatch')
+    definitions = {(int(row['角色编号']), int(row['动作']), int(row['原生形态候选']), row['原生来源 SHA256']):
+                   int(row['已读到的动作帧数']) for row in rows if row['角色编号'] != 'common'}
+    side_audit, reuse = side_audit_evidence(root, meta, digest(payload), definitions, observed, captures, p1_evidence)
+    probe_candidates = archived_probe_candidates(recipes)
     groups = defaultdict(lambda: defaultdict(list))
     counts = Counter()
+    side_groups = defaultdict(lambda: {'actions_by_command_category': defaultdict(list), 'probe_recipes_by_action': {}})
+    reuse_p1 = []
+    rectangle_anomalies = []
+    side_counts = defaultdict(Counter)
     purchased = set(roster_commands.purchased_characters(roster))
     catalog = {c: roster_commands.inventory(c) for c in purchased}
-    with path.open(encoding='utf-8-sig') as stream:
-        for row in csv.DictReader(stream):
-            if row['版本'] != roster['build']:
-                raise ValueError('hurt audit build mismatch')
-            if row['角色编号'] == 'common':
-                counts['common_definitions_unassigned'] += 1
-                continue
-            cid, action = int(row['角色编号']), int(row['动作'])
-            if cid not in purchased or int(row['已读到的动作帧数']) > 0:
-                continue
-            sides = observed.get((cid, action), set())
+    for row in rows:
+        if row['角色编号'] == 'common':
+            counts['common_definitions_unassigned'] += 1
+            continue
+        cid, action = int(row['角色编号']), int(row['动作'])
+        if cid not in purchased:
+            continue
+        style, sha = int(row['原生形态候选']), row['原生来源 SHA256']
+        audit_p2_frames = int(row['已读到的动作帧数'])
+        sides = observed.get((cid, action), {})
+        category = catalog[cid].get(action, 'unknown')
+        evidence = row.get('证据')
+        differing_samples = int(row.get('框形差异样本') or 0)
+        variable_frames = int(row.get('同帧不同框形的帧数') or 0)
+        rectangle_anomaly = evidence in ('有差异', '同帧多形状') or differing_samples > 0 or variable_frames > 0
+        if rectangle_anomaly:
+            rectangle_anomalies.append({'character_id': cid, 'action_id': action, 'native_style': style,
+                                        'native_source_sha256': sha, 'side': 2, 'runtime_form': 'unresolved',
+                                        'audit_evidence': evidence, 'audit_p2_action_frames': audit_p2_frames,
+                                        'audit_differing_samples': differing_samples, 'audit_variable_frames': variable_frames,
+                                        'current_p2_action_frames': sides.get(2, {}).get('action_frames', 0),
+                                        'next_action': 'offline_review_native_candidate_and_observed_rectangles'})
+        if not audit_p2_frames:
             state = ('p2_observed_in_motion_index' if 2 in sides else 'other_side_observed' if sides
                      else 'no_native_observed_action_id')
-            category = catalog[cid].get(action, 'unknown')
-            key = (cid, int(row['原生形态候选']), row['原生来源 SHA256'], state)
+            key = (cid, style, sha, state)
             groups[key][category].append(action)
             counts[state] += 1
+        for side in (1, 2):
+            source = reuse.get((cid, action, style, sha)) if side == 1 and not audit_p2_frames else None
+            possible_probes = probe_candidates.get((cid, action, side), set())
+            p2_observed_frames = sides.get(2, {}).get('action_frames')
+            audit_conflict = side == 2 and (bool(audit_p2_frames) != (2 in sides)
+                             or p2_observed_frames is not None and audit_p2_frames != p2_observed_frames)
+            if source:
+                state = 'offline_reuse_p1'
+                reuse_p1.append({'character_id': cid, 'character': roster['characters'][str(cid)]['name'],
+                                 'action_id': action, 'native_style': style, 'native_source_sha256': sha,
+                                 'side': 1, 'control': 'modern', 'command_category': category,
+                                 'runtime_form': 'unresolved', 'side_audit_sha256': side_audit['sha256'],
+                                 'observed_scope': {k: v for k, v in source.items() if k not in
+                                                    ('character_id', 'action_id', 'native_definition_candidates', 'runtime_form', 'side', 'control')},
+                                 'next_action': 'offline_review_recorded_p1_frames_and_resolve_native_form'})
+            else:
+                if audit_conflict:
+                    state = 'review_hurt_audit_mismatch'
+                elif side == 2 and rectangle_anomaly:
+                    state = 'review_rectangle_difference'
+                elif side in sides:
+                    state = ('refresh_side_audit' if side == 1 and not audit_p2_frames
+                             and side_audit['status'] != 'current' else 'review_observed_action_and_form')
+                elif possible_probes:
+                    state = 'review_archived_probe_candidates'
+                else:
+                    state = 'training_observation_gap'
+                key = (cid, style, sha, side, state)
+                side_groups[key]['actions_by_command_category'][category].append(action)
+                if possible_probes:
+                    side_groups[key]['probe_recipes_by_action'][str(action)] = sorted(possible_probes)
+            side_counts[side][state] += 1
+
+    grouped_tasks = {'offline_review': [], 'training_gaps': []}
+    actions = {'review_hurt_audit_mismatch': 'offline_reconcile_hurt_audit_and_motion_index',
+               'review_rectangle_difference': 'offline_review_native_candidate_and_observed_rectangles',
+               'review_observed_action_and_form': 'offline_review_recorded_action_frames_and_native_form',
+               'refresh_side_audit': 'offline_rebuild_side_audit_from_current_motion_index',
+               'review_archived_probe_candidates': 'offline_check_existing_probe_payloads_and_index',
+               'training_observation_gap': 'training_observe_missing_slot_after_character_control_and_form_resolution'}
+    for (cid, style, sha, side, state), task in sorted(side_groups.items()):
+        bucket = 'training_gaps' if state == 'training_observation_gap' else 'offline_review'
+        grouped_tasks[bucket].append({'character_id': cid, 'character': roster['characters'][str(cid)]['name'],
+                                      'native_style': style, 'native_source_sha256': sha, 'side': side,
+                                      'state': state, 'runtime_form': 'unresolved', 'execution_ready': False,
+                                      'control_requirement': 'unresolved',
+                                      'next_action': actions[state], **task})
     return {'status': 'available', 'counts': dict(counts), 'groups': [
         {'character_id': cid, 'character': roster['characters'][str(cid)]['name'], 'native_style': style,
          'native_source_sha256': sha, 'state': state, 'actions_by_command_category': dict(categories),
          'next_action': 'offline_resolve_context_and_existing_observations'}
         for (cid, style, sha, state), categories in sorted(groups.items())],
-        'scope': 'P2 hurt audit with both-side motion index action-ID presence; native style identity and full frames unverified'}
+        'side_audit': side_audit, 'side_tasks': {'counts_by_side': {str(side): dict(states) for side, states in sorted(side_counts.items())},
+                                              'offline_reuse_p1': reuse_p1, **grouped_tasks,
+                                              'rectangle_anomalies': rectangle_anomalies},
+        'scope': 'P2 hurt audit and independently indexed side/action presence. Queue counts are native definition × slot. '
+                 'Native FAB form, input/control availability and full frames remain unresolved. P1 evidence never fills P2. '
+                 'Training gaps have no action ID on the requested slot or known pending probe candidate; context and executable input must still be resolved.'}
 
 
 def ranked_gaps(root, roster):
@@ -360,7 +559,7 @@ def inventory(root, spools=()):
             'character_wait_counts': {character: dict(counts) for character, counts in character_waits.items()},
             'special_probes': recipes, 'unassigned_raw_captures': unassigned,
             'unassigned_audit_rows': {name: entries for name, entries in issues.items() if name not in plans},
-            'native_action_gaps': native_gaps(root, roster), 'ranked_control_gaps': ranked_gaps(root, roster),
+            'native_action_gaps': native_gaps(root, roster, recipes), 'ranked_control_gaps': ranked_gaps(root, roster),
             'modern_preconditions': ingrid_extensions.pending() if '32' in roster['characters'] else {},
             'scope': 'Capture/condition planning only. Completion means audited probe coverage, not complete motion, matchup or damage equivalence. Existing indexed hashes are referenced without rehashing large source payloads.'}
 
@@ -375,8 +574,12 @@ def main():
     if args.save:
         destination = args.archive.resolve()/'derived'/'collection-queue.json'
         save(destination, encode(report).encode())
+        native = report['native_action_gaps']
+        side_tasks = native.get('side_tasks', {})
         report = {'file': str(destination), 'build': report['build'], 'recipe_counts': report['recipe_counts'],
                   'wait_counts': report['wait_counts'], 'native_action_counts': report['native_action_gaps'].get('counts'),
+                  'native_side_counts': side_tasks.get('counts_by_side'), 'side_audit_status': native.get('side_audit', {}).get('status'),
+                  'rectangle_anomalies': len(side_tasks.get('rectangle_anomalies', ())),
                   'ranked_control_events': report['ranked_control_gaps'].get('events_by_cohort'),
                   'unassigned_raw_captures': len(report['unassigned_raw_captures']),
                   'unassigned_audit_recipes': len(report['unassigned_audit_rows'])}
