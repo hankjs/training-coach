@@ -2,9 +2,12 @@
 
 from concurrent.futures import ThreadPoolExecutor
 import fcntl
+import gzip
+from http.client import HTTPMessage
 import json
 from pathlib import Path
 import sqlite3
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -12,10 +15,12 @@ from threading import Barrier, Event, get_ident
 import unittest
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
+from urllib.request import HTTPSHandler
 
 from tools.archive_io import digest
 from tools import ranked_fetch
-from tools.ranked_fetch import FetchFailure, NoRedirect, download_page, fetch_replays, replay_id, write_record
+from tools.ranked_fetch import (FetchFailure, NoRedirect, download_page, download_page_gzip,
+                                fetch_replays, replay_id, write_record)
 from tools.ranked_store import RankedStore
 
 
@@ -546,9 +551,14 @@ class RankedDownloadTests(unittest.TestCase):
         handler = build.call_args.args[0]
         self.assertIsInstance(handler, NoRedirect)
         self.assertIsNone(handler.redirect_request(None, None, 302, None, None, ALIAS_URL))
+        tls = build.call_args.args[1]
+        self.assertIsInstance(tls, HTTPSHandler)
+        self.assertTrue(tls._context.check_hostname)
+        self.assertEqual(tls._context.verify_mode, ssl.CERT_REQUIRED)
         self.assertEqual(opener.open.call_args.args[0].get_method(), 'GET')
         self.assertEqual(opener.open.call_args.args[0].full_url, URL)
         response.read.assert_called_once_with(32 * 1024 * 1024 + 1)
+        self.assertEqual(opener.open.call_args.args[0].get_header('Accept-encoding'), 'identity')
 
     def test_no_redirect_or_oversized_or_incomplete_body(self):
         opener, response = self.response(url=ALIAS_URL)
@@ -580,6 +590,126 @@ class RankedDownloadTests(unittest.TestCase):
                 FetchFailure, 'HTTP 403'):
             download_page(URL)
         opener.open.assert_called_once()
+
+    def gzip_response(self, payload, *, encoding='gzip', **kwargs):
+        opener, response = self.response(payload=payload, **kwargs)
+        if encoding is not None:
+            response.headers['Content-Encoding'] = encoding
+        return opener, response
+
+    def test_gzip_exact_request_and_identity_fallback(self):
+        original = b'<html>synthetic fixture</html>'
+        compressed = gzip.compress(original, mtime=0)
+        for encoding, payload in (('GZIP', compressed), ('identity', original), (None, original)):
+            with self.subTest(encoding=encoding):
+                opener, response = self.gzip_response(payload, encoding=encoding, length=len(payload))
+                with patch('tools.ranked_fetch.build_opener', return_value=opener) as build:
+                    self.assertEqual(download_page_gzip(URL), original)
+                self.assertIsInstance(build.call_args.args[0], NoRedirect)
+                tls = build.call_args.args[1]
+                self.assertTrue(tls._context.check_hostname)
+                self.assertEqual(tls._context.verify_mode, ssl.CERT_REQUIRED)
+                request = opener.open.call_args.args[0]
+                self.assertEqual(request.full_url, URL)
+                self.assertEqual(request.get_method(), 'GET')
+                self.assertEqual(request.get_header('Accept-encoding'), 'gzip, identity')
+                response.read.assert_called_once_with(32 * 1024 * 1024 + 1)
+
+    def test_gzip_both_limits_and_exact_decompressed_boundary(self):
+        limit = 64
+        for length in (None, limit + 1):
+            opener, response = self.gzip_response(b'x' * (limit + 1), length=length)
+            with self.subTest(length=length), patch('tools.ranked_fetch.MAX_BYTES', limit), patch(
+                    'tools.ranked_fetch.build_opener', return_value=opener), self.assertRaisesRegex(
+                    FetchFailure, 'Response exceeds'):
+                download_page_gzip(URL)
+            if length is None:
+                response.read.assert_called_once_with(limit + 1)
+            else:
+                response.read.assert_not_called()
+        for size in (limit, limit + 1):
+            original = b'Z' * size
+            compressed = gzip.compress(original, mtime=0)
+            self.assertLess(len(compressed), limit)
+            opener, _ = self.gzip_response(compressed)
+            with self.subTest(size=size), patch('tools.ranked_fetch.MAX_BYTES', limit), patch(
+                    'tools.ranked_fetch.build_opener', return_value=opener):
+                if size == limit:
+                    self.assertEqual(download_page_gzip(URL), original)
+                else:
+                    with self.assertRaisesRegex(FetchFailure, 'Decompressed response exceeds'):
+                        download_page_gzip(URL)
+
+    def test_gzip_crc_size_truncation_and_extra_bytes_are_rejected(self):
+        compressed = gzip.compress(b'<html>page</html>', mtime=0)
+        bad_crc = compressed[:-8] + bytes([compressed[-8] ^ 1]) + compressed[-7:]
+        bad_size = compressed[:-1] + bytes([compressed[-1] ^ 1])
+        cases = ((bad_crc, 'Invalid gzip'), (bad_size, 'Invalid gzip'),
+                 (compressed[:-1], 'Incomplete gzip'), (b'', 'Incomplete gzip'),
+                 (compressed + compressed, 'Unexpected data'),
+                 (compressed + b'\x00', 'Unexpected data'), (b'invalid', 'Invalid gzip'))
+        for payload, message in cases:
+            with self.subTest(message=message, payload=payload):
+                opener, _ = self.gzip_response(payload, length=len(payload))
+                with patch('tools.ranked_fetch.build_opener', return_value=opener), self.assertRaisesRegex(
+                        FetchFailure, message):
+                    download_page_gzip(URL)
+        opener, _ = self.gzip_response(compressed, length=len(compressed) + 1)
+        with patch('tools.ranked_fetch.build_opener', return_value=opener), self.assertRaisesRegex(
+                FetchFailure, 'Incomplete HTTP'):
+            download_page_gzip(URL)
+
+    def test_gzip_rejects_ambiguous_or_unsupported_headers_and_redirects(self):
+        for encoding in ('br', 'gzip, gzip', 'gzip, identity'):
+            opener, response = self.gzip_response(b'page', encoding=encoding)
+            with self.subTest(encoding=encoding), patch(
+                    'tools.ranked_fetch.build_opener', return_value=opener), self.assertRaisesRegex(
+                    FetchFailure, 'Unsupported compressed'):
+                download_page_gzip(URL)
+            response.read.assert_not_called()
+        for name in ('Content-Encoding', 'Content-Length'):
+            opener, response = self.gzip_response(b'page')
+            response.headers = HTTPMessage()
+            response.headers.add_header(name, 'gzip' if name == 'Content-Encoding' else '4')
+            response.headers.add_header(name, 'identity' if name == 'Content-Encoding' else '5')
+            with self.subTest(name=name), patch(
+                    'tools.ranked_fetch.build_opener', return_value=opener), self.assertRaisesRegex(
+                    FetchFailure, f'Ambiguous {name}'):
+                download_page_gzip(URL)
+            response.read.assert_not_called()
+        opener, response = self.gzip_response(b'page', url=ALIAS_URL)
+        with patch('tools.ranked_fetch.build_opener', return_value=opener), self.assertRaises(FetchFailure):
+            download_page_gzip(URL)
+        response.read.assert_not_called()
+        opener, response = self.gzip_response(b'page')
+        response.status = 429
+        with patch('tools.ranked_fetch.build_opener', return_value=opener), self.assertRaisesRegex(
+                FetchFailure, 'HTTP 429'):
+            download_page_gzip(URL)
+        response.read.assert_not_called()
+        with patch('tools.ranked_fetch.build_opener') as build, self.assertRaises(FetchFailure):
+            download_page_gzip(URL.replace('https:', 'http:'))
+        build.assert_not_called()
+        opener, response = self.gzip_response(gzip.compress(b'page', mtime=0))
+        with patch('tools.ranked_fetch.build_opener', return_value=opener), self.assertRaisesRegex(
+                FetchFailure, 'Unsupported compressed'):
+            download_page(URL)
+        response.read.assert_not_called()
+
+    def test_gzip_archive_preserves_decoded_html_and_sha(self):
+        original = source_page()
+        compressed = gzip.compress(original, mtime=0)
+        opener, _ = self.gzip_response(compressed, length=len(compressed))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RankedStore(root / 'ranked.sqlite3'):
+                pass
+            with patch('tools.ranked_fetch.build_opener', return_value=opener):
+                result = fetch_replays(root, [URL], downloader=download_page_gzip)[0]
+            self.assertEqual(result['status'], 'imported')
+            self.assertEqual(result['report']['source_sha256'], digest(original))
+            self.assertEqual(Path(result['report']['local_path']).read_bytes(), original)
+            self.assertEqual(fetch_replays(root, [URL], offline=True)[0]['status'], 'reused')
 
 
 if __name__ == '__main__':

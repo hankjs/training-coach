@@ -10,10 +10,12 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+import ssl
 from threading import Event
 from urllib.error import HTTPError, URLError
 from urllib.parse import unquote
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
+import zlib
 
 from .archive_io import digest, encode, save
 from .import_sfstats import MAX_BYTES, ImportFailure
@@ -54,20 +56,49 @@ class NoRedirect(HTTPRedirectHandler):
 
 def download_page(url):
     """Fetch a single exact public page, with no redirects or unbounded bodies."""
+    return _download_page(url, allow_gzip=False)
+
+
+def download_page_gzip(url):
+    """Opt in to gzip transport, returning the verified, uncompressed HTML."""
+    return _download_page(url, allow_gzip=True)
+
+
+def _decode_gzip(payload):
+    decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    try:
+        decoded = decoder.decompress(payload, MAX_BYTES + 1)
+    except zlib.error as exc:
+        raise FetchFailure(f'Invalid gzip response: {exc}') from exc
+    if len(decoded) > MAX_BYTES or decoder.unconsumed_tail:
+        raise FetchFailure('Decompressed response exceeds the 32 MiB limit.')
+    if not decoder.eof:
+        raise FetchFailure('Incomplete gzip response.')
+    if decoder.unused_data:
+        raise FetchFailure('Unexpected data after the gzip member.')
+    return decoded
+
+
+def _download_page(url, *, allow_gzip):
     replay_id(url)
     request = Request(url, method='GET', headers={
         'Accept': 'text/html',
-        'Accept-Encoding': 'identity',
+        'Accept-Encoding': 'gzip, identity' if allow_gzip else 'identity',
         'User-Agent': 'training-coach-ranked-fetch/1.0',
     })
-    opener = build_opener(NoRedirect())
+    opener = build_opener(NoRedirect(), HTTPSHandler(context=ssl.create_default_context()))
     try:
         with opener.open(request, timeout=30) as response:
             if response.status == 429:
                 raise FetchFailure('HTTP 429: Too Many Requests')
             if response.status != 200 or response.geturl() != url:
                 raise FetchFailure('Expected HTTP 200 at the exact requested URL.')
-            if response.headers.get('Content-Encoding', 'identity').lower() != 'identity':
+            if hasattr(response.headers, 'get_all'):
+                for name in ('Content-Encoding', 'Content-Length'):
+                    if len(response.headers.get_all(name, [])) > 1:
+                        raise FetchFailure(f'Ambiguous {name}.')
+            encoding = response.headers.get('Content-Encoding', 'identity').strip().lower()
+            if encoding != 'identity' and not (allow_gzip and encoding == 'gzip'):
                 raise FetchFailure('Unsupported compressed response.')
             length = response.headers.get('Content-Length')
             if length is not None:
@@ -82,7 +113,7 @@ def download_page(url):
                 raise FetchFailure('Response exceeds the 32 MiB limit.')
             if length is not None and len(payload) != length:
                 raise FetchFailure('Incomplete HTTP response.')
-            return payload
+            return _decode_gzip(payload) if encoding == 'gzip' else payload
     except HTTPError as exc:
         exc.close()
         raise FetchFailure(f'HTTP {exc.code}: {exc.reason}') from exc
@@ -428,12 +459,14 @@ def main():
                       help='Import without network access; omit URLs to scan all cached pages')
     parser.add_argument('--retry-failed', action='store_true',
                         help='Recheck IDs with cached failures or incomplete reports')
+    parser.add_argument('--gzip', action='store_true', help='Negotiate gzip transport for public requests')
     args = parser.parse_intermixed_args()
     if not args.urls and not args.offline:
         parser.error('Supply at least one URL or use --offline.')
     try:
         results = fetch_replays(args.root, args.urls, retry_failed=args.retry_failed, workers=args.workers,
-                                download_only=args.download_only, offline=args.offline)
+                                download_only=args.download_only, offline=args.offline,
+                                downloader=download_page_gzip if args.gzip else download_page)
     except (ValueError, OSError, sqlite3.Error) as exc:
         parser.exit(1, f'{exc}\n')
     print(json.dumps(results, ensure_ascii=False, indent=2, allow_nan=False))
