@@ -44,7 +44,7 @@ def reason(row,source):
     return '未支持的输入格式'
 
 
-def receipts(qa,build,*,only_basics=False):
+def receipts(qa,build,*,only_basics=False,hashes=None):
     """Read only committed groups. Recheck original bytes, input and clock before counting."""
     observed=defaultdict(set)
     if qa is None:
@@ -73,6 +73,8 @@ def receipts(qa,build,*,only_basics=False):
             if f.stem!=digest(encode(recipe).encode()):
                 raise ValueError('recipe digest mismatch '+str(f))
             verified(report,recipe)
+            if hashes is not None:
+                hashes.update(r['sha256'] for r in report['rows'])
             for t in recipe['trials']:
                 observed[cid,style,kind].add((sequence(t['command']),t['tail'],opponent,other))
     return observed
@@ -162,12 +164,19 @@ def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('official',type=Path)
     p.add_argument('--config',type=Path,default=DEFAULT)
-    p.add_argument('--build',default=capture.BUILD)
+    p.add_argument('--build')
     p.add_argument('--qa',type=Path,help='optional build-specific qa directory')
     p.add_argument('--out',type=Path,required=True)
     p.add_argument('--require-all-branches',action='store_true')
     a=p.parse_args(argv)
-    data=audit(json.loads(a.official.read_bytes()),json.loads(a.config.read_bytes()),a.build,receipts(a.qa,a.build))
+    hashes=set()
+    build=a.build or capture.BUILD
+    data=audit(json.loads(a.official.read_bytes()),json.loads(a.config.read_bytes()),build,
+               receipts(a.qa,build,hashes=hashes))
+    if a.qa:
+        data['verified_sha256']=sorted(hashes)
+    else:
+        data['build']=a.build
     data['receipts_checked']=a.qa is not None
     if not a.qa:
         for records in (data['characters'],data['directions'],[data['totals']]):
