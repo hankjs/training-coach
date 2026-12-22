@@ -128,17 +128,18 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
     else self.heavy_start=nil end
     local contact=Contact.classify(other,old_other)
     local received=Contact.classify(me,old_me)
-    -- Two independent +7 training probes (raw SHA prefixes 3b9b78556eec,
-    -- 65df6bec74e8) produced 320/321. Use the first catch frame only.
+    -- Each facing was measured twice. Only enter on the first catch frame.
     if calibrated(s,side,me,other) and enabled(topics,'pressure') and old_other
         and old_other.action_id==715 and old_other.action_frame==3
         and me.action_id==721 and me.state_name=='HOLD' and me.action_frame==0 and me.hitstop==6
         and other.action_id==720 and other.state_name=='CATCH' and other.action_frame==0 and other.hitstop==6
-        and me.facing_right and other.facing_right==false and me.hitstun==0 and me.blockstun==0
+        and other.facing_right==not me.facing_right and me.hitstun==0 and me.blockstun==0
         and me.input_relative==10 then
         self.pending=nil
+        local source=me.facing_right and 'throw-tech-3b9b78556eec-65df6bec74e8'
+            or 'throw-tech-e282b922e360-cb6d65bef273'
         return self:start({steps={{relative_mask=144,frames=2},{relative_mask=0,frames=1}}},
-            'pressure','弱 + 中','肯普通投已抓住，按实测时机拆投',me,topics,'throw-tech-3b9b78556eec-65df6bec74e8')
+            'pressure','弱 + 中','肯普通投已抓住，按实测时机拆投',me,topics,source)
     end
     if received=='hit'or me.hitstun~=0 or me.blockstun~=0 or not faced then
         self.pending=nil;self.sequence=nil;self.hit_frame=nil;return guard('受击、防御硬直或转向，保持防守',airborne)

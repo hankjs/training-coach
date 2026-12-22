@@ -44,7 +44,7 @@ class ExecutionTests(unittest.TestCase):
         s[1]['decision']['profile_id']='throw-tech-3b9b78556eec-65df6bec74e8'
         for i in range(1,5):
             f[i]['players'][0].update(action_id=721,state_name='HOLD')
-            f[i]['players'][1].update(action_id=720,state_name='CATCH')
+            f[i]['players'][1].update(action_id=720,state_name='CATCH',facing_right=False)
         self.assertEqual('no_tech_in_window', edges(f,s,1,3)[0]['status'])
         f[5]['players'][1].update(action_id=321,state_name='UKEMI')
         self.assertEqual('observed_tech', edges(f,s,1,3)[0]['status'])
@@ -56,6 +56,12 @@ class ExecutionTests(unittest.TestCase):
             old,player[key]=player[key],value
             self.assertEqual('no_tech_in_window',edges(f,s,1,3)[0]['status'])
             player[key]=old
+        f[1]['players'][0]['facing_right']=False
+        f[1]['players'][1]['facing_right']=True
+        self.assertEqual('unmapped', edges(f,s,1,3)[0]['status'])
+        for i in (1,2):
+            s[i]['decision']['profile_id']='throw-tech-e282b922e360-cb6d65bef273'
+        self.assertEqual('observed_tech',edges(f,s,1,3)[0]['status'])
         f[5]['players'][0]['input_absolute']=0
         self.assertEqual('input_mismatch', edges(f,s,1,3)[0]['status'])
 

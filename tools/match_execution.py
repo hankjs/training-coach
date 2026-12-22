@@ -7,6 +7,7 @@ from . import cpu_match_audit as audit
 from .archive_io import encode, save
 
 # Observed in 26450656. Motion sequences, holds and unmapped commands stay separate.
+TECH = {True: 'throw-tech-3b9b78556eec-65df6bec74e8', False: 'throw-tech-e282b922e360-cb6d65bef273'}
 START = {16: 612, 18: 635, 128: 615, 130: 640, 132: 661, 136: 670, 256: 618,
          258: 631, 260: 663, 262: 643, 264: 674, 36: 944, 288: 1201}
 
@@ -62,7 +63,9 @@ def edges(frames, samples, side, offset):
         if prev == mask:
             continue
         player, opponent = row['players'][me], row['players'][1-me]
-        tech = (mask == 144 and decision.get('profile_id') == 'throw-tech-3b9b78556eec-65df6bec74e8'
+        tech = (mask == 144 and type(player['facing_right']) is bool
+                and opponent.get('facing_right') is (not player['facing_right'])
+                and decision.get('profile_id') == TECH[player['facing_right']]
                 and player['action_id'] == 721 and opponent['action_id'] == 720
                 and player['state_name'] == 'HOLD' and opponent['state_name'] == 'CATCH')
         target = 320 if tech else START.get(mask)
