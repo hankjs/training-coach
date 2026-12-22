@@ -400,7 +400,8 @@ def native_gaps(root, roster, recipes=()):
     meta_path = root/'derived'/'motion-index.json'
     if not path.is_file() or not meta_path.is_file():
         return {'status': 'source_missing'}
-    meta = read_json(meta_path)
+    meta_payload = meta_path.read_bytes()
+    meta = json.loads(meta_payload)
     if meta['build'] != roster['build']:
         raise ValueError('motion index build mismatch')
     if not (root/meta['file']).is_file():
@@ -413,7 +414,8 @@ def native_gaps(root, roster, recipes=()):
         raise ValueError('hurt audit build mismatch')
     definitions = {(int(row['角色编号']), int(row['动作']), int(row['原生形态候选']), row['原生来源 SHA256']):
                    int(row['已读到的动作帧数']) for row in rows if row['角色编号'] != 'common'}
-    side_audit, reuse = side_audit_evidence(root, meta, digest(payload), definitions, observed, captures, p1_evidence)
+    hurt_sha = digest(payload)
+    side_audit, reuse = side_audit_evidence(root, meta, hurt_sha, definitions, observed, captures, p1_evidence)
     probe_candidates = archived_probe_candidates(recipes)
     groups = defaultdict(lambda: defaultdict(list))
     counts = Counter()
@@ -498,7 +500,11 @@ def native_gaps(root, roster, recipes=()):
                                       'state': state, 'runtime_form': 'unresolved', 'execution_ready': False,
                                       'control_requirement': 'unresolved',
                                       'next_action': actions[state], **task})
-    return {'status': 'available', 'counts': dict(counts), 'groups': [
+    index_identity = {key: meta.get(key) for key in ('file', 'version', 'scale', 'captures', 'observations')}
+    index_identity.update(metadata_sha256=digest(meta_payload), snapshot_captures=len(captures),
+                          snapshot_observations=sum(r['samples'] for sides in observed.values() for r in sides.values()))
+    return {'status': 'available', 'motion_index': index_identity, 'hurt_audit_sha256': hurt_sha,
+            'counts': dict(counts), 'groups': [
         {'character_id': cid, 'character': roster['characters'][str(cid)]['name'], 'native_style': style,
          'native_source_sha256': sha, 'state': state, 'actions_by_command_category': dict(categories),
          'next_action': 'offline_resolve_context_and_existing_observations'}

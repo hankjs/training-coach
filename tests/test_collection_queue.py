@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 
+from tools.archive_io import digest
 from tools.collection_queue import inventory, planned_recipes
 from tools.motion_index import SCALE, schema
 from tools.side_motion_audit import run as side_motion_audit
@@ -227,6 +228,11 @@ class CollectionQueueTests(unittest.TestCase):
         gaps = inventory(self.root)['native_action_gaps']
         self.assertEqual(gaps['side_audit']['status'], 'current')
         self.assertTrue(gaps['side_audit']['usable_for_p1_reuse'])
+        self.assertEqual(gaps['motion_index']['file'], 'motion.sqlite3')
+        self.assertEqual(gaps['motion_index']['version'], 'snapshot-v1')
+        self.assertEqual(gaps['motion_index']['snapshot_captures'], 2)
+        self.assertEqual(gaps['motion_index']['snapshot_observations'], 4)
+        self.assertEqual(gaps['hurt_audit_sha256'], digest((self.root/'derived'/'hurt-audit.csv').read_bytes()))
         tasks = gaps['side_tasks']
         self.assertEqual(len(tasks['offline_reuse_p1']), 2)
         for row in tasks['offline_reuse_p1']:
@@ -254,6 +260,7 @@ class CollectionQueueTests(unittest.TestCase):
     def test_stale_or_missing_side_audit_never_promotes_reuse(self):
         _, audit_path = self.side_fixture()
         old = json.loads(audit_path.read_text())
+        self.assertIn('2', old['sources'])
         for mode in ('wrong_version', 'changed_source', 'wrong_action_source', 'forged_shape_count',
                      'forged_facing', 'invalid_form', 'old_timestamp', 'missing'):
             with self.subTest(mode=mode):
