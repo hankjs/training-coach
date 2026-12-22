@@ -2,15 +2,17 @@
 
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
+from threading import Barrier, Event, get_ident
 import unittest
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
 from tools.archive_io import digest
-from tools.ranked_fetch import FetchFailure, NoRedirect, download_page, fetch_replays, replay_id
+from tools.ranked_fetch import FetchFailure, NoRedirect, download_page, fetch_replays, replay_id, write_record
 from tools.ranked_store import RankedStore
 
 
@@ -18,6 +20,8 @@ ID = 'ABCD12345'
 OTHER_ID = 'WXYZ98765'
 URL = f'https://sfstats.app/replays/synthetic-vs-player-{ID}'
 ALIAS_URL = f'https://sfstats.app/replays/%E3%81%82-vs-player-{ID}'
+OTHER_URL = URL.replace(ID, OTHER_ID)
+LAST_URL = URL.replace(ID, 'LAST12345')
 
 
 def source_page(report_id=ID, *, ready=True, match_id=ID, partial=False, rank=2, action=1):
@@ -135,10 +139,9 @@ class RankedFetchTests(unittest.TestCase):
         self.assertEqual(self.counts()['reports'], 1)
 
     def test_invalid_page_metadata_does_not_stop_batch_or_poison_cache(self):
-        other_url = f'https://sfstats.app/replays/another-vs-player-{OTHER_ID}'
-        self.download.side_effect = [source_page(rank=10 ** 30),
-                                     source_page(OTHER_ID, match_id=OTHER_ID)]
-        results = self.fetch(URL, other_url)
+        self.download.side_effect = lambda url: (source_page(rank=10 ** 30) if url == URL
+                                                 else source_page(OTHER_ID, match_id=OTHER_ID))
+        results = self.fetch(URL, OTHER_URL)
         self.assertEqual([result['status'] for result in results], ['failed', 'imported'])
         self.assertIn('rank', results[0]['failure']['reason'])
         self.assertEqual(self.counts()['reports'], 1)
@@ -225,6 +228,223 @@ class RankedFetchTests(unittest.TestCase):
         self.assertEqual(replay_id(ALIAS_URL), ID)
         self.download.assert_not_called()
         self.assertFalse((self.root / 'fetch-cache').exists())
+
+    def test_slow_first_response_does_not_block_single_writer_or_reorder_results(self):
+        barrier = Barrier(2, timeout=5)
+        indexed = Event()
+        writes = []
+        original = RankedStore.ingest_report
+
+        def download(url):
+            barrier.wait()
+            if url == URL:
+                self.assertTrue(indexed.wait(5))
+            rid = replay_id(url)
+            return source_page(rid, match_id=rid)
+
+        def observe_write(store, path, url):
+            writes.append((url, get_ident()))
+            result = original(store, path, url)
+            indexed.set()
+            return result
+
+        self.download.side_effect = download
+        with patch.object(RankedStore, 'ingest_report', observe_write):
+            result = self.fetch(URL, ALIAS_URL, OTHER_URL, URL, OTHER_URL)
+        self.assertEqual([r['replay_id'] for r in result], [ID, OTHER_ID])
+        self.assertEqual([r['status'] for r in result], ['imported', 'imported'])
+        self.assertEqual(writes, [(OTHER_URL, get_ident()), (URL, get_ident())])
+        self.assertEqual(self.download.call_count, 2)
+
+    def test_one_worker_can_continue_while_database_is_slow(self):
+        importing = Event()
+        last_started = Event()
+        original = RankedStore.ingest_page
+
+        def download(url):
+            if url == OTHER_URL:
+                self.assertTrue(importing.wait(5))
+            elif url == LAST_URL:
+                last_started.set()
+            rid = replay_id(url)
+            return source_page(rid, match_id=rid)
+
+        def slow_write(store, path, url):
+            if url == URL:
+                importing.set()
+                self.assertTrue(last_started.wait(5))
+            return original(store, path, url)
+
+        self.download.side_effect = download
+        with patch.object(RankedStore, 'ingest_page', slow_write):
+            results = self.fetch(URL, OTHER_URL, LAST_URL, workers=1)
+        self.assertEqual([r['status'] for r in results], ['imported'] * 3)
+        self.assertEqual(self.counts()['reports'], 3)
+
+    def test_rate_limit_stops_unsent_requests_but_drains_active_pages(self):
+        barrier = Barrier(2, timeout=5)
+        failed = Event()
+
+        def download(url):
+            barrier.wait()
+            if url == OTHER_URL:
+                raise HTTPError(url, 429, 'Too Many Requests', {}, None)
+            self.assertEqual(url, URL)
+            self.assertTrue(failed.wait(5))
+            return self.payload
+
+        def record(*args, **kwargs):
+            entry = write_record(*args, **kwargs)
+            if entry['status'] == 'failed':
+                failed.set()
+            return entry
+
+        self.download.side_effect = download
+        with patch('tools.ranked_fetch.write_record', side_effect=record):
+            results = self.fetch(URL, OTHER_URL, LAST_URL, OTHER_URL, workers=2)
+        self.assertEqual([r['status'] for r in results], ['imported', 'failed', 'deferred'])
+        self.assertEqual(self.download.call_count, 2)
+        self.assertFalse((self.root / 'fetch-cache/LAST12345.json').exists())
+        self.download.side_effect = lambda url: source_page(replay_id(url), match_id=replay_id(url))
+        resumed = self.fetch(URL, OTHER_URL, LAST_URL)
+        self.assertEqual([r['status'] for r in resumed], ['reused', 'cached_failure', 'imported'])
+        self.assertEqual(self.download.call_count, 3)
+        self.assertEqual(self.fetch(OTHER_URL, retry_failed=True)[0]['status'], 'imported')
+
+    def test_wrapped_429_and_worker_interruption_stop_queue(self):
+        self.download.side_effect = KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            self.fetch(URL, OTHER_URL, LAST_URL, workers=1)
+        self.download.assert_called_once_with(URL)
+        self.assertFalse((self.root / 'fetch-cache' / (ID + '.json')).exists())
+        self.download.side_effect = FetchFailure('HTTP 429: Too Many Requests')
+        results = self.fetch(URL, OTHER_URL, LAST_URL, workers=1)
+        self.assertEqual([r['status'] for r in results], ['failed', 'deferred', 'deferred'])
+        self.assertEqual(self.download.call_count, 2)
+
+    def test_download_only_and_offline_cli_reuse_validated_pages(self):
+        before = digest(self.db.read_bytes())
+        result = self.fetch(URL, ALIAS_URL, download_only=True)
+        self.assertEqual(result[0]['status'], 'page_cached')
+        self.assertEqual(self.fetch(download_only=True)[0]['disposition'], 'reused_cache')
+        self.assertEqual(digest(self.db.read_bytes()), before)
+        self.assertEqual(self.counts()['reports'], 0)
+        self.download.assert_called_once()
+        cli = [sys.executable, '-m', 'tools.ranked_fetch', str(self.root)]
+        cached = subprocess.run([*cli, '--workers', '1', '--download-only', ALIAS_URL],
+                                check=True, capture_output=True, text=True)
+        self.assertEqual(json.loads(cached.stdout)[0]['disposition'], 'reused_cache')
+        restored = subprocess.run([*cli, '--offline'], check=True, capture_output=True, text=True)
+        self.assertEqual(json.loads(restored.stdout)[0]['status'], 'restored_cache')
+        self.assertEqual(self.counts()['reports'], 1)
+        results = self.fetch(ALIAS_URL, OTHER_URL, offline=True)
+        self.assertEqual([r['status'] for r in results], ['reused', 'cache_miss'])
+        self.download.assert_called_once()
+
+    def test_interrupted_import_leaves_valid_page_for_offline_resume(self):
+        with patch.object(RankedStore, 'ingest_report', side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.fetch()
+        self.assertEqual(self.counts()['reports'], 0)
+        self.assertEqual(self.fetch(offline=True)[0]['status'], 'restored_cache')
+        self.assertEqual(self.fetch()[0]['status'], 'reused')
+        self.assertEqual(self.counts()['metadata'], 1)
+        self.download.assert_called_once()
+
+    def test_interrupted_manifest_publication_recovered_without_another_download(self):
+        cache = self.root / 'fetch-cache'
+        with patch.object(Path, 'replace', side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.fetch(download_only=True)
+        self.assertTrue((cache / (ID + '.pending')).is_file())
+        self.assertFalse((cache / (ID + '.json')).exists())
+        result = fetch_replays(self.root, offline=True, downloader=self.download)
+        self.assertEqual(result[0]['status'], 'restored_cache')
+        self.assertFalse((cache / (ID + '.pending')).exists())
+        self.assertTrue((cache / (ID + '.json')).is_file())
+        self.download.assert_called_once()
+
+    def test_incomplete_pending_write_does_not_replace_previous_page(self):
+        self.download.return_value = source_page(partial=True)
+        self.fetch(download_only=True)
+        cache = self.root / 'fetch-cache'
+        pending = cache / (ID + '.pending')
+        write_record(pending, ID, ALIAS_URL, 'page_cached', sha256=digest(self.payload))
+        result = fetch_replays(self.root, offline=True, downloader=self.download)
+        self.assertEqual(result[0]['status'], 'partial')
+        self.assertFalse(pending.exists())
+        self.download.assert_called_once()
+
+    def test_failed_upgrade_preserves_download_only_partial_and_offline_integrity(self):
+        self.download.return_value = source_page(partial=True)
+        result = self.fetch(download_only=True)[0]
+        self.assertEqual(result['status'], 'partial')
+        self.download.side_effect = FetchFailure('HTTP 403: Forbidden')
+        self.assertEqual(self.fetch(download_only=True, retry_failed=True)[0]['status'], 'failed')
+        self.assertEqual(self.fetch(offline=True)[0]['status'], 'partial')
+        page = self.root / 'fetch-cache/pages' / (result['cache']['sha256'] + '.html')
+        page.write_bytes(b'corrupt')
+        self.assertEqual(self.fetch(offline=True)[0]['status'], 'cache_miss')
+        self.assertEqual(self.download.call_count, 2)
+
+    def test_failed_upgrade_keeps_indexed_partial_for_offline_recovery(self):
+        self.download.return_value = source_page(partial=True)
+        first = self.fetch()[0]
+        self.download.side_effect = FetchFailure('HTTP 403: Forbidden')
+        for download_only in (False, True):
+            with self.subTest(download_only=download_only):
+                failed = self.fetch(ALIAS_URL, retry_failed=True, download_only=download_only)[0]
+                self.assertEqual(failed['status'], 'failed')
+                record = json.loads((self.root / 'fetch-cache' / (ID + '.json')).read_bytes())
+                self.assertEqual(record['status'], 'page_cached')
+                self.assertEqual(record['url'], URL)
+                self.assertEqual(record['sha256'], first['report']['source_sha256'])
+                self.assertEqual(record['upgrade_failure'], failed['failure'])
+                self.assertEqual(self.fetch()[0]['status'], 'partial')
+                with RankedStore(self.db) as store, store.db:
+                    store.db.execute('DELETE FROM reports')
+                result, = fetch_replays(self.root, offline=True, downloader=self.download)
+                self.assertEqual(result['status'], 'partial')
+                self.assertEqual(result['disposition'], 'restored_cache')
+        self.assertEqual(self.download.call_count, 3)
+
+    def test_sqlite_failure_retries_local_import_without_redownloading(self):
+        path = self.root / 'fetch-cache' / (ID + '.json')
+        with patch.object(RankedStore, 'ingest_report', side_effect=sqlite3.IntegrityError('temporary')):
+            for retry in (False, True):
+                failed = self.fetch(retry_failed=retry)[0]
+                self.assertEqual(failed['status'], 'failed')
+                record = json.loads(path.read_bytes())
+                self.assertEqual(record['status'], 'page_cached')
+                self.assertEqual(record['import_failure'], failed['failure'])
+                self.assertEqual(record['sha256'], digest(self.payload))
+        result, = fetch_replays(self.root, offline=True, downloader=self.download)
+        self.assertEqual(result['status'], 'restored_cache')
+        self.assertNotIn('import_failure', json.loads(path.read_bytes()))
+        self.assertEqual(self.counts()['metadata'], 1)
+        self.download.assert_called_once()
+
+    def test_offline_compares_distinct_complete_report_from_separate_importer(self):
+        self.fetch(download_only=True)
+        other = self.root / 'existing.html'
+        other.write_bytes(source_page(action=19))
+        with RankedStore(self.db) as store:
+            store.ingest_report(other, ALIAS_URL)
+        result, = fetch_replays(self.root, offline=True, downloader=self.download)
+        self.assertEqual(result['status'], 'needs_review')
+        self.assertEqual(result['report']['conflicting_source_hashes'], [digest(self.payload)])
+        self.assertEqual(result['report']['source_sha256'], digest(other.read_bytes()))
+        self.assertEqual(self.fetch()[0]['status'], 'needs_review')
+        self.download.assert_called_once()
+
+    def test_invalid_modes_and_concurrency_never_start_a_request(self):
+        for workers in (0, 5, False, 2.5):
+            with self.assertRaises(FetchFailure):
+                self.fetch(workers=workers)
+        for option in ({'retry_failed': True}, {'download_only': True}):
+            with self.assertRaises(FetchFailure):
+                self.fetch(offline=True, **option)
+        self.download.assert_not_called()
 
     def test_cross_process_fetch_is_serialized(self):
         calls = self.root / 'calls.log'
