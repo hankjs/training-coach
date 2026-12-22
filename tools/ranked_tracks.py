@@ -1,5 +1,6 @@
 """Materialize qualified source-clock observations once, shared by both characters."""
 import argparse
+import fcntl
 import json
 from pathlib import Path
 import zlib
@@ -61,19 +62,42 @@ def materialize(store, characters):
     return result
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('root', type=Path, help='Build archive with derived/roster.json and ranked/')
-    root = parser.parse_args().root.resolve()
+def refresh(root):
+    """Refresh shared tracks and both control views in a single offline operation."""
+    from .ranked_controls import materialize as index_controls
+
     roster = json.loads((root / 'derived/roster.json').read_bytes())['characters']
     names = [v['name'] for k, v in roster.items() if k != 'common']
     folder = root / 'ranked'
-    if not (folder / 'ranked.sqlite3').is_file():
-        parser.error('Missing ranked database')
-    with RankedStore(folder / 'ranked.sqlite3') as store:
-        result = materialize(store, names)
+    database = folder / 'ranked.sqlite3'
+    if not database.is_file():
+        raise ValueError('Missing ranked database')
+    evidence = []
+    for file in ('control-evidence.json', 'normal-control-evidence.json'):
+        path = root / 'derived' / file
+        if path.is_file():
+            rows = json.loads(path.read_bytes())
+            if not isinstance(rows, list):
+                raise ValueError('Expected an evidence list')
+            evidence.extend(rows)
+    with (folder / 'refresh.lock').open('a+b') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with RankedStore(database) as store:
+            result = materialize(store, names)
+        result['controls'] = index_controls(database, folder / 'controls.sqlite3',
+                                            condition_evidence=evidence, characters=names)
+        if result['controls']['unique_tracks'] != result['unique_stored_tracks']:
+            raise ValueError('Shared replay count changed during refresh')
         save(folder / 'progress.json', json.dumps(result, ensure_ascii=False, indent=2).encode())
-        print(result['unique_replays_by_status'])
+        return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('root', type=Path, help='Build archive with derived/roster.json and ranked/')
+    result = refresh(parser.parse_args().root.resolve())
+    print(result['unique_replays_by_status'])
+    print(result['controls']['classifications'])
 
 
 if __name__ == '__main__':

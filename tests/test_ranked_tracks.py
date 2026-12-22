@@ -46,3 +46,25 @@ class TracksTest(unittest.TestCase):
             self.assertEqual(materialize(store, names)['unique_stored_tracks'], 0)
             self.assertEqual(store.db.execute('SELECT count(*) FROM ranked_refs').fetchone()[0], 0)
             self.assertEqual(store.db.execute('SELECT count(*) FROM reports').fetchone()[0], 1)
+
+    def test_one_refresh_for_both_controls_and_invalidated_source(self):
+        from tools.ranked_tracks import refresh
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'ranked').mkdir()
+            (root/'derived').mkdir()
+            (root/'derived/roster.json').write_text(json.dumps({'characters': {
+                '32': {'name': 'ingrid'}, '10': {'name': 'ken'}}}))
+            page, raw = root/'matches.json', root/'report.json'
+            page.write_text(json.dumps(match()))
+            raw.write_text(json.dumps(report()))
+            with RankedStore(root/'ranked/ranked.sqlite3') as store:
+                store.ingest_page(page, URL)
+                store.ingest_report(raw, URL)
+            snapshot = refresh(root)
+            self.assertEqual(snapshot['controls']['unique_tracks'], 1)
+            self.assertEqual(snapshot['controls']['source_sides'], 2)
+            self.assertEqual(len(snapshot['qualified_character_references']), 2)
+            raw.unlink()
+            self.assertEqual(refresh(root)['controls']['unique_tracks'], 0)
+            self.assertEqual(json.loads((root/'ranked/progress.json').read_bytes())['unique_stored_tracks'], 0)
