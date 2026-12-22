@@ -96,8 +96,9 @@ end
 function P:verified(s,side,topics,point,me,other)
     if not point_matches(s,side,point,me,other)or not enabled(topics,point.topic)then return nil end
     if not Observer.free(me)and not(point.topic=='confirm'and point.cancel_source and me.hitstun==0 and me.blockstun==0)then return nil end
-    if type(point.options)~='table'then return nil end
-    for _,option in ipairs(point.options)do
+    if type(point.options)~='table'or #point.options~=1 then return nil end
+    local option=point.options[1]
+    if option then
         local f,p=option.feasibility,option.plan
         if f and f.applicable==true and f.runtime_verified==true and p and p.runtime_verified==true
             and p.build==s.build_label and p.character==me.character and p.style==me.style

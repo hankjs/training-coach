@@ -162,16 +162,17 @@ test('keyboard takeover need not wait for keyboard release after View down',func
     assert(live:deliver(live:request(88,0),6)==nil)
     assert(not live:owns_input(0))
 end)
-test('neutral profile gets its second observation before any fallback attack',function()
+test('first live response can use contiguous activation snapshot without waiting',function()
     local f=setup(3,false)
     local live=f.live
     live.r.profiles={current=function()return {neutral={sample=true}}end}
     assert(live:enable('auto'))
     local function send()return live:deliver(assert(live:request(88,0)),0)end
     local seen=0
-    function live.adviser:update(s,side)
+    function live.state:sample(s,side,topics,old)
         seen=seen+1
-        if seen==1 then return end
+        if not old then return end
+        assert(old.frame==s.frame-1)
         return {side=1,topic='spacing',frame=s.frame,
             _binding={frame=s.frame,battle_instance=s.battle_instance,segment_key=s.segment_key,
                 round=s.round,mode=3,build=build,own_character=32,own_style='modern',
@@ -180,10 +181,43 @@ test('neutral profile gets its second observation before any fallback attack',fu
                 plan={runtime_verified=true,build=build,character=32,style='modern',
                     steps={{relative_mask=16,frames=2},{relative_mask=0,frames=1}}}}}}
     end
-    assert(not send());assert(not send());assert(not send());assert(seen==1)
-    f.frame=2;assert(send()==16 and live.decision.profile_id=='spacing-01')
+    assert(not send() and seen==0) -- arming handshake only
+    f.frame=2;assert(send()==16 and send()==16 and seen==1 and live.decision.profile_id=='spacing-01')
     f.frame=3;assert(send()==16 and live.decision.profile_id=='spacing-01')
     f.frame=4;assert(not send())
-    f.frame=7;live.adviser.update=function()end
-    assert(not send() and not live.decision.profile_id)
+    f.frame=7;assert(send()==8 and not live.decision.profile_id)
+end)
+test('live modes do not generate lessons or delay unmatched neutral actions',function()
+    for _,kind in ipairs({'auto','hint'})do
+        local f=setup(3,false)
+        local live=f.live
+        live.r.profiles={current=function()return {neutral={other=true},responses={}}end}
+        assert(live:enable(kind))
+        local tracker=live.state.tracker
+        local function forbidden()error('lesson generation in live match')end
+        tracker.update=forbidden;tracker.make=forbidden;tracker.normal_options=forbidden
+        tracker.trait_options=forbidden;tracker.source_option=forbidden
+        for i=1,5 do
+            f.frame=i
+            local snapshot=f.adapter:snapshot()
+            if i==4 then snapshot.players[2].action_id=nil end
+            assert(live:observe(snapshot)==8)
+            assert(live.decision.relative_mask==4 and not live.decision.profile_id)
+        end
+    end
+end)
+test('a lesson command cannot substitute another action, style or hold time in a match',function()
+    local State=require('FootworkCoach/match_state')
+    local p={own_action_id=612,verified=true,own_character=32,style='modern',opponent_style='classic',
+        own_ready='free',build=build,input_frames=0,travel_frames=0,command='弱',
+        plan={runtime_verified=true,build=build,style='modern',character=32,source='local_observed_recipe',
+            steps={{relative_mask=16,frames=2},{relative_mask=0,frames=1}}}}
+    assert(State.bound(p))
+    local function reject(t,k,v)
+        local before=t[k];t[k]=v;assert(not State.bound(p));t[k]=before
+    end
+    reject(p,'command','强');reject(p,'own_ready','tested_cancel');reject(p,'opponent_style',nil)
+    reject(p.plan.steps[1],'relative_mask',256);reject(p.plan.steps[1],'relative_mask',12)
+    reject(p.plan.steps[1],'frames',1);reject(p.plan.steps[2],'relative_mask',16)
+    reject(p.plan,'build','other');reject(p,'own_action_id',618)
 end)

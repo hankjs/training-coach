@@ -2,8 +2,7 @@
 local Adapter=require('FootworkCoach/adapter')
 local Context=require('FootworkCoach/match_context')
 local Controls=require('FootworkCoach/controls')
-local Adviser=require('FootworkCoach/lesson_adviser')
-local Observer=require('FootworkCoach/lesson_observer')
+local State=require('FootworkCoach/match_state')
 local Policy=require('FootworkCoach/match_policy')
 local Executor=require('FootworkCoach/executor')
 local U=require('FootworkCoach/util')
@@ -26,13 +25,13 @@ function M.new(runtime,adapter)
     return setmetatable({r=runtime,adapter=adapter,controls=Controls.new(),policy=Policy.new(),serial=0},Live)
 end
 function Live:clear()
-    self.last=nil;self.decision=nil;self.value=nil;self.display=nil
-    self.policy:reset();self.adviser:reset()
+    self.seed=nil;self.last=nil;self.decision=nil;self.value=nil;self.display=nil
+    self.policy:reset();self.state:reset()
 end
 function Live:stop()
     self.serial=self.serial+1
     self.active=nil;self.binding=nil;self.instance=nil;self.panel=false;self.armed=false;self.management=nil;self.command_mask=nil
-    if self.adviser then self:clear() end
+    if self.state then self:clear() end
 end
 function Live:enable(kind)
     self:stop()
@@ -42,10 +41,9 @@ function Live:enable(kind)
     if not Context.valid(c) or not s.players or not s.battle_instance or s.paused or
         (kind=='auto' and (not self.r.input.array_boundary or not self.r.input.ready)) then return false end
     self.binding=c;self.instance=s.battle_instance;self.active=kind
-    local pack=self.r.knowledge.pack
-    self.adviser=Adviser.new(self.r.config,pack,pack and pack.commands)
-    self.adviser:set_profiles(self.r.profiles):set_routes(self.r.routes)
+    self.state=State.new(self.r,s,c.side)
     self:clear()
+    self.seed=s
     return true
 end
 function Live:observe(s)
@@ -62,17 +60,16 @@ function Live:observe(s)
         self:clear()
     end
     local topics=self.r.config.topics
-    local point=self.adviser:update(s,c.side,topics,true)
-    -- Neutral distance contracts compare two positions. An immediate generic
-    -- attack would occupy the very frame on which that comparison is ready.
-    local profiles=self.r.profiles
-    local warmup=not self.last and not point and topics.spacing and profiles and profiles.current
-        and Observer.free(me) and Observer.free(s.players[3-c.side])
-        and next(profiles:current(s,c.side).neutral or {})~=nil
-    local decision
-    if warmup then
-        decision={relative_mask=0,topic='spacing',command='停步',reason='核对双方移动与本机距离记录'}
-    else decision=self.policy:decide(s,c.side,topics,point) end
+    -- Enabling already took a snapshot. Use its position only if contiguous.
+    -- Missing history must never consume a movement or attack frame.
+    local seed=self.seed
+    self.seed=nil
+    if seed and (seed.segment_key~=s.segment_key or seed.round~=s.round or seed.frame+1~=s.frame
+        or seed.source_frame+1~=s.source_frame or seed.players[c.side].character~=me.character
+        or seed.players[c.side].style~=me.style or seed.players[3-c.side].character~=c.opponent
+        or seed.players[3-c.side].style~=s.players[3-c.side].style)then seed=nil end
+    local point=self.state:sample(s,c.side,topics,self.last or seed,self.policy.sequence)
+    local decision=self.policy:decide(s,c.side,topics,point)
     self.last=s;self.decision=decision
     self.value=decision and M.digital(decision.relative_mask,me.facing_right,me.style) or nil
     if decision then self.display={row=decision,frame=s.frame,right=me.facing_right} end
