@@ -39,6 +39,7 @@ OUTPUTS = ('battle-index.json', 'battle_detail.csv', 'contact_detail.csv',
 INPUTS = ('roster.json', 'geometry.json', 'lesson_profiles.json', 'adviser-replay.json',
           'approach-trials.json', 'impact-trials.json', 'defense-trials.json',
           'block-trials.json', 'whiff-trials.json')
+SNAPSHOT_SCHEMA = 1
 
 
 def regular(path):
@@ -54,6 +55,73 @@ def read_json(path):
 def fingerprint(path):
     st = regular(path).stat()
     return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
+
+
+def raw_fingerprints(root):
+    return {path.name: fingerprint(path) for path in sorted((root/'raw').glob('*.json'))}
+
+
+def database_state(path):
+    result = {'stat': fingerprint(path)}
+    # Exclude the shared-memory index, which may change as readers acquire
+    # locks. The WAL and rollback journal carry changes to the database.
+    for suffix in ('-wal', '-journal'):
+        side = Path(str(path)+suffix)
+        if side.exists() or side.is_symlink():
+            result[suffix] = fingerprint(side)
+    return result
+
+
+def geometry_path(root, build):
+    geometry = read_json(root/'derived'/'geometry.json')
+    if (geometry['build'] != build or not isinstance(geometry['file'], str)
+            or not re.fullmatch(r'geometry-[0-9a-f]+\.sqlite3', geometry['file'])):
+        raise ValueError('Invalid geometry snapshot')
+    return db_path(root, geometry['file'])
+
+
+def dependency_state(root, build):
+    result = {}
+    for name in INPUTS:
+        sha, state = hash_file(root/'derived'/name)
+        result['derived/'+name] = {'sha256': sha, 'stat': state}
+    for path in (regular(root/'evidence.sqlite3'), geometry_path(root, build)):
+        result[path.name] = database_state(path)
+    return result
+
+
+def source_set_digest(shas):
+    return hashlib.sha256(encode(sorted(shas)).encode()).hexdigest()
+
+
+def provenance_digest(snapshot):
+    return hashlib.sha256(encode({key: snapshot[key] for key in
+        ('schema', 'raw', 'dependencies', 'special', 'pipeline_version', 'motion_version', 'source_set_sha256')}).encode()).hexdigest()
+
+
+def stored_provenance(path):
+    with closing(readonly(path)) as db:
+        if [row[1] for row in db.execute('PRAGMA table_info(special_import_verified_inputs)')] != ['sha256']:
+            return None
+        rows = db.execute('SELECT sha256 FROM special_import_verified_inputs').fetchall()
+        return rows[0][0] if len(rows) == 1 and isinstance(rows[0][0], str) else None
+
+
+def motion_identity(root, meta, path, prior):
+    return {'file': path.name, 'version': meta['version'],
+            'metadata_sha256': hash_file(root/'derived'/'motion-index.json')[0],
+            'database': database_state(path), 'source_set_sha256': source_set_digest(prior),
+            'verified_inputs_sha256': stored_provenance(path)}
+
+
+def trusted_snapshot(snapshot, identity):
+    try:
+        return (snapshot['schema'] == SNAPSHOT_SCHEMA and snapshot['motion'] == identity
+                and snapshot['motion_version'] == identity['version']
+                and snapshot['source_set_sha256'] == identity['source_set_sha256']
+                and provenance_digest(snapshot) == identity['verified_inputs_sha256'])
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
 def hash_file(path):
@@ -149,11 +217,52 @@ def version():
     catalog = special_trials.roster_commands
     paths = [Path(module.__file__) for module in (*STAGES, special_trials,
              special_trials.ingrid_extensions, catalog)]
-    paths += [Path(__file__).with_name('reach_model.py'), catalog.CATALOG, catalog.REFERENCE]
+    paths += [Path(__file__).with_name(name) for name in
+              ('reach_model.py', 'evidence_store.py', 'archive_io.py')]
+    paths += [catalog.CATALOG, catalog.REFERENCE]
     return hashlib.sha256(encode([hash_file(path)[0] for path in paths]).encode()).hexdigest()
 
 
-def inspect(root, spools):
+def baseline_matches(snapshot, committed, report, files, raw_state, dependencies, identity, pipeline_version):
+    if (not trusted_snapshot(snapshot, identity)
+            or committed.get('build') != report['build'] or committed.get('pipeline_version') != pipeline_version
+            or snapshot.get('pipeline_version') != pipeline_version or snapshot.get('dependencies') != dependencies
+            or any('-wal' in row or '-journal' in row for row in dependencies.values())
+            or '-wal' in identity['database'] or '-journal' in identity['database']
+            or not report['current_index_verified'] or report['pending_publication']
+            or identity['file'] not in committed.get('generations', {})
+            or committed['generations'][identity['file']].get('stat') != identity['database']['stat']):
+        return False, []
+    previous = snapshot.get('raw')
+    if not isinstance(previous, dict) or set(previous)-set(raw_state):
+        return False, []
+    for name, state in previous.items():
+        current = raw_state[name]
+        if current == state:
+            continue
+        # Spool cleanup changes ctime via unlink. file_info already rehashed
+        # this changed inode and inspect checked the indexed source identity.
+        # Accept only equal contents and unchanged inode/size/mtime.
+        new_file = files.get(name)
+        if (not new_file or name not in snapshot['special']
+                or current != new_file['stat'] or current[:4] != state[:4]
+                or snapshot['special'][name] != new_file['sha256']):
+            return False, []
+    additions = sorted((set(raw_state) | set(report['new_files'])) - set(previous))
+    if any(not CAPTURE.fullmatch(name) or name not in files for name in additions):
+        return False, []
+    previous_inodes = {tuple(state[:2]) for state in previous.values()}
+    if any(tuple(files[name]['stat'][:2]) in previous_inodes for name in additions):
+        # A new alias linked to an existing raw inode would change the old
+        # original's ctime during staging. Rebuild the baseline normally.
+        return False, []
+    old_shas = set(snapshot['special'].values())
+    if {files[name]['sha256'] for name in additions}-old_shas != set(report['unindexed_sha256']):
+        return False, []
+    return True, additions
+
+
+def inspect(root, spools, force_full=False):
     raw, derived = root/'raw', root/'derived'
     if any(path.is_symlink() or not path.is_dir() for path in (raw, derived)):
         raise ValueError('Expected archive raw and derived directories')
@@ -161,9 +270,17 @@ def inspect(root, spools):
     build = roster['build']
     purchased = set(roster['characters']) - {'common'}
     meta, old, prior, indexed, index_complete = current_index(root, build)
+    identity = motion_identity(root, meta, old, prior)
     marker = derived/COMMITTED
     committed = read_json(marker) if marker.exists() or marker.is_symlink() else {}
-    cache = committed.get('files', {}) if committed.get('build') == build else {}
+    snapshot = committed.get('snapshot')
+    if committed.get('build') == build and trusted_snapshot(snapshot, identity):
+        cache = {name: {'sha256': sha, 'stat': snapshot['raw'][name]}
+                 for name, sha in snapshot['special'].items()}
+    elif committed.get('build') == build and snapshot is None and identity['verified_inputs_sha256'] is None:
+        cache = committed.get('files', {})
+    else:
+        cache = {}
     sources = {}
     files = {}
     existing = set()
@@ -209,15 +326,27 @@ def inspect(root, spools):
             validate.remove(source_hashes[name])
     pipeline_version = version()
     outputs_present = all((derived/name).is_file() and not (derived/name).is_symlink() for name in OUTPUTS)
-    needs_rebuild = bool(linked or unindexed or pending is not None or not index_complete
-                         or not audit_matches(root, build, indexed) or not battle_matches(root, meta)
-                         or not outputs_present
-                         or committed.get('pipeline_version') not in (None, pipeline_version))
+    current_verified = bool(index_complete and audit_matches(root, build, indexed)
+                            and battle_matches(root, meta) and outputs_present)
+    needs_rebuild = bool(linked or unindexed or pending is not None or not current_verified
+                         or committed.get('pipeline_version') not in (None, pipeline_version) or force_full)
     report = {'build': build, 'raw_special_files': len(set(sources)-set(linked)),
               'indexed_special_captures': len(indexed), 'new_files': sorted(linked),
               'duplicate_content_aliases': sorted(set(aliases)), 'unindexed_sha256': unindexed,
-              'pending_publication': pending is not None, 'needs_rebuild': needs_rebuild}
-    return report, meta, old, prior, sources, files, pipeline_version
+              'pending_publication': pending is not None, 'current_index_verified': current_verified}
+    raw_state = raw_fingerprints(root)
+    if any(raw_state.get(name) != row['stat'] for name, row in files.items() if name not in linked):
+        raise ValueError('Raw capture changed during inspection')
+    dependencies = dependency_state(root, build)
+    matches, additions = baseline_matches(snapshot, committed, report, files, raw_state, dependencies,
+                                          identity, pipeline_version)
+    if (snapshot is not None and (not matches or additions)
+            or snapshot is None and identity['verified_inputs_sha256'] is not None):
+        needs_rebuild = True
+    report['needs_rebuild'] = needs_rebuild
+    report['rebuild_mode'] = ('none' if not needs_rebuild else
+                              'incremental' if matches and additions and not force_full else 'full')
+    return report, meta, old, prior, sources, files, pipeline_version, raw_state, dependencies, identity, additions
 
 
 def sync_file(path):
@@ -275,21 +404,61 @@ def backup(source, target):
             raise ValueError(f'Invalid SQLite snapshot: {source}')
 
 
-def stage_archive(root, stage, meta, old):
+def stage_archive(root, stage, meta, old, raw_names, incremental):
     (stage/'raw').mkdir()
     (stage/'derived').mkdir()
-    for path in sorted((root/'raw').glob('*.json')):
+    for name in raw_names:
+        path = root/'raw'/name
         os.link(regular(path), stage/'raw'/path.name, follow_symlinks=False)
     for name in INPUTS:
         shutil.copyfile(regular(root/'derived'/name), stage/'derived'/name)
     backup(regular(root/'evidence.sqlite3'), stage/'evidence.sqlite3')
-    geometry = read_json(root/'derived'/'geometry.json')
-    if (geometry['build'] != meta['build'] or not isinstance(geometry['file'], str)
-            or not re.fullmatch(r'geometry-[0-9a-f]+\.sqlite3', geometry['file'])):
-        raise ValueError('Invalid geometry snapshot')
-    backup(db_path(root, geometry['file']), stage/geometry['file'])
-    # motion_index chooses its basename from the code/build fingerprint.
-    backup(old, stage/f"motion-{meta['version'][:16]}.sqlite3")
+    geometry = geometry_path(root, meta['build'])
+    backup(geometry, stage/geometry.name)
+    # Only a verified, unchanged generation may seed the incremental path.
+    # On any full fallback motion_index must ingest every original into an
+    # empty database, since a source SHA alone cannot verify cached samples.
+    if incremental:
+        backup(old, stage/f"motion-{meta['version'][:16]}.sqlite3")
+
+
+def append_special(stage, meta, prior, files, additions):
+    """Use the same ingestion and summary as motion_index on its sealed seed."""
+    folder = stage/'derived'
+    roster = read_json(folder/'roster.json')
+    build = roster['build']
+    path = stage/f"motion-{meta['version'][:16]}.sqlite3"
+    with closing(sqlite3.connect(path)) as db:
+        motion_index.schema(db)
+        active = {sha for sha, in db.execute('SELECT sha FROM captures')}
+        if active != prior:
+            raise ValueError('Staged incremental baseline changed')
+        shapes = {tuple(map(tuple, json.loads(rects))): i for i, rects in db.execute('SELECT id,rects FROM shapes')}
+        with db:
+            for name in additions:
+                payload = regular(stage/'raw'/name).read_bytes()
+                sha = hashlib.sha256(payload).hexdigest()
+                if sha != files[name]['sha256']:
+                    raise ValueError(f'Incremental original changed: {name}')
+                if sha in active:
+                    continue
+                data = json.loads(payload)
+                if str(data['frames'][0]['players'][1]['character']) not in roster['characters']:
+                    raise ValueError(f'Capture opponent is outside the roster: {name}')
+                motion_index.ingest(db, name, sha, 'special', data, build, shapes)
+                active.add(sha)
+        result = motion_index.summary(db, roster, folder)
+        result.update({key: meta[key] for key in ('version', 'build', 'scale', 'coordinates', 'scope')})
+        result.update(file=path.name, captures=len(active))
+        save(folder/'motion-index.json', encode(result).encode())
+        print('cached', len(prior), 'appended', len(active)-len(prior), result)
+
+
+def seal_provenance(database, snapshot):
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute('DROP TABLE IF EXISTS special_import_verified_inputs')
+        db.execute('CREATE TABLE special_import_verified_inputs (sha256 TEXT NOT NULL)')
+        db.execute('INSERT INTO special_import_verified_inputs VALUES(?)', (provenance_digest(snapshot),))
 
 
 def verify_stage(stage, build, prior, expected):
@@ -304,7 +473,10 @@ def verify_stage(stage, build, prior, expected):
     with closing(readonly(path)) as db:
         if db.execute('PRAGMA quick_check').fetchall() != [('ok',)] or db.execute('PRAGMA foreign_key_check').fetchone():
             raise ValueError('Staged motion database failed integrity check')
-    if not prior <= current or not complete or set(indexed.values()) != set(expected.values()):
+    if not prior <= current:
+        missing = sorted(prior-current)
+        raise ValueError(f'Staged index lost {len(missing)} previously indexed originals: {missing[:5]}')
+    if not complete or set(indexed.values()) != set(expected.values()):
         raise ValueError('Staged index lost an original or omitted a special capture')
     if any(expected.get(name) != sha for name, sha in indexed.items()) or not audit_matches(stage, build, indexed):
         raise ValueError('Staged special audit does not match the indexed originals')
@@ -313,7 +485,7 @@ def verify_stage(stage, build, prior, expected):
         raise ValueError('Staged battle index mismatch')
     for name in OUTPUTS:
         regular(stage/'derived'/name)
-    return path
+    return path, current
 
 
 def sidecars(path):
@@ -452,17 +624,18 @@ def publish(root, stage, database, pending, manifest):
     return name
 
 
-def import_special(root, spools, apply=False):
+def import_special(root, spools, apply=False, force_full=False):
     root = Path(root).resolve()
     spools = tuple(dict.fromkeys(Path(p).resolve() for p in spools))
     if not apply:
-        return inspect(root, spools)[0]
+        return inspect(root, spools, force_full)[0]
     lock = root/'.special-import.lock'
     if lock.is_symlink():
         raise ValueError('Unsafe special import lock')
     with lock.open('a+b') as stream:
         fcntl.flock(stream, fcntl.LOCK_EX)
-        report, meta, old, prior, sources, files, pipeline_version = inspect(root, spools)
+        (report, meta, old, prior, sources, files, pipeline_version,
+         initial_raw, dependencies, identity, additions) = inspect(root, spools, force_full)
         if not report['needs_rebuild']:
             # A legacy archive may already contain every source. Cache their
             # checked identities without claiming this tool built its outputs.
@@ -485,35 +658,69 @@ def import_special(root, spools, apply=False):
         durable_json(pending, manifest)
         for name in report['new_files']:
             archive_source(sources[name], root/'raw'/name, expected[name])
+        archived_raw = raw_fingerprints(root)
+        if (set(archived_raw) != set(initial_raw) | set(report['new_files'])
+                or any(archived_raw[name] != state for name, state in initial_raw.items())):
+            raise ValueError('Raw archive changed during import')
+        incremental = report['rebuild_mode'] == 'incremental'
+        stage_names = set(additions) if incremental else set(archived_raw)
         with tempfile.TemporaryDirectory(dir=root, prefix='.special-import-') as directory:
             stage = Path(directory)
-            stage_archive(root, stage, meta, old)
-            # motion_index reads and hashes every staged original itself. The
-            # raw and staged paths refer to the same inode, so record its
-            # identity after linking and detect changes through publication.
-            raw_state = {name: fingerprint(root/'raw'/name) for name in expected}
-            if any(fingerprint(stage/'raw'/name) != state for name, state in raw_state.items()):
+            stage_archive(root, stage, meta, old, sorted(stage_names), incremental)
+            # Stage links change ctime only. Do not link already indexed raw
+            # files during an incremental build.
+            raw_state = raw_fingerprints(root)
+            if (set(raw_state) != set(archived_raw)
+                    or any(raw_state[name][:4] != state[:4] for name, state in archived_raw.items())
+                    or any(raw_state[name] != state for name, state in archived_raw.items() if name not in stage_names)
+                    or any(fingerprint(stage/'raw'/name) != raw_state[name] for name in stage_names)):
                 raise ValueError('Raw capture changed during snapshot creation')
-            for module in STAGES:
+            if incremental:
+                append_special(stage, meta, prior, files, additions)
+            else:
+                motion_index.run(stage)
+            for module in STAGES[1:]:
                 module.run(stage)
-            database = verify_stage(stage, report['build'], prior, expected)
-            # Concurrent changes to the capture list are handled on the next
-            # run. No recorded original can change underneath this snapshot.
-            for name, state in raw_state.items():
-                if fingerprint(root/'raw'/name) != state:
-                    raise ValueError(f'Raw capture changed during derivation: {name}')
+            database, current = verify_stage(stage, report['build'], prior, expected)
+            if raw_fingerprints(root) != raw_state:
+                raise ValueError('Raw capture changed during derivation')
+            if (dependency_state(root, report['build']) != dependencies
+                    or motion_identity(root, meta, old, prior) != identity
+                    or version() != pipeline_version):
+                raise ValueError('Derivation inputs changed during import')
+            # Remove the temporary source links before recording the verified
+            # identities, so our own unlink operations never invalidate them.
+            linked_inodes = {}
+            for name in stage_names:
+                linked_inodes.setdefault(tuple(raw_state[name][:2]), []).append(name)
+            for names in linked_inodes.values():
+                if any(fingerprint(root/'raw'/name) != raw_state[name] for name in names):
+                    raise ValueError('Raw capture changed before unlink')
+                for name in names:
+                    (stage/'raw'/name).unlink()
+            final_state = raw_fingerprints(root)
+            if (set(final_state) != set(raw_state)
+                    or any(final_state[name][:4] != state[:4] for name, state in raw_state.items())
+                    or any(final_state[name] != state for name, state in raw_state.items() if name not in stage_names)):
+                raise ValueError('Raw capture changed during snapshot finalization')
+            snapshot = {'schema': SNAPSHOT_SCHEMA, 'raw': final_state, 'dependencies': dependencies,
+                        'special': expected, 'pipeline_version': pipeline_version,
+                        'motion_version': read_json(stage/'derived'/'motion-index.json')['version'],
+                        'source_set_sha256': source_set_digest(current)}
+            seal_provenance(database, snapshot)
             report['published_database'] = publish(root, stage, database, pending, manifest)
-        # Deleting temporary hard links changes ctime, but neither inode nor
-        # content metadata. A changed original invalidates this publication.
-        final_state = {name: fingerprint(root/'raw'/name) for name in expected}
-        if any(final_state[name][:4] != state[:4] for name, state in raw_state.items()):
-            raise ValueError('Raw capture changed during publication')
+        if (raw_fingerprints(root) != final_state or dependency_state(root, report['build']) != dependencies
+                or version() != pipeline_version):
+            raise ValueError('Derivation inputs changed during publication')
         # Keep the newly named DB and its immediate predecessor, plus any
         # independently referenced or actively read generation. A canonical
         # motion-<version>.sqlite3 belongs to motion_index.run, not this tool.
+        snapshot['motion'] = motion_identity(root, read_json(root/'derived'/'motion-index.json'),
+                                            root/report['published_database'], current)
         committed = {'build': report['build'], 'pipeline_version': pipeline_version,
                      'previous_generation': meta['file'], 'generations': owned,
-                     'files': {name: {'sha256': sha, 'stat': final_state[name]} for name, sha in expected.items()}}
+                     'files': {name: {'sha256': sha, 'stat': final_state[name]} for name, sha in expected.items()},
+                     'snapshot': snapshot}
         marker = root/'derived'/COMMITTED
         durable_json(marker, committed)
         pending.unlink()
@@ -528,9 +735,10 @@ def main():
     parser.add_argument('archive', type=Path)
     parser.add_argument('--spool', type=Path, action='append', required=True)
     parser.add_argument('--save', action='store_true')
+    parser.add_argument('--full', action='store_true', help='Force complete raw scan and derivation')
     args = parser.parse_args()
     with redirect_stdout(sys.stderr):
-        report = import_special(args.archive, args.spool, apply=args.save)
+        report = import_special(args.archive, args.spool, apply=args.save, force_full=args.full)
     print(json.dumps(report, ensure_ascii=False, indent=2))
 
 

@@ -1,6 +1,7 @@
 from contextlib import closing, redirect_stdout
 import io
 import json
+import os
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -29,6 +30,22 @@ def capture(name='ingrid-904', wait=16):
                      hp=1000, drive=60000, super=0, hitstop=0, hitstun=0,
                      blockstun=0, boxes={'complete': True, 'errors': 0,
                                          'source': 'collision_infos', 'hurt': [], 'strike': []})
+    return data
+
+
+def movement():
+    data = capture()
+    steps = [(0, 16)] + [step for _, block in motion_index.BLOCKS for step in block]
+    total = sum(n for _, n in steps)
+    data['trial'] = {'kind': 'motion', 'wait': 16, 'total': total,
+                     'steps': [{'relative_mask': k, 'frames': n} for k, n in steps]}
+    frames = []
+    for i, (_, _, mask) in enumerate(motion_index.schedule(data['trial'])):
+        first = data['frames'][0]
+        players = [dict(player, input_relative=mask if side == 1 else 0)
+                   for side, player in enumerate(first['players'])]
+        frames.append(dict(first, frame=i, source_frame=100+i, paused=i==0, players=players))
+    data['frames'] = frames
     return data
 
 
@@ -64,9 +81,9 @@ class ImportTests(unittest.TestCase):
         self.write(source, capture(wait=wait) if data is None else data)
         return source
 
-    def run_import(self, save=False, spools=None):
+    def run_import(self, save=False, spools=None, force_full=False):
         with redirect_stdout(io.StringIO()):
-            return special_import.import_special(self.root, spools or [self.spool], apply=save)
+            return special_import.import_special(self.root, spools or [self.spool], apply=save, force_full=force_full)
 
     def indexed(self):
         meta = json.loads((self.derived/'motion-index.json').read_bytes())
@@ -202,7 +219,7 @@ class ImportTests(unittest.TestCase):
             self.assertNotEqual(report['published_database'], old.name)
             self.assertEqual(db.execute('SELECT marker FROM wal_fixture').fetchone(), (42,))
             with closing(special_import.readonly(self.root/report['published_database'])) as published:
-                self.assertEqual(published.execute('SELECT marker FROM wal_fixture').fetchone(), (42,))
+                self.assertIsNone(published.execute("SELECT 1 FROM sqlite_master WHERE name='wal_fixture'").fetchone())
                 self.assertEqual(published.execute('SELECT count(*) FROM commands').fetchone(), (1,))
             self.assertEqual(len(self.indexed()), 1)
         self.assertFalse(self.run_import()['needs_rebuild'])
@@ -241,6 +258,152 @@ class ImportTests(unittest.TestCase):
         self.assertTrue(self.run_import()['needs_rebuild'])
         self.assertTrue(self.run_import(True)['published'])
         self.assertFalse(self.run_import()['needs_rebuild'])
+
+    def test_verified_append_never_reads_unchanged_old_raw(self):
+        motion = self.raw/'motion-100-1.json'
+        self.write(motion, movement())
+        source = self.add()
+        self.assertEqual(self.run_import(True)['rebuild_mode'], 'full')
+        raw = self.raw/source.name
+        old_state = {path: special_import.fingerprint(path) for path in (raw, motion)}
+        source2 = self.add('special-123-457.json', wait=33)
+        self.assertEqual(self.run_import()['rebuild_mode'], 'incremental')
+        hash_file = special_import.hash_file
+
+        def reject_old(path):
+            self.assertNotIn(path, old_state)
+            return hash_file(path)
+
+        with patch.object(special_import, 'hash_file', side_effect=reject_old), \
+                patch.object(motion_index, 'run', side_effect=AssertionError('full scan')):
+            report = self.run_import(True)
+        self.assertEqual(report['rebuild_mode'], 'incremental')
+        self.assertEqual(self.indexed(), [(digest(source.read_bytes()), source.name),
+                                         (digest(source2.read_bytes()), source2.name)])
+        self.assertEqual({path: special_import.fingerprint(path) for path in old_state}, old_state)
+        csv_outputs = {name: (self.derived/name).read_bytes() for name in special_import.OUTPUTS if name.endswith('.csv')}
+        self.assertEqual(self.run_import(force_full=True)['rebuild_mode'], 'full')
+        self.assertEqual(self.run_import(True, force_full=True)['rebuild_mode'], 'full')
+        self.assertEqual({name: (self.derived/name).read_bytes() for name in csv_outputs}, csv_outputs)
+
+    def test_spool_unlink_rehashes_affected_original_only(self):
+        source = self.add()
+        self.run_import(True)
+        raw = self.raw/source.name
+        previous = special_import.fingerprint(raw)
+        source.unlink()
+        self.assertEqual(special_import.fingerprint(raw)[:4], previous[:4])
+        self.assertNotEqual(special_import.fingerprint(raw), previous)
+        self.add('special-123-457.json', wait=33)
+        real_hash = special_import.hash_file
+        rehashed = []
+
+        def check_hash(path):
+            if path == raw:
+                rehashed.append(path)
+            return real_hash(path)
+
+        with patch.object(special_import, 'hash_file', side_effect=check_hash), \
+                patch.object(motion_index, 'run', side_effect=AssertionError('full scan')):
+            self.assertEqual(self.run_import(True)['rebuild_mode'], 'incremental')
+            self.assertEqual(rehashed, [raw])
+            rehashed.clear()
+            self.add('special-123-458.json', data=capture('ingrid-906'))
+            self.assertEqual(self.run_import(True)['rebuild_mode'], 'incremental')
+            self.assertEqual(rehashed, [])
+
+    def test_non_special_append_and_changed_dependencies_force_full(self):
+        self.add()
+        self.run_import(True)
+        self.write(self.raw/'motion-100-1.json', movement())
+        self.assertEqual(self.run_import()['rebuild_mode'], 'full')
+        self.assertEqual(self.run_import(True)['rebuild_mode'], 'full')
+        lesson = self.derived/'lesson_profiles.json'
+        self.write(lesson, {'reach': [], 'updated': True})
+        self.assertEqual(self.run_import()['rebuild_mode'], 'full')
+        self.assertEqual(self.run_import(True)['rebuild_mode'], 'full')
+        self.assertFalse(self.run_import()['needs_rebuild'])
+
+    def test_changed_database_dependency_or_generation_requires_full(self):
+        self.add()
+        self.run_import(True)
+        with closing(sqlite3.connect(self.root/'evidence.sqlite3')) as db:
+            db.execute('CREATE TABLE changed_dependency(marker)')
+        self.assertEqual(self.run_import()['rebuild_mode'], 'full')
+        self.run_import(True)
+        meta = json.loads((self.derived/'motion-index.json').read_bytes())
+        with closing(sqlite3.connect(self.root/meta['file'])) as db:
+            db.execute('UPDATE samples SET action=987654 WHERE action=1')
+            db.commit()
+        self.assertEqual(self.run_import()['rebuild_mode'], 'full')
+        self.assertEqual(self.run_import(True)['rebuild_mode'], 'full')
+        current = json.loads((self.derived/'motion-index.json').read_bytes())
+        with closing(special_import.readonly(self.root/current['file'])) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM samples WHERE action=987654').fetchone(), (0,))
+            self.assertGreater(db.execute('SELECT count(*) FROM samples WHERE action=1').fetchone()[0], 0)
+        self.assertFalse(self.run_import()['needs_rebuild'])
+
+    def test_full_refuses_to_publish_if_prior_source_kind_cannot_be_rebuilt(self):
+        unknown = self.raw/'legacy-100-1.json'
+        self.write(unknown, {'private_source': True})
+        sha = digest(unknown.read_bytes())
+        meta_path = self.derived/'motion-index.json'
+        meta = json.loads(meta_path.read_bytes())
+        canonical = self.root/meta['file']
+        with closing(sqlite3.connect(canonical)) as db:
+            db.execute('INSERT INTO captures(sha,file,kind,build,opponent,wait,frames) VALUES(?,?,?,?,?,?,?)',
+                       (sha, unknown.name, 'legacy', BUILD, 10, 16, 0))
+            db.commit()
+        meta['captures'] += 1
+        self.write(meta_path, meta)
+        self.add()
+        with self.assertRaisesRegex(ValueError, 'lost 1 previously indexed originals'):
+            self.run_import(True)
+        self.assertEqual(digest(unknown.read_bytes()), sha)
+        self.assertEqual(json.loads(meta_path.read_bytes())['file'], canonical.name)
+        with closing(special_import.readonly(canonical)) as db:
+            self.assertEqual(db.execute('SELECT sha FROM captures').fetchone(), (sha,))
+        self.assertTrue((self.derived/special_import.PENDING).exists())
+
+    def test_modified_manifest_cannot_hide_new_motion_or_changed_special(self):
+        source = self.add()
+        self.run_import(True)
+        marker = self.derived/special_import.COMMITTED
+        doc = json.loads(marker.read_bytes())
+        motion = self.raw/'motion-100-1.json'
+        self.write(motion, movement())
+        # A plausible-looking raw inventory is insufficient: the generation
+        # itself binds the verified original names and fingerprints.
+        doc['snapshot']['raw'][motion.name] = special_import.fingerprint(motion)
+        self.write(marker, doc)
+        self.assertEqual(self.run_import()['rebuild_mode'], 'full')
+        self.run_import(True)
+        doc = json.loads(marker.read_bytes())
+        raw = self.raw/source.name
+        previous = raw.stat()
+        payload = raw.read_bytes()
+        modified = payload.replace(b'1000', b'1001', 1)
+        self.assertNotEqual(modified, payload)
+        raw.write_bytes(modified)
+        os.utime(raw, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+        stat = special_import.fingerprint(raw)
+        doc['snapshot']['raw'][raw.name] = stat
+        doc['files'][raw.name]['stat'] = stat
+        self.write(marker, doc)
+        with self.assertRaisesRegex(ValueError, 'Indexed special original missing or changed'):
+            self.run_import()
+
+    def test_interrupted_incremental_is_recovered_by_full_scan(self):
+        self.add()
+        self.run_import(True)
+        self.add('special-123-457.json', wait=33)
+        with patch.object(special_import, 'append_special', side_effect=RuntimeError('interrupted')):
+            with self.assertRaisesRegex(RuntimeError, 'interrupted'):
+                self.run_import(True)
+        self.assertEqual(len(self.indexed()), 1)
+        self.assertEqual(self.run_import()['rebuild_mode'], 'full')
+        self.assertEqual(self.run_import(True)['rebuild_mode'], 'full')
+        self.assertEqual(len(self.indexed()), 2)
 
 
 if __name__ == '__main__':
