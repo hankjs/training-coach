@@ -372,6 +372,119 @@ def edges(frames, samples, side, offset, mappings=None):
     return rows
 
 
+def relative_readback(frames, samples, identity, offset):
+    """Compare absolute and relative masks independently at the observed offset."""
+    side = identity['side']
+    own = side - 1
+    roles = [identity['player'], identity['cpu']] if side == 1 else [identity['cpu'], identity['player']]
+    expected_roles = [(role['id'], audit.STYLE[role['style']]) for role in roles]
+    native = {(r['round'], r['source']): r for r in frames}
+    audit.require(len(native) == len(frames), 'ambiguous relative-readback native clock')
+
+    def bound(row):
+        return [(p.get('character'), p.get('style')) for p in row['players']] == expected_roles
+
+    counts = Counter(dict.fromkeys(('decision_frames','same_clock_identity_bound','readback_identity_bound',
+                                    'missing_decision_native_frame','missing_readback_native_frame',
+                                    'decision_identity_conflict','readback_identity_conflict','decision_rl_dir_unknown',
+                                    'decision_rl_dir_conflict','decision_mask_unknown','absolute_compared','absolute_matched',
+                                    'relative_compared','relative_matched','absolute_match_relative_compared',
+                                    'absolute_match_relative_matched','absolute_match_relative_unknown',
+                                    'absolute_match_relative_mismatched','absolute_match_relative_left_right_only'),0))
+    mismatch_types = Counter()
+    segments = []
+    last_segment = None
+    segment_count = 0
+    unique_samples = set()
+    for row in sorted(samples, key=lambda r: (r['round'], r['source'])):
+        round_no, tick = row['round'], row['source']
+        key = round_no, tick
+        audit.require(key not in unique_samples, 'ambiguous relative-readback decision clock')
+        unique_samples.add(key)
+        decision = row.get('decision')
+        if not decision:
+            continue
+        counts['decision_frames'] += 1
+        same = native.get(key)
+        later = native.get((round_no,tick+offset))
+        if same is None:
+            counts['missing_decision_native_frame'] += 1
+            continue
+        if not bound(row) or not bound(same):
+            counts['decision_identity_conflict'] += 1
+            continue
+        player = row['players'][own]
+        right = player.get('facing_right')
+        same_right = same['players'][own].get('facing_right')
+        if type(right) is not bool or type(same_right) is not bool:
+            counts['decision_rl_dir_unknown'] += 1
+            continue
+        if right is not same_right:
+            counts['decision_rl_dir_conflict'] += 1
+            continue
+        counts['same_clock_identity_bound'] += 1
+        if later is None:
+            counts['missing_readback_native_frame'] += 1
+            continue
+        if not bound(later):
+            counts['readback_identity_conflict'] += 1
+            continue
+        counts['readback_identity_bound'] += 1
+        relative = decision.get('relative_mask')
+        if not audit.integer(relative) or relative < 0:
+            counts['decision_mask_unknown'] += 1
+            continue
+        expected = audit.expected_absolute(relative, right)
+        observed = later['players'][own]
+        actual_abs, actual_rel = observed.get('input_absolute'), observed.get('input_relative')
+        absolute_known = audit.integer(actual_abs) and actual_abs >= 0
+        relative_known = audit.integer(actual_rel) and actual_rel >= 0
+        counts['absolute_compared'] += absolute_known
+        counts['absolute_matched'] += absolute_known and actual_abs == expected
+        counts['relative_compared'] += relative_known
+        counts['relative_matched'] += relative_known and actual_rel == relative
+        if not absolute_known or actual_abs != expected:
+            continue
+        counts['absolute_match_relative_compared'] += relative_known
+        if not relative_known:
+            counts['absolute_match_relative_unknown'] += 1
+            continue
+        if actual_rel == relative:
+            counts['absolute_match_relative_matched'] += 1
+            continue
+        counts['absolute_match_relative_mismatched'] += 1
+        left_right_only = actual_rel == audit.expected_absolute(relative,True)
+        counts['absolute_match_relative_left_right_only'] += left_right_only
+        observed_right = observed.get('facing_right')
+        facing = ('rl_dir_unknown' if type(observed_right) is not bool else
+                  'rl_dir_unchanged' if observed_right is right else 'rl_dir_changed')
+        kind = 'attack' if relative >= 16 else 'pure_direction' if relative else 'neutral'
+        mismatch = 'left_right_only' if left_right_only else 'other_relative_difference'
+        category = f'{mismatch}:{facing}:{kind}'
+        mismatch_types[category] += 1
+        example = dict(round=round_no,source=tick,readback_source=tick+offset,
+                       command=decision.get('command'),relative_mask=relative,expected_absolute=expected,
+                       observed_absolute=actual_abs,observed_relative=actual_rel,
+                       decision_rl_dir=right,readback_rl_dir=observed_right,
+                       decision_action=player.get('action_id'),decision_action_frame=player.get('action_frame'),
+                       readback_action=observed.get('action_id'),readback_action_frame=observed.get('action_frame'),
+                       decision_location=row.get('_loc'),readback_location=later.get('_loc'))
+        if (last_segment is None or last_segment['category']!=category or last_segment['last']['round']!=round_no
+                or last_segment['last']['source']+1!=tick):
+            last_segment = dict(category=category,frames=0,first=example)
+            segment_count += 1
+            if len(segments)<64:
+                segments.append(last_segment)
+        last_segment['last'] = example
+        last_segment['frames'] += 1
+    return dict(offset=offset,counts=dict(counts),mismatch_types=dict(mismatch_types),
+                mismatch_segment_count=segment_count,mismatch_segments=segments,
+                mismatch_segments_truncated=segment_count>len(segments),
+                scope='Absolute expectation uses emission facing_right (native rl_dir). Relative expectation uses the emitted '
+                      'relative mask. Both are compared independently to the same-round native readback at the observed offset. '
+                      'Mismatch categories describe input bits and rl_dir observations without inferring defense or attack effects.')
+
+
 def run(root, mappings=None):
     result = []
     report = audit.run(root)
@@ -402,6 +515,7 @@ def run(root, mappings=None):
                                         **motion))
         record.update(delivery=dict(Counter(delivery(s) for s in data['samples'])),
                       offset=offsets[0], counts=dict(Counter(r['status'] for r in rows)),
+                      relative_readback=relative_readback(data['frames'],data['samples'],identity,offsets[0]),
                       motion_decisions=motion_rows,
                       motion_edges=dict(Counter(r['motion']['status'] for r in rows if 'motion' in r)),
                       motion_chains=dict(Counter(r['motion_chain'] for r in rows if 'motion_chain' in r)),

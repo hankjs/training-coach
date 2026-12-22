@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tools.match_execution import delivery, edges, motion_marker, MOTION, NormalMappings
+from tools.match_execution import delivery, edges, motion_marker, MOTION, NormalMappings, relative_readback
 from tools.cpu_match_audit import BUILD, expected_absolute
 
 
@@ -47,6 +47,56 @@ def mapping_fixture(root, character=1, style='classic', command='2+LP', mask=18,
 
 
 class ExecutionTests(unittest.TestCase):
+    def test_relative_readback_observes_facing_and_direction_independently(self):
+        identity=dict(side=2,player=dict(id=1,style=0),cpu=dict(id=10,style=0))
+        frames=[]
+        for tick in range(14):
+            opponent=dict(character=10,style='classic',facing_right=False)
+            own=dict(character=1,style='classic',facing_right=True,input_absolute=0,input_relative=0)
+            frames.append(dict(round=0,source=tick,players=[opponent,own]))
+        samples=[dict(deepcopy(frames[t]),decision=dict(relative_mask=mask,command='test'))
+                 for t,mask in [(1,4),(2,4),(3,20),(4,4),(5,4),(6,4),(7,4),(8,4),(12,4)]]
+        # Offset 2 is supplied by the independent transition calibration. The
+        # readback facing and native relative bits can disagree independently.
+        for t,values in [(3,dict(input_absolute=8,input_relative=8)),
+                         (4,dict(input_absolute=8,input_relative=8)),
+                         (5,dict(input_absolute=24,input_relative=24,facing_right=False)),
+                         (6,dict(input_absolute=4,input_relative=4)),
+                         (7,dict(input_absolute=8,input_relative=4)),
+                         (8,dict(input_absolute=8,input_relative=None)),
+                         (9,dict(input_absolute=8,input_relative=0)),
+                         (10,dict(input_absolute=8,input_relative=8))]:
+            frames[t]['players'][1].update(values)
+        # Changing only the opponent identity invalidates the entire readback.
+        frames[10]['players'][0]['style']='modern'
+        # The same source number in the next round cannot serve as the tail.
+        frames.append(dict(deepcopy(frames[0]),round=1,source=14))
+        samples[4]['players'][1]['facing_right']=False
+        # tick 5 has facing False on the same-clock native sample because of
+        # the earlier decision arriving there. Update its emitted direction to
+        # make that binding explicit, and leave readback absolute mismatched.
+        samples[4]['decision']['relative_mask']=8
+        result=relative_readback(frames,samples,identity,2)
+        counts=result['counts']
+        self.assertEqual(9,counts['decision_frames'])
+        self.assertEqual(1,counts['missing_readback_native_frame'])
+        self.assertEqual(1,counts['readback_identity_conflict'])
+        self.assertEqual(7,counts['absolute_compared'])
+        self.assertEqual(6,counts['absolute_matched'])
+        self.assertEqual(6,counts['relative_compared'])
+        self.assertEqual(1,counts['relative_matched'])
+        self.assertEqual(5,counts['absolute_match_relative_mismatched'])
+        self.assertEqual(4,counts['absolute_match_relative_left_right_only'])
+        self.assertEqual({'left_right_only:rl_dir_unchanged:pure_direction':2,
+                          'left_right_only:rl_dir_changed:attack':1,
+                          'left_right_only:rl_dir_changed:pure_direction':1,
+                          'other_relative_difference:rl_dir_unchanged:pure_direction':1},result['mismatch_types'])
+        first=result['mismatch_segments'][0]
+        self.assertEqual((2,1,2),(first['frames'],first['first']['source'],first['last']['source']))
+        altered=deepcopy(samples)
+        altered[0]['players'][1]['facing_right']=False
+        self.assertEqual(1,relative_readback(frames,altered,identity,2)['counts']['decision_rl_dir_conflict'])
+
     def test_mapping_binds_command_and_live_native_actor_at_observed_offset(self):
         with TemporaryDirectory() as directory:
             mappings = NormalMappings(mapping_fixture(Path(directory)))
