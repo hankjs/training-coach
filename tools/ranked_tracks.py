@@ -121,8 +121,13 @@ def materialize(store, characters, *, sha_workers=1, timings=None):
                 payload = zlib.compress(encode(doc).encode())
                 db.execute('INSERT OR REPLACE INTO ranked_tracks VALUES (?,?,?,?,?)',
                            (rid, sha, version, digest(payload), payload))
-            db.executemany('INSERT INTO ranked_refs VALUES (?,?,?)',
-                           [(r['character'], r['replay_id'], encode(r['participant_source_sides'])) for r in refs])
+            # Preserve both participants in the track and the evidence report.
+            # Only the allocated account contributes a ranked training example.
+            for ref in refs:
+                uid = ref['assigned_fighter_id']
+                sides = {uid: ref['participant_source_sides'][uid]}
+                db.execute('INSERT INTO ranked_refs VALUES (?,?,?)',
+                           (ref['character'], ref['replay_id'], encode(sides)))
             result['unique_stored_tracks'] = len(desired)
         with _timed(timings, 'track_commit_seconds'):
             db.commit()

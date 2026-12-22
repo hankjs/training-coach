@@ -11,12 +11,26 @@ import zlib
 from tools import ranked_tracks
 from tools.ranked_tracks import materialize, RankedStore, refresh
 if __package__:
-    from .test_ranked_store import match, report, URL
+    from .test_ranked_store import match, player, report, URL
 else:
-    from test_ranked_store import match, report, URL
+    from test_ranked_store import match, player, report, URL
 
 
 class TracksTest(unittest.TestCase):
+    def test_mirror_only_assigned_account_enters_training_references(self):
+        with tempfile.TemporaryDirectory() as tmp, RankedStore(Path(tmp)/'index.db') as store:
+            page, raw = Path(tmp)/'matches.json', Path(tmp)/'report.json'
+            page.write_text(json.dumps(match('FIRST', player('1000000001', 32, 1),
+                                               player('1000000002', 32, 2))))
+            raw.write_text(json.dumps(report('FIRST', (32, 32))))
+            store.ingest_page(page, URL)
+            store.ingest_report(raw, URL)
+            ref, = materialize(store, ['ingrid'])['qualified_character_references']
+            self.assertEqual(len(ref['participant_source_sides']), 2)
+            uid = ref['assigned_fighter_id']
+            saved, = store.db.execute('SELECT player_sides_json FROM ranked_refs')
+            self.assertEqual(json.loads(saved[0]), {uid: ref['participant_source_sides'][uid]})
+
     def test_shared_cache_repair_and_invalidation(self):
         with tempfile.TemporaryDirectory() as tmp, RankedStore(Path(tmp)/'index.db') as store:
             page, raw = Path(tmp)/'matches.json', Path(tmp)/'report.json'

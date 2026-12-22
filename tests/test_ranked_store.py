@@ -83,6 +83,11 @@ class RankedStoreTests(unittest.TestCase):
             self.assertEqual(stats['characters']['ingrid']['qualified_source_matches'], 1)
             self.assertEqual(stats['characters']['ken']['qualified_source_matches'], 1)
             self.assertEqual(len(stats['qualified_character_references']), 2)
+            self.assertEqual(stats['unique_verified_source_replays'], 1)
+            self.assertEqual(stats['unique_quota_selected_replays'], 1)
+            self.assertEqual(stats['unique_verified_replays_excluded_by_quota'], 0)
+            self.assertEqual({ref['assigned_fighter_id'] for ref in stats['qualified_character_references']},
+                             {'1000000001', '1000000002'})
             self.assertEqual(other.db.execute('SELECT count(*) FROM reports').fetchone()[0], 1)
             self.assertEqual(other.db.execute('SELECT count(*) FROM sources').fetchone()[0], 2)
 
@@ -176,11 +181,96 @@ class RankedStoreTests(unittest.TestCase):
         self.assertEqual(row['qualified_source_matches'], 2)
         self.assertEqual(row['distinct_sampled_players'], 2)
         self.assertEqual(row['max_player_share'], .5)
-        self.assertEqual(row['matches_remaining'], 298)
+        self.assertEqual(row['matches_remaining'], 498)
+        self.assertEqual(row['verified_source_matches'], 2)
+        self.assertEqual(row['verified_player_matches'], {'1000000001': 2, '1000000002': 2})
         self.assertEqual(row['native_verified_matches'], 0)
         self.assertEqual(len(stats['qualified_character_references']), 2)
         self.assertEqual(stats['qualified_character_references'][0]['eligible_fighter_ids'],
                          ['1000000001', '1000000002'])
+
+    def test_player_cap_keeps_all_originals_and_does_not_fill_other_player_shortfall(self):
+        first = player('1000000001', 32, 1)
+        second = player('1000000003', 32, 2)
+        opponent = player('1000000002', 10, 1)
+        replays = [f'GAME{i:05d}' for i in range(12)]
+        self.page([match(replay, first, opponent) for replay in replays])
+        self.store.ingest_ranking(self.save(second, 'zero-player.json'), URL)
+        originals = [self.raw(report(replay), f'{replay}.json')[0] for replay in replays]
+        stats = self.store.progress(['ingrid', 'ken'])
+        row = stats['characters']['ingrid']
+        self.assertEqual(row['verified_source_matches'], 12)
+        self.assertEqual(row['verified_player_matches'], {'1000000001': 12})
+        self.assertEqual(row['quota_fighter_ids'], ['1000000001', '1000000003'])
+        self.assertEqual(row['qualified_source_matches'], 10)
+        self.assertEqual(row['over_quota_source_matches'], 2)
+        self.assertEqual(row['assigned_player_matches'], {'1000000001': 10})
+        self.assertEqual(row['matches_remaining'], 490)
+        self.assertEqual(row['players_remaining'], 49)
+        self.assertFalse(row['quota_met'])
+        self.assertEqual(stats['quota_player_limit'], 50)
+        self.assertEqual(stats['quota_matches_per_player'], 10)
+        self.assertEqual(stats['target_matches_per_character'], 500)
+        self.assertEqual(stats['unique_replays_by_status'], {'qualified_source': 12})
+        self.assertEqual(stats['unique_verified_source_replays'], 12)
+        self.assertEqual(stats['unique_quota_selected_replays'], 10)
+        self.assertEqual(stats['unique_verified_replays_excluded_by_quota'], 2)
+        self.assertEqual(len(stats['qualified_character_references']), 20)
+        self.assertEqual(self.store.db.execute('SELECT count(*) FROM reports').fetchone()[0], 12)
+        self.assertTrue(all(path.is_file() for path in originals))
+        self.assertTrue(all(self.store.reuse(replay)['can_reuse'] for replay in replays))
+        self.assertEqual(self.store.progress(['ken', 'ingrid']), stats)
+
+    def test_mirror_augmenting_paths_fill_each_players_ten_slots(self):
+        players = [player(f'100000000{i}', 32, i) for i in (1, 2, 3)]
+        opponent = player('1000000009', 10)
+        matches, reports = [], []
+        for i, fighter in enumerate(players):
+            for j in range(9):
+                replay = f'FIX{i}{j}'
+                matches.append(match(replay, fighter, opponent))
+                reports.append(report(replay))
+        for replay, a, b in (('MIR1', players[0], players[1]), ('MIR2', players[1], players[2]),
+                             ('MIR3', players[0], players[1])):
+            matches.append(match(replay, a, b))
+            reports.append(report(replay, (32, 32)))
+        self.page(matches)
+        for raw in reports:
+            self.raw(raw, raw['replayId'] + '.json')
+        stats = self.store.progress([32])
+        row = stats['characters']['ingrid']
+        self.assertEqual(row['qualified_source_matches'], 30)
+        self.assertEqual(row['verified_source_matches'], 30)
+        self.assertEqual(row['over_quota_source_matches'], 0)
+        self.assertEqual(row['assigned_player_matches'], {p['fighterId']: 10 for p in players})
+        self.assertEqual(row['verified_player_matches'], {'1000000001': 11, '1000000002': 12, '1000000003': 10})
+        refs = {ref['replay_id']: ref for ref in stats['qualified_character_references']}
+        self.assertEqual(refs['MIR2']['assigned_fighter_id'], '1000000003')
+        self.assertEqual(refs['MIR2']['participant_source_sides'], {'1000000002': None, '1000000003': None})
+        self.assertEqual(stats['unique_quota_selected_replays'], 30)
+
+    def test_repeated_historical_rank_positions_do_not_exceed_fifty_accounts(self):
+        active = [player(f'{1000000100 + i}', 32, 2) for i in range(51)]
+        zero = player('1000000001', 32, 1)
+        opponent = player('1000000002', 10)
+        matches = [match(f'GAME{i:05d}', fighter, opponent) for i, fighter in enumerate(active)]
+        self.page(matches)
+        self.store.ingest_ranking(self.save([zero, player(active[0]['fighterId'], 32, 1)], 'ranking.json'), URL)
+        for i in range(51):
+            replay = f'GAME{i:05d}'
+            self.raw(report(replay), f'{replay}.json')
+        stats = self.store.progress([32])
+        row = stats['characters']['ingrid']
+        self.assertEqual(row['top50_source_players'], 52)
+        self.assertEqual(row['verified_source_matches'], 51)
+        self.assertEqual(row['qualified_source_matches'], 50)
+        self.assertEqual(row['over_quota_source_matches'], 1)
+        self.assertEqual(row['quota_fighter_ids'], [p['fighterId'] for p in active[:50]])
+        self.assertNotIn(zero['fighterId'], row['quota_fighter_ids'])
+        self.assertEqual(row['distinct_sampled_players'], 50)
+        self.assertFalse(row['quota_met'])
+        self.assertEqual(row['matches_remaining'], 450)
+        self.assertEqual(stats['unique_verified_replays_excluded_by_quota'], 1)
 
     def test_independent_pending_reasons_and_raw_unranked_candidates(self):
         value = [match(p1=player('1000000001', 32)), {'replayId': 'UNKNOWN'}]

@@ -17,9 +17,11 @@ from urllib.parse import urlsplit
 if __package__:
     from .import_sfstats import ImportFailure, dictionaries, import_bytes
     from .ranked_inventory import consensus, identity, integer, page_values, read_local, source_id
+    from .ranked_quota import MAX_MATCHES_PER_PLAYER, MAX_PLAYERS_PER_CHARACTER, select_quota
 else:
     from import_sfstats import ImportFailure, dictionaries, import_bytes
     from ranked_inventory import consensus, identity, integer, page_values, read_local, source_id
+    from ranked_quota import MAX_MATCHES_PER_PLAYER, MAX_PLAYERS_PER_CHARACTER, select_quota
 
 
 # Explicit source ID -> normalized name from the locally inspected SFStats
@@ -34,8 +36,8 @@ SFSTATS_CHARACTERS.update(dict(enumerate((
     'sagat', 'mbison', 'terry', 'mai', 'elena', 'cviper', 'alex', 'ingrid',
     'yasmine', 'arjun'), 25)))
 
-TARGET_MATCHES = 300
-TARGET_PLAYERS = 15
+TARGET_PLAYERS = MAX_PLAYERS_PER_CHARACTER
+TARGET_MATCHES = TARGET_PLAYERS * MAX_MATCHES_PER_PLAYER
 MAX_PLAYER_SHARE = .10
 
 
@@ -634,7 +636,7 @@ class RankedStore:
         groups = {char: defaultdict(list) for char in selected}
         pending = {char: Counter() for char in selected}
         totals = Counter()
-        references = []
+        verified_references = []
         for (replay,) in self.db.execute('SELECT replay_id FROM replays ORDER BY replay_id'):
             rows = metadata[replay]
             mode = consensus(row['battle_type_id'] for row in rows)
@@ -698,41 +700,57 @@ class RankedStore:
                 elif mode is None:
                     pending[char]['ranked_mode'] += 1
                 if char_status == 'qualified_source':
-                    references.append({'replay_id': replay, 'character': char,
-                                       'eligible_fighter_ids': refs,
-                                       'participant_source_sides': {
-                                           uid: (next(i for i, p in enumerate(matching_orders[0], 1) if p[0] == uid)
-                                                 if len(matching_orders) == 1 else None)
-                                           for uid in refs},
-                                       'report_source_sha256': report_entry[0]})
+                    verified_references.append({'replay_id': replay, 'character': char,
+                                                'eligible_fighter_ids': refs,
+                                                'participant_source_sides': {
+                                                    uid: (next(i for i, p in enumerate(matching_orders[0], 1) if p[0] == uid)
+                                                          if len(matching_orders) == 1 else None)
+                                                    for uid in refs},
+                                                'report_source_sha256': report_entry[0]})
+        rank_by_character = defaultdict(dict)
+        for (uid, char), accounts in rank_index.items():
+            rank_by_character[char][uid] = min(row['rank'] for row in accounts)
         result = {}
+        assignments = {}
         for char, group in sorted(groups.items()):
             qualified = group['qualified_source']
-            assigned = Counter()
-            # Assign fixed one-player matches first. Balance mirrors against the
-            # accumulated counts rather than counting one match twice.
-            for replay, refs in sorted(qualified, key=lambda row: (len(row[1]), row[0])):
-                uid = min(refs, key=lambda uid: (assigned[uid], uid))
-                assigned[uid] += 1
-            count = len(qualified)
+            ranks = rank_by_character[char]
+            cohort, assignment = select_quota(qualified, ranks)
+            assignments[char] = assignment
+            assigned = Counter(assignment.values())
+            verified_players = Counter(uid for _, players in qualified for uid in players)
+            count = len(assignment)
             share = max(assigned.values(), default=0) / count if count else 0.0
             result[char] = {
                 'qualified_source_matches': count, 'native_verified_matches': 0,
+                'verified_source_matches': len(qualified), 'over_quota_source_matches': len(qualified) - count,
+                'verified_player_matches': dict(sorted(verified_players.items())),
+                'quota_fighter_ids': cohort,
                 'distinct_sampled_players': len(assigned), 'assigned_player_matches': dict(assigned),
                 'max_player_share': share, 'balanced': bool(count and share <= MAX_PLAYER_SHARE),
                 'matches_remaining': max(0, TARGET_MATCHES - count),
                 'players_remaining': max(0, TARGET_PLAYERS - len(assigned)),
-                'quota_met': count >= TARGET_MATCHES and len(assigned) >= TARGET_PLAYERS,
+                'quota_met': count == TARGET_MATCHES and len(assigned) == TARGET_PLAYERS,
                 'pending_by_reason': {status: len(rows) for status, rows in group.items()
                                       if status != 'qualified_source'},
                 'requirements_pending': dict(pending[char]),
-                'top50_source_players': len({uid for uid, name in rank_index if name == char}),
+                'top50_source_players': len(ranks),
                 'outdated_top50_source_players': len(stale_rank_index[char]),
             }
+        references = [{**ref, 'assigned_fighter_id': assignments[ref['character']][ref['replay_id']]}
+                      for ref in verified_references if ref['replay_id'] in assignments[ref['character']]]
+        verified_replays = {ref['replay_id'] for ref in verified_references}
+        selected_replays = {ref['replay_id'] for ref in references}
         return {'source_hashes_checked': verify, 'target_matches_per_character': TARGET_MATCHES,
                 'minimum_players_per_character': TARGET_PLAYERS, 'preferred_max_player_share': MAX_PLAYER_SHARE,
+                'quota_player_limit': TARGET_PLAYERS, 'quota_matches_per_player': MAX_MATCHES_PER_PLAYER,
+                'quota_scope': 'up to 50 distinct verified top-50 source accounts per character, at most 10 matches each; '
+                               'historical account selection prioritizes distinct assignable games; mirror games count once per character',
                 'rank_scope': 'explicit snapshot membership; rank at match time unverified',
                 'unique_replays_by_status': dict(totals), 'characters': result,
+                'unique_verified_source_replays': len(verified_replays),
+                'unique_quota_selected_replays': len(selected_replays),
+                'unique_verified_replays_excluded_by_quota': len(verified_replays - selected_replays),
                 'qualified_character_references': references}
 
 
