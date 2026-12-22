@@ -24,8 +24,13 @@ end
 function M.new(runtime,adapter)
     return setmetatable({r=runtime,adapter=adapter,controls=Controls.new(),policy=Policy.new(),serial=0},Live)
 end
+function Live:clear_attack_history()
+    self.attack_history=nil;self.history_sequence=nil;self.current_attack=nil
+    self.display_fresh=nil;self.history_clock=nil
+end
 function Live:clear()
     self.seed=nil;self.last=nil;self.decision=nil;self.value=nil;self.display=nil
+    self:clear_attack_history()
     self.suppressed=nil;self.topic_enabled=nil
     self.policy:reset()
     if self.state then self.state:reset() end
@@ -69,7 +74,28 @@ local function enable(self,kind)
     return true
 end
 local function same_tick(a,b)
-    return a and b and a.segment_key==b.segment_key and a.round==b.round and a.source_frame==b.source_frame
+    return a and b and a.segment_key==b.segment_key and a.round==b.round and a.stage==b.stage and a.source_frame==b.source_frame
+end
+local function same_scene(a,b)
+    if a.battle_instance~=b.battle_instance or a.round~=b.round or a.stage~=b.stage then return false end
+    if a.segment_key==b.segment_key then return true end
+    -- Adapter appends its clock epoch to a stable mode/round/fighters/stage key.
+    local base=a.segment_key:match('^(.*):%d+$')
+    return base~=nil and base==b.segment_key:match('^(.*):%d+$')
+end
+local function history_continues(a,b)
+    if not same_scene(a,b) then return false end
+    local delta=b.source_frame-a.source_frame
+    if delta>1 then return true end
+    return delta>=0 and a.segment_key==b.segment_key and b.frame==a.frame+delta
+end
+function Live:mark_history_clock(s)
+    local old=self.history_clock
+    if same_tick(old,s) and old.frame==s.frame and old.battle_instance==s.battle_instance then return end
+    if old and not history_continues(old,s) then self:clear_attack_history() end
+    self.display_fresh=nil
+    self.history_clock={battle_instance=s.battle_instance,round=s.round,stage=s.stage,
+        segment_key=s.segment_key,source_frame=s.source_frame,frame=s.frame}
 end
 -- Native heavy-data tables are immutable for a cache generation. The common
 -- case compares their references; a fresh observation compares every field.
@@ -106,11 +132,40 @@ function Live:check_snapshot(s,why)
     end
     return c
 end
+local function attack_input(mask,me)
+    -- Digital accepts the six Classic buttons (including combined DI),
+    -- Modern attack/SP buttons and the dedicated Modern DI mask.
+    return U.finite(mask) and mask>=16 and M.digital(mask,me.facing_right,me.style)~=nil
+end
+local function throw_tech(decision)
+    return type(decision.profile_id)=='string' and decision.profile_id:match('^throw%-tech%-')~=nil
+end
+function Live:remember_attack(decision,me,frame)
+    local sequence=self.policy.sequence
+    if sequence and sequence==self.history_sequence then return end
+    self.history_sequence=sequence
+    self.current_attack=nil
+    if not decision or throw_tech(decision) then return end
+    local attack=attack_input(decision.relative_mask,me)
+    if sequence and not attack then
+        for _,step in ipairs(sequence.plan.steps)do
+            local _,mask=Executor.masks(step,me.facing_right)
+            if attack_input(mask,me) then attack=true;break end
+        end
+    end
+    if not attack then return end
+    local record={command=decision.command,right=me.facing_right,frame=frame}
+    self.attack_history=self.attack_history or {}
+    table.insert(self.attack_history,1,record)
+    self.attack_history[4]=nil
+    self.current_attack=record
+end
 function Live:observe(s,why)
     local c=self:check_snapshot(s,why)
     if not c then return end
     if same_tick(self.suppressed,s) then return end
     self.suppressed=nil
+    self:mark_history_clock(s)
     local me=s.players[c.side]
     local topics=self.r.config.topics
     if same_tick(self.last,s) then
@@ -122,9 +177,14 @@ function Live:observe(s,why)
         end
         return self.value
     end
-    if self.last and (self.last.segment_key~=s.segment_key or self.last.round~=s.round
+    if self.last and (self.last.segment_key~=s.segment_key or self.last.round~=s.round or self.last.stage~=s.stage
         or self.last.frame+1~=s.frame or s.source_frame~=self.last.source_frame+1) then
+        -- A forward sampling gap invalidates policy/geometry evidence. Only
+        -- retain the recorded display strings when the match scene is stable.
+        local history=s.source_frame>self.last.source_frame+1 and history_continues(self.last,s) and self.attack_history
         self:clear()
+        self.attack_history=history or nil
+        self:mark_history_clock(s)
     end
     -- Enabling already took a snapshot. Use its position only if contiguous.
     -- Missing history must never consume a movement or attack frame.
@@ -140,6 +200,8 @@ function Live:observe(s,why)
     self.value=decision and M.digital(decision.relative_mask,me.facing_right,me.style) or nil
     self.topic_enabled=decision and topic_enabled(topics,decision)
     if decision then self.display={row=decision,frame=s.frame,right=me.facing_right} end
+    self.display_fresh=decision~=nil
+    self:remember_attack(decision,me,s.frame)
     if self.on_sample then self.on_sample(s,decision,c,point) end
     return self.value
 end
@@ -277,7 +339,10 @@ function Live:tick()
         end
         if not self.observed_since_tick or not r.pause or paused then
             local s,why=self.adapter:input_snapshot()
-            if self:check_snapshot(s,why) and (paused or self.menu_held) then self:suppress(s) end
+            if self:check_snapshot(s,why) then
+                if paused or self.menu_held then self:suppress(s)
+                else self:mark_history_clock(s) end
+            end
         end
     end
     self.observed_since_tick=nil
@@ -303,6 +368,13 @@ Live.request=protected(Live.request)
 Live.deliver=protected(Live.deliver)
 Live.tick=protected(Live.tick)
 
+local function paint_command(ui,prefix,command,right,suffix,width)
+    local Icons=ui.icon_font and require('FootworkCoach/input_icons')
+    local label=Icons and Icons.command(command,right) or command
+    for _,line in ipairs(U.wrap(prefix..label..suffix,width))do
+        if Icons then Icons.paint(ui,line) else ui:hud_text(line) end
+    end
+end
 function Live:draw()
     if not self.active and not self.panel then return end
     local c=self.adapter:context()
@@ -312,17 +384,30 @@ function Live:draw()
     if ui.font_handle then g.push_font(ui.font_handle) end
     local ok,err=pcall(function()
         local size=g.get_display_size();local w,h=size.x or size[1],size.y or size[2]
-        ui:window('SF6 Match Coach',{w*.075,h*.155},{w*.56,h*.42},1+2+4+8+16+32+128+256+512+4096+8192+65536+131072,function()
+        local width=math.max(16,math.floor((w*.56-24)/13))
+        local height=self.panel and h*.42 or math.max(h*.42,math.min(h*.62,280))
+        ui:window('SF6 Match Coach',{w*.075,h*.155},{w*.56,height},1+2+4+8+16+32+128+256+512+4096+8192+65536+131072,function()
             if self.panel then
                 ui:hud_text(self.selection=='auto' and '  实战提示    > 自动操作' or '> 实战提示      自动操作')
                 ui:hud_text('方向切换   A 开始   B 关闭')
             else
                 ui:hud_text((self.active=='auto' and '自动操作' or '实战提示')..'  '..c.side..'P   View + ↓ 停止')
                 local d=self.display
-                if d and self.last and self.last.frame-d.frame<=24 then
-                    if ui.icon_font then local Icons=require('FootworkCoach/input_icons');Icons.paint(ui,Icons.command(d.row.command,d.right))
-                    else ui:hud_text(d.row.command) end
-                    ui:hud_text(d.row.reason)
+                local current=self.display_fresh and d and self.last and self.last.frame==d.frame and d.row==self.decision
+                if current and not self.current_attack then
+                    local prefix=throw_tech(d.row) and '当前：拆投 ' or '当前：'
+                    paint_command(ui,prefix,d.row.command,d.right,'  / 最近提示',width)
+                elseif current then ui:hud_text('最近提示')
+                else ui:hud_text('当前：-  / 最近提示') end
+                for i=1,3 do
+                    local record=self.attack_history and self.attack_history[i]
+                    if record then
+                        local suffix=current and record==self.current_attack and '  当前' or ''
+                        paint_command(ui,i..'. ',record.command,record.right,suffix,width)
+                    else ui:hud_text(i..'. -') end
+                end
+                if current then
+                    for _,line in ipairs(U.wrap(d.row.reason,width))do ui:hud_text(line) end
                 end
             end
         end)
