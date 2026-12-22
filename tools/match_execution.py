@@ -10,6 +10,110 @@ from .archive_io import encode, save
 TECH = {True: 'throw-tech-3b9b78556eec-65df6bec74e8', False: 'throw-tech-e282b922e360-cb6d65bef273'}
 START = {16: 612, 18: 635, 128: 615, 130: 640, 132: 661, 136: 670, 256: 618,
          258: 631, 260: 663, 262: 643, 264: 674, 36: 944, 288: 1201}
+MOTION = {
+    'ken-walk-fwd': (130, '2+中', (5, 'SIT', 4, 10), (9, 'WALK', 2, 4), (1.378551, 1.3728006)),
+    'ken-walk-back': (130, '2+中', (5, 'SIT', 4, 10), (13, 'WALK', 0, 8), (1.351301,)),
+    'ken-walk-heavy': (256, '强', (9, 'WALK', 1, 4), (5, 'SIT', 4, 10), (1.9896007, 1.9751149)),
+}
+HUD_FIELDS = ('topic', 'command', 'reason', 'profile_id', 'motion_id')
+MOTION_BINDING = ('character','style','facing_right','action_id','action_frame','state_name',
+                  'x','y','input_absolute','input_relative','hp','hitstop','hitstun','blockstun')
+
+
+def hud_comparison(row):
+    decision, hud = row.get('decision'), row.get('hud')
+    if not isinstance(decision, dict) or not decision or not isinstance(hud, dict) or not hud:
+        return 'unknown'
+    if not all(hud.get(key) == decision.get(key) for key in HUD_FIELDS):
+        return 'different'
+    # Newer captures also record the display clock. Keep absent older fields
+    # separate from evidence of an actually stale display.
+    if (hud.get('frame') is not None and hud['frame'] != row.get('frame')
+            or hud.get('age') is not None and hud['age'] != 0):
+        return 'different'
+    if decision.get('motion_id') is not None:
+        if any(hud.get(k) is None for k in ('frame','age','right')):
+            return 'unknown'
+        side = (row.get('context') or {}).get('side')
+        players = row.get('players')
+        if side in (1,2) and isinstance(players,list) and len(players)==2 and hud['right'] is not players[side-1].get('facing_right'):
+            return 'different'
+    return 'same'
+
+
+def motion_marker(row, side):
+    """Classify a recorded candidate label independently from profile selection.
+
+    This checks the label's basic decision/actor binding and display. Native
+    delivery, start, reach and contact are independently observed downstream.
+    """
+    decision = row.get('decision') or {}
+    hud = row.get('hud') or {}
+    marker = decision.get('motion_id')
+    hud_marker = hud.get('motion_id') if isinstance(hud, dict) else None
+    if marker is None and hud_marker is None:
+        return None
+    result = dict(motion_id=marker, hud_motion_id=hud_marker, hud_fields=hud_comparison(row))
+    if marker is None:
+        return dict(result, status='motion_conflict', reason='display_marker_without_decision')
+    if not isinstance(marker, str) or marker not in MOTION:
+        return dict(result, status='motion_unresolved', reason='unknown_motion_id')
+    mask, command, own_pose, other_pose, distances = MOTION[marker]
+    if (decision.get('profile_id') is not None or decision.get('relative_mask') != mask
+            or decision.get('topic') != 'spacing' or decision.get('command') != command):
+        return dict(result, status='motion_conflict', reason='incompatible_decision_fields')
+    players = row.get('players')
+    if side != 1 or not isinstance(players, list) or len(players) != 2:
+        return dict(result, status='motion_conflict', reason='incompatible_slot')
+    own, other = players
+    pose_fields = ('action_id', 'state_name', 'action_frame', 'input_relative')
+    context = row.get('context') or {}
+    if ((own.get('character'), own.get('style'), other.get('character'), other.get('style')) != (32,'modern',10,'classic')
+            or (context.get('mode'), context.get('cpu_level'), context.get('side')) != (3,7,side)
+            or context.get('network_battle') is not False
+            or tuple(own.get(k) for k in pose_fields) != own_pose
+            or tuple(other.get(k) for k in pose_fields) != other_pose):
+        return dict(result, status='motion_conflict', reason='incompatible_actor_or_pose')
+    objects = row.get('objects') or {}
+    if (type(own.get('facing_right')) is not bool or other.get('facing_right') is not (not own['facing_right'])
+            or any(p.get('y') != 0 or any(p.get(k) != 0 for k in ('hitstop','hitstun','blockstun')) for p in players)
+            or not all(audit.number(p.get('x')) for p in players)
+            or own['facing_right'] != (other['x']>own['x'])
+            or not any(abs(abs(own['x']-other['x'])-d)<.000001 for d in distances)
+            or objects.get('known') is not True or objects.get('count') != 0):
+        return dict(result, status='motion_conflict', reason='incompatible_sampled_geometry')
+    if result['hud_fields'] == 'different':
+        return dict(result, status='motion_conflict', reason='display_fields_differ')
+    if result['hud_fields'] == 'unknown' or any(hud.get(k) is None for k in ('frame','age','right')):
+        return dict(result, status='motion_hud_unknown', reason='display_not_recorded')
+    if hud['right'] is not own['facing_right']:
+        return dict(result, status='motion_conflict', reason='display_facing_differs')
+    return dict(result, status='recorded_motion_candidate')
+
+
+def motion_chain_status(edge, row, native, side):
+    """Keep native start confirmation distinct from the recorded label."""
+    marker=edge['motion']
+    if marker['status']!='recorded_motion_candidate':
+        return marker['status']
+    same_clock=native.get((row['round'],row['source']))
+    if not same_clock or any(p.get(k) is None for source in (row,same_clock)
+                             for p in source['players'] for k in MOTION_BINDING):
+        return 'native_decision_unknown'
+    if any(p[k]!=q[k] for p,q in zip(row['players'],same_clock['players']) for k in MOTION_BINDING):
+        return 'native_decision_conflict'
+    digital=row['decision'].get('digital_mask')
+    if edge['delivery']=='disagreement' or digital is not None and digital!={130:66,256:128}[edge['mask']]:
+        return 'delivery_conflict'
+    if edge['status']!='observed_start':
+        return 'native_start_unconfirmed'
+    at=native[(edge['round'],edge['start'])]['players'][side-1]
+    before=native[(edge['round'],edge['start']-1)]['players'][side-1]
+    if not audit.integer(before.get('input_absolute')) or not audit.integer(at.get('input_absolute')):
+        return 'native_start_unconfirmed'
+    if at.get('action_frame')!=0 or before.get('input_absolute')==at.get('input_absolute'):
+        return 'native_start_conflict'
+    return 'native_start_observed'
 
 
 def delivery(row):
@@ -63,7 +167,8 @@ def edges(frames, samples, side, offset):
         if prev == mask:
             continue
         player, opponent = row['players'][me], row['players'][1-me]
-        tech = (mask == 144 and type(player['facing_right']) is bool
+        motion = motion_marker(row, side)
+        tech = (motion is None and mask == 144 and type(player['facing_right']) is bool
                 and opponent.get('facing_right') is (not player['facing_right'])
                 and decision.get('profile_id') == TECH[player['facing_right']]
                 and player['action_id'] == 721 and opponent['action_id'] == 720
@@ -73,6 +178,8 @@ def edges(frames, samples, side, offset):
                    profile_id=decision.get('profile_id'), previous_decision_known=prev is not None,
                    own_action=player['action_id'], opponent_action=opponent['action_id'],
                    opponent_frame=opponent['action_frame'], status='unknown')
+        if motion is not None:
+            out['motion'] = motion
         if tech:
             second = decisions.get((round_no, t+1), {})
             follow = second.get('decision') or {}
@@ -85,8 +192,11 @@ def edges(frames, samples, side, offset):
         if not at or expected is None:
             continue
         a = at['players'][me]
-        out.update(readback_source=t+offset, input_matched=a['input_absolute'] == expected,
+        absolute = a.get('input_absolute')
+        out.update(readback_source=t+offset, input_matched=absolute == expected if audit.integer(absolute) else None,
                    observed=a['action_id'], observed_frame=a['action_frame'])
+        if not audit.integer(absolute):
+            continue
         if not out['input_matched']:
             out['status'] = 'input_mismatch'
             continue
@@ -134,6 +244,9 @@ def edges(frames, samples, side, offset):
         after = native.get((round_no, t+12))
         if after:
             out['hp_change_12'] = [after['players'][i]['hp'] - row['players'][i]['hp'] for i in (me,1-me)]
+    for edge in rows:
+        if 'motion' in edge:
+            edge['motion_chain']=motion_chain_status(edge,decisions[(edge['round'],edge['source'])],native,side)
     return rows
 
 
@@ -154,11 +267,26 @@ def run(root):
         if sources != item['sources'] or missing or identity != item['identity']:
             raise ValueError('capture changed during analysis')
         rows = edges(data['frames'], data['samples'], identity['side'], offsets[0])
+        motion_rows = []
+        edge_locations = {(r['round'],r['source']) for r in rows}
+        for sample in data['samples']:
+            motion = motion_marker(sample,identity['side'])
+            if motion is not None:
+                motion_rows.append(dict(round=sample['round'],source=sample['source'],
+                                        attack_edge=(sample['round'],sample['source']) in edge_locations,
+                                        **motion))
         record.update(delivery=dict(Counter(delivery(s) for s in data['samples'])),
-                      offset=offsets[0], counts=dict(Counter(r['status'] for r in rows)), edges=rows)
+                      offset=offsets[0], counts=dict(Counter(r['status'] for r in rows)),
+                      motion_decisions=motion_rows,
+                      motion_edges=dict(Counter(r['motion']['status'] for r in rows if 'motion' in r)),
+                      motion_chains=dict(Counter(r['motion_chain'] for r in rows if 'motion_chain' in r)),
+                      motion_start_counts=dict(Counter(r['motion']['motion_id'] for r in rows
+                          if r.get('motion_chain')=='native_start_observed')),
+                      edges=rows)
     return dict(build=audit.BUILD, captures=result, rejected=report['rejected'],
                 scope='Modern Ingrid only. Normal and anti-air starts checked on input readback, '
                       'super observed up to 20 frames. HP changes may include other actions. '
+                      'Motion labels distinguish observed candidate decisions from profile IDs and native starts. '
                       'No hit, combo, or causal claim.')
 
 

@@ -1,6 +1,7 @@
 import unittest
+from copy import deepcopy
 
-from tools.match_execution import delivery, edges
+from tools.match_execution import delivery, edges, motion_marker, MOTION
 
 
 def trace(keys, native, starts):
@@ -15,7 +16,75 @@ def trace(keys, native, starts):
     return frames, samples
 
 
+def motion_sample(row, marker='ken-walk-fwd', right=True):
+    mask, command, own, other, distances = MOTION[marker]
+    d=dict(relative_mask=mask,command=command,topic='spacing',reason='measured candidate',motion_id=marker)
+    fields=('action_id','state_name','action_frame','input_relative')
+    for player, pose, cid, style, facing, x in zip(row['players'],(own,other),(32,10),('modern','classic'),
+                                                   (right,not right),(0,distances[0]*(1 if right else -1))):
+        player.update(zip(fields,pose))
+        player.update(character=cid,style=style,facing_right=facing,x=x,y=0,hitstop=0,hitstun=0,blockstun=0)
+    row.update(decision=d,frame=row['source']+100,context=dict(mode=3,side=1,cpu_level=7,network_battle=False),
+               objects=dict(known=True,count=0))
+    row['hud']=dict(d,frame=row['frame'],age=0,right=right)
+    return row
+
+
 class ExecutionTests(unittest.TestCase):
+    def test_motion_markers_are_bound_to_decision_and_hud_and_independent_of_start(self):
+        frames,samples=trace({1:130},{4:130},{4:(640,'ATCK')})
+        r=motion_sample(samples[1])
+        edge=edges(frames,samples,1,3)[0]
+        self.assertEqual('observed_start',edge['status'])
+        self.assertEqual('recorded_motion_candidate',edge['motion']['status'])
+        self.assertEqual('native_start_observed',edge['motion_chain'])
+        for marker in MOTION:
+            for right in (True,False):
+                self.assertEqual('recorded_motion_candidate',motion_marker(motion_sample(deepcopy(r),marker,right),1)['status'])
+        for target, field, value, expected in (
+                ('decision','motion_id','unknown','motion_unresolved'),
+                ('decision','motion_id','ken-walk-back','motion_conflict'),
+                ('decision','relative_mask',256,'motion_conflict'),
+                ('decision','command','弱','motion_conflict'),
+                ('decision','profile_id','p','motion_conflict'),
+                ('hud','motion_id','ken-walk-heavy','motion_conflict'),
+                ('hud','age',1,'motion_conflict'),
+                ('hud','right',False,'motion_conflict'),
+                ('hud','frame',None,'motion_hud_unknown')):
+            altered=deepcopy(r)
+            altered[target][field]=value
+            self.assertEqual(expected,motion_marker(altered,1)['status'])
+        for value in (2,0,-MOTION['ken-walk-fwd'][4][0]):
+            altered=deepcopy(r)
+            altered['players'][1]['x']=value
+            self.assertEqual('motion_conflict',motion_marker(altered,1)['status'])
+        absent=dict(r,hud=None)
+        self.assertEqual('motion_hud_unknown',motion_marker(absent,1)['status'])
+        self.assertEqual('motion_conflict',motion_marker(dict(r,decision={}),1)['status'])
+        bad_native=deepcopy(frames)
+        bad_native[1]['players'][1]['hitstop']=10
+        self.assertEqual('native_decision_conflict',edges(bad_native,samples,1,3)[0]['motion_chain'])
+        bad_native=deepcopy(frames)
+        bad_native[4]['players'][0]['action_frame']=5
+        self.assertEqual('native_start_conflict',edges(bad_native,samples,1,3)[0]['motion_chain'])
+        bad_native=deepcopy(frames)
+        bad_native[3]['players'][0]['input_absolute']=130
+        self.assertEqual('native_start_conflict',edges(bad_native,samples,1,3)[0]['motion_chain'])
+        del bad_native[3]['players'][0]['input_absolute']
+        self.assertEqual('native_start_unconfirmed',edges(bad_native,samples,1,3)[0]['motion_chain'])
+        del bad_native[4]['players'][0]['input_absolute']
+        unknown=edges(bad_native,samples,1,3)[0]
+        self.assertIsNone(unknown['input_matched'])
+        self.assertEqual('native_start_unconfirmed',unknown['motion_chain'])
+        r['decision']['digital_mask']=128
+        self.assertEqual('delivery_conflict',edges(frames,samples,1,3)[0]['motion_chain'])
+        r['decision']['digital_mask']=66
+        self.assertEqual('native_start_observed',edges(frames,samples,1,3)[0]['motion_chain'])
+        r['decision']['motion_id']='unknown'
+        edge=edges(frames,samples,1,3)[0]
+        self.assertEqual('observed_start',edge['status'])
+        self.assertEqual('motion_unresolved',edge['motion']['status'])
+
     def test_buffered_super_repress_is_not_double_counted(self):
         data = trace({1:288, 2:288, 4:288, 5:288}, {4:288, 5:288, 7:288, 8:288}, {9:(1201,'SUPER')})
         rows = edges(*data, 1, 3)

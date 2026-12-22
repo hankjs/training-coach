@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import cpu_match_audit as audit
 from .archive_io import digest, encode, save
-from .match_execution import TECH, delivery
+from .match_execution import TECH, delivery, hud_comparison, motion_marker
 
 PROFILE_FILE = 'data/FootworkCoach/lesson_profiles.json'
 
@@ -87,7 +87,10 @@ def summarize(samples, side, profiles):
         states[state] += 1
         d = s.get('decision') or {}
         pid = d.get('profile_id')
-        if not d:
+        motion = motion_marker(s,side)
+        if motion is not None:
+            origin = motion['status']
+        elif not d:
             origin = 'no_decision'
         elif not pid:
             origin = 'no_profile_id'
@@ -98,14 +101,14 @@ def summarize(samples, side, profiles):
         else:
             origin = 'unresolved'
         origins[origin] += 1
-        display = s.get('hud')
-        fields = ('topic','command','reason','profile_id')
-        hud['unknown' if not display or not d else 'same' if all(display.get(k)==d.get(k) for k in fields)
-            else 'different'] += 1
-        if pid or s.get('point'):
-            events.append(dict(round=s['round'], source=s['source'], origin=origin, profile_id=pid,
-                               condition=state, delivery=delivery(s), command=d.get('command'),
-                               point_reason=(s.get('point') or {}).get('reason')))
+        hud[hud_comparison(s)] += 1
+        if pid or s.get('point') or motion is not None:
+            event=dict(round=s['round'], source=s['source'], origin=origin, profile_id=pid,
+                       condition=state, delivery=delivery(s), command=d.get('command'),
+                       point_reason=(s.get('point') or {}).get('reason'))
+            if motion is not None:
+                event['motion']=motion
+            events.append(event)
         # Collapse consecutive observations to avoid treating a long idle as repeated opportunities.
         if free(me) and free(other):
             group = groups.setdefault(key, dict(pair=key, frames=0, runs=0, examples=[]))
@@ -153,7 +156,9 @@ def run(root, profile_path):
     return dict(build=audit.BUILD, profile_sha256=digest(raw), captures=captures, rejected=report['rejected'],
                 scope='Action/state and distance are necessary, not sufficient. Runs count consecutive neutral '
                       'observations, not attempts. HUD fields describe the display buffer, not rendered pixels. '
-                      'Selection counts include continuation frames. Use match_execution for action starts.')
+                      'Selection counts include continuation frames. Recorded motion candidates are a distinct '
+                      'label with matching decision and display fields, not verified profiles. '
+                      'Use match_execution for action starts.')
 
 
 if __name__=='__main__':

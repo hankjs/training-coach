@@ -128,6 +128,7 @@ def trace(frames, start_index, side, round_ends):
 def intervals(frames, samples, edges, side, round_ends=()):
     positions={(row['round'],row['source']):i for i,row in enumerate(frames)}
     decisions={(row['round'],row['source']):row for row in samples}
+    native_map={(r['round'],r['source']):r for r in frames}
     audit.require(len(positions)==len(frames) and len(decisions)==len(samples), 'ambiguous native or decision clock')
     audit.require(list(positions)==sorted(positions), 'native frames are out of order')
     groups=defaultdict(list)
@@ -159,11 +160,18 @@ def intervals(frames, samples, edges, side, round_ends=()):
                           and edge['source']<=edge['readback_source']<=source
                           and expected is not None and audit.integer(observed) and expected==observed,
                           'execution chain readback differs')
-            bound.append(dict(execution=edge, decision_location=audit.location(decision),
+            motion=execution.motion_marker(decision,side)
+            audit.require(edge.get('motion')==motion, 'execution motion marker differs')
+            link=dict(execution=edge, decision_location=audit.location(decision),
                               decision=decision['decision'], decision_players=compact(decision)['players'],
                               decision_context=decision.get('context'), ingress=decision.get('ingress'),
                               native_at_decision=compact(native_at_decision),
-                              native_readback=compact(native)))
+                              native_readback=compact(native))
+            if motion is not None:
+                chain_status=execution.motion_chain_status(edge,decision,native_map,side)
+                audit.require(edge.get('motion_chain')==chain_status,'execution motion chain differs')
+                link.update(motion=motion,hud=decision.get('hud'),motion_chain=chain_status)
+            bound.append(link)
         results.append(dict(round=round_no, action_id=own['action_id'], state_name=own['state_name'],
                             linked_decisions=bound, **trace(frames,index,side,round_ends)))
     return results
@@ -172,9 +180,20 @@ def intervals(frames, samples, edges, side, round_ends=()):
 def summarize(chains):
     targets, exits, first, later, endings = Counter(),Counter(),Counter(),Counter(),Counter()
     hp_loss,hp_gain,exit_loss,exit_gain=Counter(),Counter(),Counter(),Counter()
+    motion_links,motion_chains,motion_intervals,motion_contacts,motion_exits=Counter(),Counter(),Counter(),Counter(),Counter()
     intervals_with_contact=0
     for chain in chains:
         endings[chain['termination']['reason']]+=1
+        markers=[link.get('motion') for link in chain['linked_decisions']]
+        motion_links.update(m['status'] for m in markers if m is not None)
+        motion_chains.update(link['motion_chain'] for link in chain['linked_decisions'] if 'motion_chain' in link)
+        candidate_ids={m['motion_id'] for m in markers if m and m['status']=='recorded_motion_candidate'}
+        # A shared start with ambiguous or incompatible labels remains an
+        # ordinary observed action interval.
+        motion_id=None
+        if len(candidate_ids)==1 and all(link.get('motion_chain')=='native_start_observed' for link in chain['linked_decisions']):
+            motion_id=next(iter(candidate_ids))
+            motion_intervals[motion_id]+=1
         has_contact=False
         for event in chain['observations']:
             loss=event['hp_loss']
@@ -185,6 +204,8 @@ def summarize(chains):
             has_contact=True
             key=f"{event['target_side']}:{event['kind']}"
             targets[key]+=1
+            if motion_id is not None:
+                motion_contacts[f'{motion_id}:{key}']+=1
             (first if event['contact_ordinal']==1 else later)[key]+=1
         intervals_with_contact+=has_contact
         for event in chain['termination']['exit_observations']:
@@ -192,11 +213,17 @@ def summarize(chains):
             if loss is not None and loss!=0:
                 (exit_loss if loss>0 else exit_gain)[event['target_side']]+=abs(loss)
             if event['kind'] is not None:
-                exits[f"{event['target_side']}:{event['kind']}"]+=1
+                key=f"{event['target_side']}:{event['kind']}"
+                exits[key]+=1
+                if motion_id is not None:
+                    motion_exits[f'{motion_id}:{key}']+=1
     return dict(action_intervals=len(chains), linked_starts=sum(len(chain['linked_decisions']) for chain in chains),
                 intervals_with_contact=intervals_with_contact, interval_frames=sum(chain['frames_checked'] for chain in chains),
                 target_contacts=dict(targets), first_target_contacts=dict(first), later_target_contacts=dict(later),
                 ending_reasons=dict(endings), exit_target_contacts=dict(exits),
+                motion_linked_decisions=dict(motion_links), motion_chains=dict(motion_chains),
+                motion_candidate_intervals=dict(motion_intervals),
+                motion_candidate_target_contacts=dict(motion_contacts),motion_candidate_exit_target_contacts=dict(motion_exits),
                 observed_interval_hp_loss=dict(hp_loss),observed_interval_hp_gain=dict(hp_gain),
                 observed_exit_hp_loss=dict(exit_loss),observed_exit_hp_gain=dict(exit_gain))
 
@@ -227,6 +254,7 @@ def run(root):
                 summary=summarize(all_chains),scope='Contacts classified from both targets\' successive native HP and stun observations using the Lua contact rule. '
                 'Action intervals include the first native start frame through the last unchanged action/state/frame sequence. '
                 'The first changed frame is a separate exit observation; contacts there may also appear as a subsequent interval start. '
+                'Motion candidate counts describe intervals with an unambiguous recorded decision and HUD marker. '
                 'Counts label the target of the observation; attack origin, cause, cancel success and combo success remain unresolved.')
 
 

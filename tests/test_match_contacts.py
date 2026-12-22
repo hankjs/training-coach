@@ -1,6 +1,8 @@
 import unittest
 
 from tools.match_contacts import classify, intervals, summarize, trace
+from tools.match_execution import edges as execution_edges
+from tests.test_match_execution import motion_sample
 
 
 def player(action=1, action_frame=0, state='FOOTWORK', **kwargs):
@@ -104,6 +106,24 @@ class MatchContactsTests(unittest.TestCase):
         self.assertEqual(chain['observations'][0]['hp_loss'],-100)
         self.assertEqual(summarize([chain])['intervals_with_contact'],0)
         self.assertEqual(summarize([chain])['observed_interval_hp_gain'],{1:100})
+
+    def test_motion_candidate_survives_native_start_and_contact_without_promoting_conflicting_label(self):
+        frames=[row(9),row(10),row(11),row(12),row(13,player(640,0,'ATCK',input_absolute=130)),
+                row(14,player(640,1,'ATCK'),player(hitstun=14,hp=9500))]
+        samples=[dict(frames[0],decision=dict(relative_mask=10)),motion_sample(dict(frames[1]))]
+        links=execution_edges(frames,samples,1,3)
+        chains=intervals(frames,samples,links,1)
+        self.assertEqual('recorded_motion_candidate',chains[0]['linked_decisions'][0]['motion']['status'])
+        self.assertEqual('ken-walk-fwd',chains[0]['linked_decisions'][0]['hud']['motion_id'])
+        self.assertEqual({'ken-walk-fwd':1},summarize(chains)['motion_candidate_intervals'])
+        self.assertEqual({'ken-walk-fwd:2:hit':1},summarize(chains)['motion_candidate_target_contacts'])
+        samples[1]['hud']['motion_id']='ken-walk-back'
+        with self.assertRaisesRegex(ValueError,'motion marker differs'):
+            intervals(frames,samples,links,1)
+        chains=intervals(frames,samples,execution_edges(frames,samples,1,3),1)
+        self.assertEqual({'motion_conflict':1},summarize(chains)['motion_linked_decisions'])
+        self.assertEqual({},summarize(chains)['motion_candidate_target_contacts'])
+        self.assertEqual({'2:hit':1},summarize(chains)['target_contacts'])
 
 
 if __name__=='__main__':

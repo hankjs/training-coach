@@ -2,6 +2,7 @@ import unittest
 from tools.archive_io import digest, encode
 from tools.match_coverage import bound_profiles, summarize, PROFILE_FILE, TECH
 from tools.cpu_match_audit import BUILD
+from tests.test_match_execution import motion_sample
 
 
 def sample(t):
@@ -64,6 +65,20 @@ class CoverageTests(unittest.TestCase):
         s=sample(1)
         s['players'][0]['style']='modern'
         self.assertEqual({'no_action_state_pair':1},summarize([s],2,{'p':self.p})['conditions'])
+
+    def test_motion_is_distinct_from_profile_selection_and_hud_conflicts_are_retained(self):
+        rows=[motion_sample(sample(t)) for t in range(5)]
+        rows[1]['decision']['profile_id']='p'
+        rows[1]['hud']['profile_id']='p'
+        rows[2]['decision']['motion_id']='unrecognised'
+        rows[3]['hud']=None
+        del rows[4]['decision']['motion_id']
+        r=summarize(rows,1,{'p':self.p})
+        self.assertEqual(dict(recorded_motion_candidate=1,motion_conflict=2,motion_unresolved=1,motion_hud_unknown=1),
+                         r['selections'])
+        self.assertEqual({'same':2,'different':2,'unknown':1},r['hud_fields'])
+        self.assertEqual(list(range(5)),[e['source'] for e in r['events']])
+        self.assertEqual('ken-walk-fwd',r['events'][0]['motion']['motion_id'])
 
     def test_each_chunk_must_agree_with_receipt(self):
         from tools.match_coverage import check_chunks
