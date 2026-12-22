@@ -8,7 +8,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 
-from .archive_io import digest, encode
+from .archive_io import digest, encode, save
 from .motion_index import fixed, normal_blocks, relative_boxes, samples
 from .special_trials import validate as validate_special
 
@@ -281,7 +281,7 @@ def run(root):
     # The archive can reside on slower external storage. SQLite backup
     # obtains a consistent snapshot for local queries, including any WAL,
     # and the temporary file is removed when this read-only job ends.
-    with tempfile.TemporaryDirectory(prefix='normal-control-') as directory:
+    with tempfile.TemporaryDirectory(dir=root, prefix='.normal-control-') as directory:
         path = Path(directory)/'motion.sqlite3'
         source = sqlite3.connect((root/meta['file']).as_uri()+'?mode=ro', uri=True)
         destination = sqlite3.connect(path)
@@ -300,4 +300,11 @@ def run(root):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root', type=Path)
-    print(json.dumps(run(parser.parse_args().root), ensure_ascii=False, indent=2))
+    parser.add_argument('--save', action='store_true', help='Write derived/normal-control-evidence.json')
+    args = parser.parse_args()
+    result = run(args.root)
+    if args.save:
+        save(args.root/'derived/normal-control-evidence.json', encode(result).encode())
+        print(len(result), 'observed normal command pairs')
+    else:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
