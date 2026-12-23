@@ -119,10 +119,10 @@ end)
 test('normal recovery requires matching separation evidence for a whiff attempt',function()
     local s=snap(1,1.5)
     s.objects={known=true,count=0}
-    local o=s.players[2];o.state_name='ATCK';o.action_id=604;o.action_frame=20;o.action_total=40
+    local o=s.players[2];o.state_name='ATCK';o.action_id=606;o.action_frame=14;o.action_total=31
     local b={battle_instance=s.battle_instance,segment_key=s.segment_key,round=s.round,
         mode=0,build=s.build_label,frame=s.frame,own_character=32,own_style='modern',opponent_character=10,
-        opponent_style='classic',opponent_action=604,opponent_action_frame=20}
+        opponent_style='classic',opponent_action=606,opponent_action_frame=14}
     local point={side=1,topic='whiff',frame=s.frame,_binding=b,options={}}
     local function check(mask)eq(Policy.new():decide(s,1,nil,point).relative_mask,mask)end
     check(10)
@@ -130,6 +130,8 @@ test('normal recovery requires matching separation evidence for a whiff attempt'
     check(130);point.geometry.overlap=true;check(10)
     point.geometry.overlap=false;b.frame=2;check(10)
     b.frame=1;s.objects.count=1;check(10)
+    s.objects.count=0;o.action_id=604;o.action_frame=20;o.action_total=40
+    b.opponent_action=604;b.opponent_action_frame=20;check(10)
 end)
 test('a second move cannot supersede an in-flight modern attack',function()
     local p=Policy.new()

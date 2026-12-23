@@ -50,6 +50,19 @@ end
 -- The target's future position, hurt shape and the real input delay can differ.
 -- Frequency only resolves ties between already reachable, equally fast normals.
 -- Drop stale priors when training mappings are regenerated for another build.
+function M.reachable(row,me,other,window)
+    if row.crouch~=(me.state_name=='SIT' or me.state_name=='DUCK_WALK') then return end
+    local modern=me.style=='modern'
+    local native=modern and row[6]
+    if modern and not native then return end
+    local startup=native and native[2] or row[3]
+    if startup>window then return end
+    for _,box in ipairs(native and native[3] or row[5])do
+        for _,hurt in ipairs(other.boxes.hurt)do
+            if overlaps(box,hurt,me)then return startup end
+        end
+    end
+end
 function M.select(rows,me,other,window,scene)
     local gap=M.gap(me,other)
     if not gap then return nil end

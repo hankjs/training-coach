@@ -133,11 +133,11 @@ check('real observed hitstun and whiff separation provide only candidate respons
     local b=s.players[2];b.state_name='DAMAGE';b.hitstun=3
     eq(Policy.new():decide(s,1,{pressure=true}).relative_mask,10)
     b.hitstun=14;assert(mapped(10,'classic',Policy.new():decide(s,1,{pressure=true}).relative_mask))
-    b.hitstun=0;b.state_name='ATCK';b.action_id=600;b.action_frame=20;b.action_total=40
+    b.hitstun=0;b.state_name='ATCK';b.action_id=609;b.action_frame=20;b.action_total=35
     local point={side=1,frame=1,topic='whiff',options={},geometry={basis='all_source_active_frames_observed',
         overlap=false,contact_observed=false,active_samples=4},_binding={frame=1,battle_instance=1,
         segment_key='roster:1',round=1,mode=3,build=Data.build,own_character=10,own_style='classic',
-        opponent_character=32,opponent_style='classic',opponent_action=600,opponent_action_frame=20}}
+        opponent_character=32,opponent_style='classic',opponent_action=609,opponent_action_frame=20}}
     local r=Policy.new():decide(s,1,{whiff=true},point);eq(r.topic,'whiff');eq(r.profile_id,nil)
     point.geometry.overlap=true;eq(Policy.new():decide(s,1,{whiff=true},point).relative_mask,10)
     point.geometry.overlap=false;point.frame=2;eq(Policy.new():decide(s,1,{whiff=true},point).relative_mask,10)

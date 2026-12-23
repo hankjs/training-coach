@@ -5,6 +5,7 @@ local Contact=require('FootworkCoach/contact')
 local Executor=require('FootworkCoach/executor')
 local Commands=require('FootworkCoach/lesson_commands')
 local Normals=require('FootworkCoach/match_normals')
+local Chain=require('FootworkCoach/match_chain')
 local M={};local P={};P.__index=P
 local build='steam-build:26450656'
 
@@ -34,7 +35,7 @@ function P:reset()
     self.frame=nil;self.me=nil;self.other=nil;self.binding=nil;self.cached=nil;self.sequence=nil
     self.last_attack=nil;self.hit_frame=nil;self.last_shot=nil;self.last_retreat=nil;self.last_guard=nil
     self.last_impact=nil;self.last_cancel=nil;self.contact=nil;self.guard_until=nil;self.retreat_until=nil
-    self.heavy_start=nil;self.pending=nil;self.forward_pending=nil;self.queued_mask=nil
+    self.chain=nil;self.heavy_start=nil;self.pending=nil;self.forward_pending=nil;self.queued_mask=nil
 end
 function P:next_step(me,topics)
     local q=self.sequence
@@ -61,6 +62,7 @@ function P:start(plan,topic,command,reason,me,topics,profile_id)
     local total=0
     for _,step in ipairs(plan.steps)do total=total+step.frames end
     if total>120 then return nil end
+    self.chain=nil
     self.sequence={plan=plan,index=1,elapsed=0,topic=topic,command=command,reason=reason,facing=me.facing_right,
         profile_id=profile_id,cancel=not Observer.free(me)}
     self.last_attack=self.frame;self.contact=nil;self.hit_frame=nil
@@ -199,7 +201,7 @@ function P:roster_normal(s,side,topics,point,me,other,rows,descending,incoming)
         if enabled(topics,'whiff') and point_matches(s,side,point,me,other) and point.topic=='whiff'
             and geometry and geometry.basis=='all_source_active_frames_observed' and geometry.overlap==false
             and geometry.contact_observed==false and U.finite(geometry.active_samples) and geometry.active_samples>0 then
-            command=Normals.select(rows,me,other,remaining(other)-3)
+            command=Normals.select(rows,me,other,Chain.window(other,'whiff',remaining(other)-3))
             topic,reason='whiff','有效帧已观察分离，普通技截收招候选'
         end
     elseif Observer.free(other)then
@@ -218,7 +220,12 @@ function P:roster_normal(s,side,topics,point,me,other,rows,descending,incoming)
     if ranked then reason=reason..'，同速按排位样本排序' end
     local first=self:start({steps={{relative_mask=command[1],frames=2},{relative_mask=0,frames=1}}},
         topic,command[2],reason,me,topics)
-    if first then self.sequence.normal=true end
+    if first then
+        self.sequence.normal=true
+        if not incoming and not airborne and other.hitstun==0 and enabled(topics,'confirm') then
+            self.chain=Chain.attach(me,command[1],topic,s.frame,topics)
+        end
+    end
     return first
 end
 function P:choose(s,side,topics,point,me,other,old_me,old_other)
@@ -259,7 +266,7 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
             'pressure','弱 + 中','肯普通投已抓住，按实测时机拆投',me,topics,source)
     end
     if received=='hit'or me.hitstun~=0 or me.blockstun~=0 or not faced then
-        self.pending=nil;self.sequence=nil;self.hit_frame=nil;return guard('受击、防御硬直或转向，保持防守',airborne)
+        self.chain=nil;self.pending=nil;self.sequence=nil;self.hit_frame=nil;return guard('受击、防御硬直或转向，保持防守',airborne)
     end
     local pending=self.pending
     if pending and (not ready or pending.right~=me.facing_right or pending.style~=me.style
@@ -268,6 +275,14 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
         self.contact=Contact.merge(self.contact,contact)
         if contact=='hit'then self.hit_frame=s.frame elseif contact~='hit'then self.hit_frame=nil end
     end
+    if self.chain then
+        local follow=Chain.tick(self,s,me,other,old_other,contact,topics)
+        if follow then return follow end
+    end
+    if self.sequence and self.sequence.chain and not Chain.valid_step(self.sequence.chain,me,other,topics,s) then
+        self.sequence=nil
+        return guard('连段条件变化，停止续招',airborne)
+    end
     -- A verified cancel can begin during hitstop, at the exact sampled frame.
     if point and point.cancel_source and not self.sequence then
         local exact=self:verified(s,side,topics,point,me,other)
@@ -275,7 +290,7 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
     end
     if self.sequence and self.sequence.normal and self.sequence.index==1
         and (not normal_scene(s,me,other) or not Normals.gap(me,other))then
-        self.sequence=nil
+        self.sequence=nil;self.chain=nil
         return guard('当前场面证据不足，保持防守',airborne)
     end
     local step=self:next_step(me,topics)
@@ -287,7 +302,8 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
         and self.hit_frame and self.hit_frame>=self.heavy_start and self.contact=='hit'
         and U.finite(other.hitstun)and other.hitstun>0 and U.finite(me.super)and me.super>=10000
         and enabled(topics,'confirm')and enabled(topics,'resource')
-        and (me.super>=20000 or U.finite(other.hp)and other.hp<=1600
+        and U.finite(other.hp) and other.hp>0
+        and (me.super>=20000 or other.hp<=1520
             or U.finite(me.hp)and me.hp<=2500)then
         return self:start({steps={{relative_mask=modern.super[1],frames=2},{relative_mask=0,frames=1}}},
             'confirm',modern.super[2],'站重击已观察到命中，按资源条件尝试取消',me,topics)
@@ -311,6 +327,29 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
     if self.pending then return guard('等待上次出招读回',airborne)end
     local exact=self:verified(s,side,topics,point,me,other)
     if exact then return exact end
+    -- Require the same attack at guard release, or a complete observed miss.
+    -- Subtract the input allowance before comparing the first active frames.
+    if incoming and not airborne and other.hitstun==0 and normal_scene(s,me,other)
+        and enabled(topics,'confirm') and other.state_name=='ATCK' then
+        local topic
+        local geometry=point and point.geometry
+        if enabled(topics,'punish') and old_me and U.finite(old_me.blockstun) and old_me.blockstun>0
+            and old_other and old_other.action_id==other.action_id and other.action_id~=715
+            and U.finite(old_other.action_frame) and U.finite(other.action_frame)
+            and old_other.action_frame<other.action_frame and other.boxes and other.boxes.complete
+            and other.boxes.errors==0 and type(other.boxes.strike)=='table' and #other.boxes.strike==0 then
+            topic='punish'
+        elseif enabled(topics,'whiff') and point_matches(s,side,point,me,other) and point.topic=='whiff'
+            and geometry and geometry.basis=='all_source_active_frames_observed'
+            and geometry.overlap==false and geometry.contact_observed==false
+            and U.finite(geometry.active_samples) and geometry.active_samples>0 then
+            topic='whiff'
+        end
+        if topic then
+            local q=Chain.pick(me,other,Chain.window(other,topic),topics,calibrated(s,side,me,other))
+            if q then return Chain.begin(self,q,s,me,topics,topic) end
+        end
+    end
     local normals=Normals.rows(me,s.build_label)
     if normals then return self:roster_normal(s,side,topics,point,me,other,normals,descending,incoming) end
     local drive=me.drive
@@ -342,7 +381,7 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
     -- deliberately an attempt, because total animation is not recovery proof.
     local just_blocked=old_me and U.finite(old_me.blockstun)and old_me.blockstun>0
     if incoming and d<=2.5 then
-        if d<=1.25 and just_blocked and remaining(other)>=8 and enabled(topics,'punish')then
+        if d<=1.25 and just_blocked and Chain.window(other,'punish',remaining(other)-3)>=5 and enabled(topics,'punish')then
             -- CPU capture 1797934356373 R1 2603. Catch starts at T+2,
             -- before the measured modern response at T+3.
             if calibrated(s,side,me,other) and other.action_id==715 and other.state_name=='ATCK'
@@ -356,7 +395,7 @@ function P:choose(s,side,topics,point,me,other,old_me,old_other)
         -- Ken 982 is still approaching at frame 18. Animation length alone
         -- cannot establish that an attack has already missed.
         local geometry=point and point.geometry
-        if other.state_name=='ATCK' and d<=1.65 and remaining(other)>=16
+        if other.state_name=='ATCK' and d<=1.65 and Chain.window(other,'whiff',remaining(other)-3)>=13
             and enabled(topics,'whiff') and point_matches(s,side,point,me,other)
             and point.topic=='whiff' and geometry and geometry.basis=='all_source_active_frames_observed'
             and geometry.overlap==false and geometry.contact_observed==false
