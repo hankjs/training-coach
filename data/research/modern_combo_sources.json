@@ -1,0 +1,14 @@
+[
+  {"character":"Luke","ids":[603,677,678,679],"classic":"MP >MP >MP >MP","modern":"中 >中 >中 >中","scope":"full","note":"Snapback 四段，站中起手","url":"https://sorehododemonai-gamer-a.hatenablog.com/entry/2023/09/29/203309"},
+  {"character":"Luke","ids":[603,683,684,685],"classic":"MP >MP >MP >MP","modern":"中 >中 >中 >中","scope":"full","note":"Snapback 四段，另一组动作号，保留独立计数","url":"https://sorehododemonai-gamer-a.hatenablog.com/entry/2023/09/29/203309"},
+  {"character":"Ken","ids":[634,921,926],"classic":"2MK 236MK >6HK","modern":"2中 236中 >6强","scope":"segment","note":"近身或版边，攻略后接 SA3","url":"https://sf6-genten.com/article/ken-modern-combo-list-sukoreru"},
+  {"character":"Ken","ids":[634,921,924],"classic":"2MK 236MK >6LK","modern":"2中 236中 >6弱","scope":"segment","note":"攻略后接 SA3","url":"https://sf6-genten.com/article/ken-modern-combo-list-sukoreru"},
+  {"character":"Ken","ids":[626,922],"classic":"2HP 236HK","modern":"2强 236强","scope":"segment","note":"攻略另接强派生及后续，保留版边条件","url":"https://sf6-genten.com/article/ken-modern-combo-list-sukoreru"},
+  {"character":"Juri","ids":[609,989],"classic":"LK 623HP","modern":"弱 623强","scope":"segment","note":"蹲轻和站轻之后的收尾两招","url":"https://goziline.com/archives/53597"},
+  {"character":"Elena","ids":[611,912],"classic":"LK 623HK","modern":"弱 623强","scope":"segment","note":"攻略由蹲轻确认，取最后两招","url":"https://note.com/oruta_oruta/n/nd28d3d9ebc73"},
+  {"character":"Sagat","ids":[633,955],"classic":"2HP 214HK","modern":"2强 214强","scope":"segment","note":"确反命中，后有强派生","url":"https://www.sukoreru.com/sf6-modern-sagat"},
+  {"character":"Marisa","ids":[604,605],"classic":"MP >MP","modern":"AUTO中 >中","scope":"full","note":"辅助中两次，Medium Two Hitter","url":"https://kamigame.jp/streetfighter6/page/339853809486417490.html"},
+  {"character":"Juri","ids":[618,620,620,989],"classic":"2LP 2LP 2LP 623HP","modern":"2弱 2弱 2弱 623强","scope":"full","note":"三次蹲轻拳接强天穿轮，选择手动输入分支","url":"https://sorehododemonai-gamer-a.hatenablog.com/entry/2023/11/12/173420"},
+  {"character":"Alex","ids":[612,900],"classic":"LK 236LP","modern":"AUTO弱 236弱","scope":"full","note":"攻略为辅助轻连段，现代字段为对应动作的独立输入，不表示辅助连按时序","url":"https://kamigame.jp/streetfighter6/page/414081335993306677.html"},
+  {"character":"Terry","ids":[635,670,933],"classic":"2MK >2HK 214HP","modern":"2中 >2中 214强","scope":"segment","note":"攻略在防住斗气反击后先出辅助中，以下为收尾","url":"https://sf6-genten.com/article/terry-modern-combo-assist-and-situations-shirabaikuromu"}
+]

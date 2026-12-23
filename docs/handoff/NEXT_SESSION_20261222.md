@@ -2,6 +2,12 @@
 
 交接基线为 2026-12-22 15:16，代码与记录截至 51293a1。当前进度以执行核对为准。上轮 Deck 采集、回传和排位下载已经结束，临时 QA 已撤，临时防休眠已停。旧日志里的“运行中”已失效。
 
+## 2026-12-23 两种操作的连段对照
+
+- [x] 457 盘排位中 1,090 次完整动作序列通过时间轴和扣血过滤。按角色及有序动作号匹配两种操作排位、官网同名目标连段或人工核对的现代攻略。15 人共 23 条通用，另 5 条仅片段。通用只说明动作相同，保留反击、位置、资源等条件。来源及计数见 data/research/shared_combos.json。自动输入的 97 条候选及原参数保持不变，shared_routes 仅供查询。未验证实机。
+- [x] 更新官网双表用 python3 -m tools.shared_combos "$D/official-frames.csv"（D 为 d5/official-fetch/derived）。现代攻略按 data/research/modern_combo_sources.json 人工增补。再用 python3 -m tools.compile_ranked_chains ../coach-evidence/26450656/ranked --report data/research/shared_combos.json 同时生成 Lua 与核对结果。
+- [x] 独立复核通过，复编一致，隔离工作区构建通过 1,344 项及 85 个 Lua 文件语法检查。dist/shared-combos 含本次候选精简包及对应源码，构建包含此前未提交文件。未操作 Deck。
+
 ## 2026-12-23 反击连段候选版
 
 仅本地完善 MOD，暂不操作 Deck。原 v1.0.0 发布包保留。以下更新优先于下方旧版实战选招说明。

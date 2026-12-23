@@ -1,0 +1,670 @@
+{
+  "frames_sha256": "1d1a3d77e0c98fa666bd6162ff29f4829c27de8f953f20a73dfe911d63a232bb",
+  "pairs": [
+    {
+      "cid": 1,
+      "classic": "MP>LK",
+      "modern": "M>M",
+      "name": "Fuwa Triple Strike(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/ryu/frame"
+    },
+    {
+      "cid": 1,
+      "classic": "MP>LK>HK",
+      "modern": "M>M>M",
+      "name": "Fuwa Triple Strike(3)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/ryu/frame"
+    },
+    {
+      "cid": 1,
+      "classic": "HP>HK",
+      "modern": "H>H",
+      "name": "High Double Strike",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/ryu/frame"
+    },
+    {
+      "cid": 2,
+      "classic": "6HP>HP",
+      "modern": "6H>H",
+      "name": "Double Impact(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/luke/frame"
+    },
+    {
+      "cid": 2,
+      "classic": "2MK>2HP",
+      "modern": "2M>2M",
+      "name": "Nose Breaker",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/luke/frame"
+    },
+    {
+      "cid": 2,
+      "classic": "MP>MP",
+      "modern": "M>M",
+      "name": "Snapback Combo(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/luke/frame"
+    },
+    {
+      "cid": 2,
+      "classic": "MP>MP>MP",
+      "modern": "M>M>M",
+      "name": "Snapback Combo(3)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/luke/frame"
+    },
+    {
+      "cid": 2,
+      "classic": "MP>MP>MP>MP",
+      "modern": "M>M>M>M",
+      "name": "Snapback Combo(4)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/luke/frame"
+    },
+    {
+      "cid": 2,
+      "classic": "LP>MP",
+      "modern": "L>L",
+      "name": "Triple Impact(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/luke/frame"
+    },
+    {
+      "cid": 2,
+      "classic": "LP>MP>HP",
+      "modern": "L>L>L",
+      "name": "Triple Impact(3)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/luke/frame"
+    },
+    {
+      "cid": 3,
+      "classic": "LP>MP>2HP>2HK",
+      "modern": "L>L>2L>2L",
+      "name": "Bushin Hellchain Throw",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/kimberly/frame"
+    },
+    {
+      "cid": 3,
+      "classic": "LP>MP>2HP",
+      "modern": "L>L>2L",
+      "name": "Bushin Hellchain(3)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/kimberly/frame"
+    },
+    {
+      "cid": 3,
+      "classic": "LP>MP>2HP>HK",
+      "modern": "L>L>2L>L",
+      "name": "Bushin Hellchain(4)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/kimberly/frame"
+    },
+    {
+      "cid": 3,
+      "classic": "LP>MP",
+      "modern": "L>L",
+      "name": "Bushin Prism Strikes(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/kimberly/frame"
+    },
+    {
+      "cid": 3,
+      "classic": "LP>MP>HP",
+      "modern": "L>L>L",
+      "name": "Bushin Prism Strikes(3)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/kimberly/frame"
+    },
+    {
+      "cid": 3,
+      "classic": "LP>MP>HP>HK",
+      "modern": "L>L>L>L",
+      "name": "Bushin Prism Strikes(4)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/kimberly/frame"
+    },
+    {
+      "cid": 3,
+      "classic": "MP>HP",
+      "modern": "M>M",
+      "name": "Bushin Tiger Fangs",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/kimberly/frame"
+    },
+    {
+      "cid": 5,
+      "classic": "2HP>HP",
+      "modern": "2H>H",
+      "name": "Allongé",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/manon/frame"
+    },
+    {
+      "cid": 5,
+      "classic": "4MK>MK",
+      "modern": "4M>M",
+      "name": "En Haut(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/manon/frame"
+    },
+    {
+      "cid": 5,
+      "classic": "HP>HP",
+      "modern": "H>H",
+      "name": "Temps Lié",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/manon/frame"
+    },
+    {
+      "cid": 5,
+      "classic": "MP>MK",
+      "modern": "M>M",
+      "name": "À Terre",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/manon/frame"
+    },
+    {
+      "cid": 6,
+      "classic": "MP>MP",
+      "modern": "M>M",
+      "name": "Machine Gun Chops(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/zangief/frame"
+    },
+    {
+      "cid": 6,
+      "classic": "MP>MP>MP",
+      "modern": "M>M>M",
+      "name": "Machine Gun Chops(3)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/zangief/frame"
+    },
+    {
+      "cid": 7,
+      "classic": "4MP>MP",
+      "modern": "4M>M",
+      "name": "Grom Strelka(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/jp/frame"
+    },
+    {
+      "cid": 7,
+      "classic": "HK>HP",
+      "modern": "H>H",
+      "name": "Zilant",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/jp/frame"
+    },
+    {
+      "cid": 7,
+      "classic": "HK>HP>HK",
+      "modern": "H>H>4H",
+      "name": "Zilant Low",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/jp/frame"
+    },
+    {
+      "cid": 7,
+      "classic": "HK>HP>HP",
+      "modern": "H>H>H",
+      "name": "Zilant Mid",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/jp/frame"
+    },
+    {
+      "cid": 9,
+      "classic": "4MP>HK",
+      "modern": "4M>M",
+      "name": "Lift Combination",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/cammy/frame"
+    },
+    {
+      "cid": 9,
+      "classic": "HP>HK",
+      "modern": "AUTOH>H",
+      "name": "Swing Combination",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/cammy/frame"
+    },
+    {
+      "cid": 10,
+      "classic": "MP>HP",
+      "modern": "M>M",
+      "name": "Chin Buster",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/ken/frame"
+    },
+    {
+      "cid": 11,
+      "classic": "MP>HP",
+      "modern": "M>H",
+      "name": "Dee Jay Special (2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/deejay/frame"
+    },
+    {
+      "cid": 11,
+      "classic": "MP>HP>HK",
+      "modern": "M>H>H",
+      "name": "Dee Jay Special (3)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/deejay/frame"
+    },
+    {
+      "cid": 11,
+      "classic": "MP>MP",
+      "modern": "M>M",
+      "name": "Funky Dance (2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/deejay/frame"
+    },
+    {
+      "cid": 11,
+      "classic": "MP>MP>HP",
+      "modern": "M>M>M",
+      "name": "Funky Dance (3)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/deejay/frame"
+    },
+    {
+      "cid": 11,
+      "classic": "MP>MP>4HP",
+      "modern": "M>M>4M",
+      "name": "Funky Dance Feint",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/deejay/frame"
+    },
+    {
+      "cid": 11,
+      "classic": "LP>MK",
+      "modern": "L>M",
+      "name": "Threebeat Combo (2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/deejay/frame"
+    },
+    {
+      "cid": 11,
+      "classic": "LP>MK>MK",
+      "modern": "L>M>M",
+      "name": "Threebeat Combo (3)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/deejay/frame"
+    },
+    {
+      "cid": 12,
+      "classic": "6HP>HP",
+      "modern": "6H>H",
+      "name": "Desert Storm(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/lily/frame"
+    },
+    {
+      "cid": 12,
+      "classic": "6HP>HP>HP",
+      "modern": "6H>H>H",
+      "name": "Desert Storm(3)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/lily/frame"
+    },
+    {
+      "cid": 13,
+      "classic": "LP>LP",
+      "modern": "L>L",
+      "name": "Hun Dun(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/aki/frame"
+    },
+    {
+      "cid": 13,
+      "classic": "HP>HP",
+      "modern": "H>H",
+      "name": "Qiong Qi (2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/aki/frame"
+    },
+    {
+      "cid": 14,
+      "classic": "MP>HK",
+      "modern": "AUTOM>AUTOM",
+      "name": "Rising Kick",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/rashid/frame"
+    },
+    {
+      "cid": 16,
+      "classic": "MP>4HP",
+      "modern": "M>4M",
+      "name": "Death Crest(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/juri/frame"
+    },
+    {
+      "cid": 16,
+      "classic": "MP>4HP>HP",
+      "modern": "M>4M>M",
+      "name": "Death Crest(3)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/juri/frame"
+    },
+    {
+      "cid": 17,
+      "classic": "6HK>6HK",
+      "modern": "6H>6H",
+      "name": "Falx Crusher(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/marisa/frame"
+    },
+    {
+      "cid": 17,
+      "classic": "HP>HP",
+      "modern": "H>H",
+      "name": "Heavy Two Hitter",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/marisa/frame"
+    },
+    {
+      "cid": 17,
+      "classic": "LP>LP",
+      "modern": "L>L",
+      "name": "Light Two Hitter",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/marisa/frame"
+    },
+    {
+      "cid": 17,
+      "classic": "MP>MP",
+      "modern": "AUTOM>M",
+      "name": "Medium Two Hitter",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/marisa/frame"
+    },
+    {
+      "cid": 17,
+      "classic": "6MP>HP",
+      "modern": "6M>M",
+      "name": "Novacula Swipe",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/marisa/frame"
+    },
+    {
+      "cid": 17,
+      "classic": "6MP>HK",
+      "modern": "6M>H",
+      "name": "Novacula Thrust",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/marisa/frame"
+    },
+    {
+      "cid": 18,
+      "classic": "2MP>2MP",
+      "modern": "AUTOM>M",
+      "name": "Double Shot",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/guile/frame"
+    },
+    {
+      "cid": 18,
+      "classic": "2MK>6MP",
+      "modern": "2M>6M",
+      "name": "Drake Fang",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/guile/frame"
+    },
+    {
+      "cid": 18,
+      "classic": "2HK>3HK",
+      "modern": "3H>3H",
+      "name": "Phantom Cutter",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/guile/frame"
+    },
+    {
+      "cid": 18,
+      "classic": "MP>4HP",
+      "modern": "AUTOH>H",
+      "name": "Recoil Cannon",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/guile/frame"
+    },
+    {
+      "cid": 19,
+      "classic": "MP>HP",
+      "modern": "AUTOM>M",
+      "name": "Body Blow Combination",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/ed/frame"
+    },
+    {
+      "cid": 19,
+      "classic": "LK>LK",
+      "modern": "L>L",
+      "name": "Flicker Combination(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/ed/frame"
+    },
+    {
+      "cid": 19,
+      "classic": "LK>LK>LK",
+      "modern": "L>L>L",
+      "name": "Flicker Combination(3)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/ed/frame"
+    },
+    {
+      "cid": 19,
+      "classic": "MK>MK",
+      "modern": "M>M",
+      "name": "Hitman Combination(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/ed/frame"
+    },
+    {
+      "cid": 19,
+      "classic": "MK>MK>HP",
+      "modern": "M>M>M",
+      "name": "Hitman Combination(3)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/ed/frame"
+    },
+    {
+      "cid": 19,
+      "classic": "2HK>HP",
+      "modern": "2H>H",
+      "name": "Low Smash Combination",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/ed/frame"
+    },
+    {
+      "cid": 20,
+      "classic": "LP>MP",
+      "modern": "L>L",
+      "name": "Double Slaps",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/ehonda/frame"
+    },
+    {
+      "cid": 20,
+      "classic": "MP>3HK",
+      "modern": "M>3M",
+      "name": "Toko Shizume",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/ehonda/frame"
+    },
+    {
+      "cid": 21,
+      "classic": "2HK>HK",
+      "modern": "3H>H",
+      "name": "Phantom Sway(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/jamie/frame"
+    },
+    {
+      "cid": 22,
+      "classic": "MK>HK",
+      "modern": "M>H",
+      "name": "Bone Crusher Axe Kick",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/gouki_akuma/frame"
+    },
+    {
+      "cid": 22,
+      "classic": "6HP>6HP",
+      "modern": "6H>H",
+      "name": "Kikoku Combination(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/gouki_akuma/frame"
+    },
+    {
+      "cid": 22,
+      "classic": "6HP>6HP>HK",
+      "modern": "6H>H>H",
+      "name": "Kikoku Combination(3)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/gouki_akuma/frame"
+    },
+    {
+      "cid": 22,
+      "classic": "MP>MP",
+      "modern": "M>M",
+      "name": "Viscera Piercer",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/gouki_akuma/frame"
+    },
+    {
+      "cid": 25,
+      "classic": "MK>HK",
+      "modern": "M>M",
+      "name": "Middle Step Kick",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/sagat/frame"
+    },
+    {
+      "cid": 25,
+      "classic": "2MP>HK",
+      "modern": "AUTOM>2H",
+      "name": "Tiger Rise",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/sagat/frame"
+    },
+    {
+      "cid": 25,
+      "classic": "2MP>HP",
+      "modern": "AUTOM>H",
+      "name": "Tiger Slash",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/sagat/frame"
+    },
+    {
+      "cid": 25,
+      "classic": "HP>HK",
+      "modern": "H>H",
+      "name": "Tiger Sting",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/sagat/frame"
+    },
+    {
+      "cid": 26,
+      "classic": "MP>6HP",
+      "modern": "AUTOH>6H",
+      "name": "Shadow Hammer",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/vega_mbison/frame"
+    },
+    {
+      "cid": 26,
+      "classic": "MP>2HK",
+      "modern": "AUTOH>2H",
+      "name": "Shadow Spear",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/vega_mbison/frame"
+    },
+    {
+      "cid": 27,
+      "classic": "2MK>2HK",
+      "modern": "2M>2M",
+      "name": "Fire Kick",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/terry/frame"
+    },
+    {
+      "cid": 27,
+      "classic": "MP>MK>MK",
+      "modern": "M>M>H",
+      "name": "Jumping Knee",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/terry/frame"
+    },
+    {
+      "cid": 27,
+      "classic": "MP>MK>MP",
+      "modern": "M>M>M",
+      "name": "Jumping Lariat",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/terry/frame"
+    },
+    {
+      "cid": 27,
+      "classic": "MP>MK",
+      "modern": "M>M",
+      "name": "Passing Sway",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/terry/frame"
+    },
+    {
+      "cid": 27,
+      "classic": "MP>HP",
+      "modern": "M>H",
+      "name": "Power Drive",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/terry/frame"
+    },
+    {
+      "cid": 27,
+      "classic": "MP>HK>HK",
+      "modern": "M>6H>H",
+      "name": "Power Dunk)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/terry/frame"
+    },
+    {
+      "cid": 27,
+      "classic": "MP>HK",
+      "modern": "M>6H",
+      "name": "Power Shoot",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/terry/frame"
+    },
+    {
+      "cid": 28,
+      "classic": "LK>LK",
+      "modern": "L>L",
+      "name": "Hien Ren Kyaku(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/mai/frame"
+    },
+    {
+      "cid": 28,
+      "classic": "LK>LK>LK",
+      "modern": "L>L>L",
+      "name": "Hien Ren Kyaku(3)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/mai/frame"
+    },
+    {
+      "cid": 28,
+      "classic": "4HK>HK",
+      "modern": "4H>H",
+      "name": "Hoshi Kujaku(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/mai/frame"
+    },
+    {
+      "cid": 29,
+      "classic": "2MK>HK",
+      "modern": "2M>M",
+      "name": "Fluttering Lark(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/elena/frame"
+    },
+    {
+      "cid": 29,
+      "classic": "6MK>MK",
+      "modern": "6M>M",
+      "name": "Handstand Whip(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/elena/frame"
+    },
+    {
+      "cid": 29,
+      "classic": "MK>HK",
+      "modern": "AUTOH>H",
+      "name": "Hind Kick(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/elena/frame"
+    },
+    {
+      "cid": 29,
+      "classic": "MP>MP",
+      "modern": "M>M",
+      "name": "Starling Beak(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/elena/frame"
+    },
+    {
+      "cid": 29,
+      "classic": "6HP>HP",
+      "modern": "6H>H",
+      "name": "Trunk Slap(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/elena/frame"
+    },
+    {
+      "cid": 29,
+      "classic": "6HP>HP>HP",
+      "modern": "6H>H>H",
+      "name": "Trunk Slap(3)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/elena/frame"
+    },
+    {
+      "cid": 29,
+      "classic": "HP>HP",
+      "modern": "H>H",
+      "name": "Turning Tail(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/elena/frame"
+    },
+    {
+      "cid": 31,
+      "classic": "MP>HP",
+      "modern": "M>M",
+      "name": "Palm Strikes",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/alex/frame"
+    },
+    {
+      "cid": 31,
+      "classic": "2LK>2HK",
+      "modern": "2L>2H",
+      "name": "Twisted Drop",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/alex/frame"
+    },
+    {
+      "cid": 32,
+      "classic": "4MK>HP",
+      "modern": "4M>M",
+      "name": "Glowing Touch(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/ingrid/frame"
+    },
+    {
+      "cid": 32,
+      "classic": "4HP>HP",
+      "modern": "4H>H",
+      "name": "Luminous Uppercut(2)",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/ingrid/frame"
+    },
+    {
+      "cid": 32,
+      "classic": "MP>MK",
+      "modern": "AUTOH>AUTOH",
+      "name": "Pretty Heel Kick",
+      "url": "https://www.streetfighter.com/6/zh-hans/character/ingrid/frame"
+    }
+  ]
+}

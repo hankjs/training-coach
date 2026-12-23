@@ -1,0 +1,591 @@
+{
+  "audit": "2892e6564961fc2d28ed7c41e8dcd356f4f115c069f3d96d4054ea0afc2de4ac",
+  "sources": "4afa2aee8ae55fe389d978269bed8637e805a4644a69dd132f16e1fc71e1801f",
+  "official_frames": "1d1a3d77e0c98fa666bd6162ff29f4829c27de8f953f20a73dfe911d63a232bb",
+  "official_pairs": "63b642484c72b47df1120992f7829a9034dd6ca780213907207f4c197386fcbb",
+  "checked": 1090,
+  "routes": [
+    {
+      "character": "Luke",
+      "ids": [
+        603,
+        677,
+        678,
+        679
+      ],
+      "classic": "MP >MP >MP >MP",
+      "classic_count": 1,
+      "modern_count": 2,
+      "shared": true,
+      "guide": {
+        "character": "Luke",
+        "ids": [
+          603,
+          677,
+          678,
+          679
+        ],
+        "classic": "MP >MP >MP >MP",
+        "modern": "中 >中 >中 >中",
+        "scope": "full",
+        "note": "Snapback 四段，站中起手",
+        "url": "https://sorehododemonai-gamer-a.hatenablog.com/entry/2023/09/29/203309"
+      },
+      "official": {
+        "cid": 2,
+        "classic": "MP>MP>MP>MP",
+        "modern": "M>M>M>M",
+        "name": "Snapback Combo(4)",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/luke/frame"
+      }
+    },
+    {
+      "character": "Luke",
+      "ids": [
+        606,
+        902
+      ],
+      "classic": "HP 236MP",
+      "classic_count": 2,
+      "modern_count": 7,
+      "shared": true,
+      "guide": null,
+      "official": null
+    },
+    {
+      "character": "Luke",
+      "ids": [
+        634,
+        681
+      ],
+      "classic": "2MK >2HP",
+      "classic_count": 4,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 2,
+        "classic": "2MK>2HP",
+        "modern": "2M>2M",
+        "name": "Nose Breaker",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/luke/frame"
+      }
+    },
+    {
+      "character": "Manon",
+      "ids": [
+        609,
+        611
+      ],
+      "classic": "HP >HP",
+      "classic_count": 2,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 5,
+        "classic": "HP>HP",
+        "modern": "H>H",
+        "name": "Temps Lié",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/manon/frame"
+      }
+    },
+    {
+      "character": "Manon",
+      "ids": [
+        631,
+        632
+      ],
+      "classic": "2HP >HP",
+      "classic_count": 2,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 5,
+        "classic": "2HP>HP",
+        "modern": "2H>H",
+        "name": "Allongé",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/manon/frame"
+      }
+    },
+    {
+      "character": "Zangief",
+      "ids": [
+        604,
+        605,
+        606
+      ],
+      "classic": "MP >MP >MP",
+      "classic_count": 6,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 6,
+        "classic": "MP>MP>MP",
+        "modern": "M>M>M",
+        "name": "Machine Gun Chops(3)",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/zangief/frame"
+      }
+    },
+    {
+      "character": "Ken",
+      "ids": [
+        634,
+        921,
+        924
+      ],
+      "classic": "2MK 236MK >6LK",
+      "classic_count": 2,
+      "modern_count": 0,
+      "shared": false,
+      "guide": {
+        "character": "Ken",
+        "ids": [
+          634,
+          921,
+          924
+        ],
+        "classic": "2MK 236MK >6LK",
+        "modern": "2中 236中 >6弱",
+        "scope": "segment",
+        "note": "攻略后接 SA3",
+        "url": "https://sf6-genten.com/article/ken-modern-combo-list-sukoreru"
+      },
+      "official": null
+    },
+    {
+      "character": "Ken",
+      "ids": [
+        634,
+        921,
+        926
+      ],
+      "classic": "2MK 236MK >6HK",
+      "classic_count": 6,
+      "modern_count": 0,
+      "shared": false,
+      "guide": {
+        "character": "Ken",
+        "ids": [
+          634,
+          921,
+          926
+        ],
+        "classic": "2MK 236MK >6HK",
+        "modern": "2中 236中 >6强",
+        "scope": "segment",
+        "note": "近身或版边，攻略后接 SA3",
+        "url": "https://sf6-genten.com/article/ken-modern-combo-list-sukoreru"
+      },
+      "official": null
+    },
+    {
+      "character": "DeeJay",
+      "ids": [
+        600,
+        668,
+        669
+      ],
+      "classic": "LP >MK >MK",
+      "classic_count": 3,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 11,
+        "classic": "LP>MK>MK",
+        "modern": "L>M>M",
+        "name": "Threebeat Combo (3)",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/deejay/frame"
+      }
+    },
+    {
+      "character": "Lily",
+      "ids": [
+        622,
+        929
+      ],
+      "classic": "2HP 236LK",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null
+    },
+    {
+      "character": "Lily",
+      "ids": [
+        624,
+        617,
+        930
+      ],
+      "classic": "2LK 2LP 236MK",
+      "classic_count": 2,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null
+    },
+    {
+      "character": "Juri",
+      "ids": [
+        609,
+        989
+      ],
+      "classic": "LK 623HP",
+      "classic_count": 1,
+      "modern_count": 0,
+      "shared": false,
+      "guide": {
+        "character": "Juri",
+        "ids": [
+          609,
+          989
+        ],
+        "classic": "LK 623HP",
+        "modern": "弱 623强",
+        "scope": "segment",
+        "note": "蹲轻和站轻之后的收尾两招",
+        "url": "https://goziline.com/archives/53597"
+      },
+      "official": null
+    },
+    {
+      "character": "Juri",
+      "ids": [
+        618,
+        620,
+        620,
+        989
+      ],
+      "classic": "2LP 2LP 2LP 623HP",
+      "classic_count": 5,
+      "modern_count": 0,
+      "shared": true,
+      "guide": {
+        "character": "Juri",
+        "ids": [
+          618,
+          620,
+          620,
+          989
+        ],
+        "classic": "2LP 2LP 2LP 623HP",
+        "modern": "2弱 2弱 2弱 623强",
+        "scope": "full",
+        "note": "三次蹲轻拳接强天穿轮，选择手动输入分支",
+        "url": "https://sorehododemonai-gamer-a.hatenablog.com/entry/2023/11/12/173420"
+      },
+      "official": null
+    },
+    {
+      "character": "Marisa",
+      "ids": [
+        604,
+        605
+      ],
+      "classic": "MP >MP",
+      "classic_count": 4,
+      "modern_count": 0,
+      "shared": true,
+      "guide": {
+        "character": "Marisa",
+        "ids": [
+          604,
+          605
+        ],
+        "classic": "MP >MP",
+        "modern": "AUTO中 >中",
+        "scope": "full",
+        "note": "辅助中两次，Medium Two Hitter",
+        "url": "https://kamigame.jp/streetfighter6/page/339853809486417490.html"
+      },
+      "official": {
+        "cid": 17,
+        "classic": "MP>MP",
+        "modern": "AUTOM>M",
+        "name": "Medium Two Hitter",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/marisa/frame"
+      }
+    },
+    {
+      "character": "Marisa",
+      "ids": [
+        666,
+        668
+      ],
+      "classic": "6MP >HP",
+      "classic_count": 3,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 17,
+        "classic": "6MP>HP",
+        "modern": "6M>M",
+        "name": "Novacula Swipe",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/marisa/frame"
+      }
+    },
+    {
+      "character": "Ed",
+      "ids": [
+        618,
+        677,
+        678
+      ],
+      "classic": "MK >MK >HP",
+      "classic_count": 2,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 19,
+        "classic": "MK>MK>HP",
+        "modern": "M>M>M",
+        "name": "Hitman Combination(3)",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/ed/frame"
+      }
+    },
+    {
+      "character": "Jamie",
+      "ids": [
+        603,
+        604,
+        605,
+        999
+      ],
+      "classic": "LP >LK >MP 236LK",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null
+    },
+    {
+      "character": "Jamie",
+      "ids": [
+        638,
+        641
+      ],
+      "classic": "2HK >HK",
+      "classic_count": 6,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 21,
+        "classic": "2HK>HK",
+        "modern": "3H>H",
+        "name": "Phantom Sway(2)",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/jamie/frame"
+      }
+    },
+    {
+      "character": "Akuma",
+      "ids": [
+        667,
+        668,
+        670
+      ],
+      "classic": "6HP >6HP >HK",
+      "classic_count": 2,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 22,
+        "classic": "6HP>6HP>HK",
+        "modern": "6H>H>H",
+        "name": "Kikoku Combination(3)",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/gouki_akuma/frame"
+      }
+    },
+    {
+      "character": "Sagat",
+      "ids": [
+        606,
+        608
+      ],
+      "classic": "HP >HK",
+      "classic_count": 2,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 25,
+        "classic": "HP>HK",
+        "modern": "H>H",
+        "name": "Tiger Sting",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/sagat/frame"
+      }
+    },
+    {
+      "character": "Sagat",
+      "ids": [
+        614,
+        615
+      ],
+      "classic": "MK >HK",
+      "classic_count": 5,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 25,
+        "classic": "MK>HK",
+        "modern": "M>M",
+        "name": "Middle Step Kick",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/sagat/frame"
+      }
+    },
+    {
+      "character": "Terry",
+      "ids": [
+        604,
+        682
+      ],
+      "classic": "MP >HP",
+      "classic_count": 1,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 27,
+        "classic": "MP>HP",
+        "modern": "M>H",
+        "name": "Power Drive",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/terry/frame"
+      }
+    },
+    {
+      "character": "Terry",
+      "ids": [
+        604,
+        683,
+        685
+      ],
+      "classic": "MP >HK >HK",
+      "classic_count": 2,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 27,
+        "classic": "MP>HK>HK",
+        "modern": "M>6H>H",
+        "name": "Power Dunk)",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/terry/frame"
+      }
+    },
+    {
+      "character": "Terry",
+      "ids": [
+        635,
+        670,
+        933
+      ],
+      "classic": "2MK >2HK 214HP",
+      "classic_count": 6,
+      "modern_count": 0,
+      "shared": false,
+      "guide": {
+        "character": "Terry",
+        "ids": [
+          635,
+          670,
+          933
+        ],
+        "classic": "2MK >2HK 214HP",
+        "modern": "2中 >2中 214强",
+        "scope": "segment",
+        "note": "攻略在防住斗气反击后先出辅助中，以下为收尾",
+        "url": "https://sf6-genten.com/article/terry-modern-combo-assist-and-situations-shirabaikuromu"
+      },
+      "official": null
+    },
+    {
+      "character": "Elena",
+      "ids": [
+        611,
+        912
+      ],
+      "classic": "LK 623HK",
+      "classic_count": 1,
+      "modern_count": 0,
+      "shared": false,
+      "guide": {
+        "character": "Elena",
+        "ids": [
+          611,
+          912
+        ],
+        "classic": "LK 623HK",
+        "modern": "弱 623强",
+        "scope": "segment",
+        "note": "攻略由蹲轻确认，取最后两招",
+        "url": "https://note.com/oruta_oruta/n/nd28d3d9ebc73"
+      },
+      "official": null
+    },
+    {
+      "character": "Elena",
+      "ids": [
+        680,
+        681,
+        682
+      ],
+      "classic": "6HP >HP >HP",
+      "classic_count": 4,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 29,
+        "classic": "6HP>HP>HP",
+        "modern": "6H>H>H",
+        "name": "Trunk Slap(3)",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/elena/frame"
+      }
+    },
+    {
+      "character": "CViper",
+      "ids": [
+        903,
+        916
+      ],
+      "classic": "214HP 6PP",
+      "classic_count": 2,
+      "modern_count": 7,
+      "shared": true,
+      "guide": null,
+      "official": null
+    },
+    {
+      "character": "Alex",
+      "ids": [
+        612,
+        900
+      ],
+      "classic": "LK 236LP",
+      "classic_count": 4,
+      "modern_count": 0,
+      "shared": true,
+      "guide": {
+        "character": "Alex",
+        "ids": [
+          612,
+          900
+        ],
+        "classic": "LK 236LP",
+        "modern": "AUTO弱 236弱",
+        "scope": "full",
+        "note": "攻略为辅助轻连段，现代字段为对应动作的独立输入，不表示辅助连按时序",
+        "url": "https://kamigame.jp/streetfighter6/page/414081335993306677.html"
+      },
+      "official": null
+    }
+  ]
+}
