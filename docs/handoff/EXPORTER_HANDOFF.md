@@ -122,3 +122,27 @@ Hit：按碰撞 key 引用的 `AttackDataListIndex` 导出 `Player.mpLoadHitData
 5. 使用真实移动构造距离，粗扫全部变化区间再夹逼边界，至少保留重复命中／落空样本和精确上下文。几何预测 reference 与实机 observed 分开；限定条件重复通过后才生成 game_verified response，不能靠 native dump 自动升级。
 
 产品 reader 未实现；离线 compiler／几何查询由 root 拟接入，topic_rules 维护 feasibility／adviser。不要重叠修改 UI/rules/restore/runtime。
+
+## 2026-12-21 续接实测（优先于上文的建议）
+
+已实现 move_geometry_export.lua，显式单侧调用。先独立创建 adapter（用当前 lesson_config），避免修改运行中 adapter 的时钟。当前只接受本地训练、可核对的 Steam build、FAB style 0、指定的一侧与闭区间内的现有动作。不要在 autorun 常驻。写入前确认私有目录存在。
+
+```lua
+local E=require('FootworkCoach/move_geometry_export')
+local a=require('FootworkCoach/adapter').new(sdk,json.load_file('FootworkCoach/lesson_config.json'))
+local j=E.new{adapter=a,sdk=sdk,build_label=a.config.build_label,
+    side=1,character_id=32,control_style='modern',first=600,last=699}
+-- 每次调用一步，错误时停止并查看 report，完成后只写一次
+if j:step(4) then local path,err=E.write(j) end
+```
+
+Ken 参数 side=2,character_id=10,control_style='classic',first=0,last=99。complete 仅代表选定范围的有限字段采集完成。未解析的位置轨迹、HitOffset、公共动作、条件取消、伤害数据等不能作为已知。实机 Keys 用 get_Count，帧端点用 get_StartFrame/get_EndFrame，BoxList 为装箱 Int32，ThrowList 存在 -1，不能当索引。_ValidStyle 是数组。原始导出只留私有目录。
+
+在仓库根目录核对 6 个连续实机样本：
+
+```sh
+d=../.work/distance-source-audit/native_moves
+python3 tools/check_move_geometry.py "$d"/*5120.json "$d"/*5149.json "$d"/jab-*.json
+```
+
+5120 为 P1 英格丽德 35 动作、275 矩形，5149 为 P2 Ken 24 动作、249 矩形。5087 首次写后路径检测失败，勿当独立样本。jab 文件名只是采集代号，U 键输入 mask 16，Modern 站弱动作 612。每次 56 连续帧，按实机每帧位置投影，表 0 和表 8、局部 (Offset+RootOffset)/100、半尺寸 Size/100、攻击帧 [4,7) 均符合这批样本。命中后不再拿对方受创框当站立框。此工具仅对照已经观察到的坐标和框，不预测位移。距离 1.233095 起始动作 11/1 减血 300，1.573795 为 11/2 落空。5 次未减血与 1 次减血的起点不等价，未做边界重复，禁止外推或生成 response。下一步固定同一起始状态并补蹲姿、反向和时间对照。

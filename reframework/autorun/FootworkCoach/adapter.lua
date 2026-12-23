@@ -170,12 +170,21 @@ function Adapter:decode_style(value)
         elseif name=='modern'or name=='casual'then return'modern'end
     end
 end
-function Adapter:control_style(index,fallback)
+function Adapter:control_style(index,fallback,raw)
     local live=optional(function()
         local fighter=self.battle_desc and self.battle_desc:call('getPlayerFighterDesc',index)
         return fighter and self:decode_style(field(fighter,'CommandType'))
     end)
     if live then return live end
+    -- Replays can omit both fighter descriptors. Never borrow training preferences.
+    if self.context_mode==24 then
+        return optional(function()
+            if raw:call('IsInputExtra')~=false then return end
+            local easy=raw:call('IsInputEasy')
+            if easy==true then return 'modern' end
+            if easy==false then return 'classic' end
+        end) or 'unknown'
+    end
     return optional(function()
         if self.context_mode~=2 then return end
         local tm=self.sdk.get_managed_singleton('app.training.TrainingManager')
@@ -265,8 +274,8 @@ function Adapter:read_snapshot(heavy)
         local p1 = player(raw_players[1], sp, 0, self.config.p1_style or "modern")
         local p2 = player(raw_players[2], sp, 1, self.config.p2_style or "classic")
         if self.config.live_lessons then
-            p1.style=self:control_style(0,self.config.p1_style)
-            p2.style=self:control_style(1,self.config.p2_style)
+            p1.style=self:control_style(0,self.config.p1_style,raw_players[1])
+            p2.style=self:control_style(1,self.config.p2_style,raw_players[2])
             local names=self:state_names()
             p1.state_name=names[p1.raw_action_state];p2.state_name=names[p2.raw_action_state]
         end

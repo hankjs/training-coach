@@ -182,12 +182,36 @@ function R:poll_training_pause_cleanup()
         if pool.data:get_field('IsMenuPause')~=false or pool.data:get_field('IsMenuOpend')~=false or pool.data:get_field('IsMenuOpening')~=false then
             return pending('native_training_pause_waiting_menu')
         end
-        funcs:call('SetPause',true,false,0,false,false)
-        funcs:call('SetPause',false,false,0,false,false)
-        self:invalidate_snapshot('after_native_training_loaded_pause_return')
-        if lease.rearm_owner then
+        if lease.resume_owner then
+            if self.pause.owners[lease.resume_owner]then
+                if not self.pause:confirmed()then return pending('native_cancel_pause_pending')end
+                self.pause:release(lease.resume_owner)
+            end
+            clear('native_training_cancel_returned')
+            return true
+        end
+        if not lease.native_returned then
+            funcs:call('SetPause',true,false,0,false,false)
+            funcs:call('SetPause',false,false,0,false,false)
+            lease.native_returned=true
+            self:invalidate_snapshot('after_native_training_loaded_pause_return')
+        end
+        -- Cancellation may finish several frames later. Only rearm a panel
+        -- still holding our own pause on this exact battle at cleanup time.
+        local owner=lease.rearm_owner
+        if not owner and self.pause.held and self.pause.pm_owned and self.pause.owners.panel then owner='panel'end
+        if not owner and not self.pause.held and lease.returned then
+            -- On 26450656 cancelling during LoadNext can leave simulation
+            -- frozen with clear PM bits. Let one owned pause commit before
+            -- releasing it. Never pulse a foreign pause or a replaced battle.
+            local held,why=self.pause:acquire('training_cancel')
+            if not held then return pending(why)end
+            lease.resume_owner='training_cancel'
+            return pending('native_cancel_pause_pending')
+        end
+        if owner then
             if type(self.pause.rearm)~='function'then error('native_training_pause_rearm_unavailable')end
-            local held,why=self.pause:rearm(lease.rearm_owner)
+            local held,why=self.pause:rearm(owner)
             if not held then error(why or'native_training_pause_rearm_failed')end
             self:invalidate_snapshot('after_native_training_pause_rearm')
         end
@@ -520,6 +544,7 @@ function R:request(target,current)
             -- the shortcut selector is no longer needed by the pending flow.
             local next_storage=pool.data:get_field('NextStorage')
             if not next_storage or next_storage:get_address()~=pool.object:get_address()then error('native_training_slot_not_accepted')end
+            self.training_pause_lease.accepted_frame=target.source_frame
             lease.cleanup_requested=true
             local cleaned,why=self:poll_cleanup(true)
             if not cleaned then error(why or'native_training_user_selection_not_returned')end
@@ -628,6 +653,46 @@ function R:tick(current)
         self:cancel("native_restore_not_verified");self.pause:acquire("restore_error")
     end
     return self.status
+end
+-- Reset can run between the wrapper accepting NextStorage and the game
+-- consuming LoadNext. There will be no next tick for this Lua instance.
+function R:cancel_pending_reset()
+    local lease=self.training_pause_lease
+    if not lease or not lease.accepted_frame or lease.native_returned or self.training_lease then return end
+    local ok,err=pcall(function()
+        local c=self.adapter:context()
+        if not Core.allowed(c)or c.mode~=2 then return end
+        local s=self.adapter.input_snapshot and self.adapter:input_snapshot()or self.adapter:snapshot()
+        if not s or not Core.allowed(s.context)or s.battle_instance~=lease.pool.battle_instance then return end
+        local pool=self:training_slot(s,false)
+        local data=pool.data
+        if pool.data_address~=lease.pool.data_address or pool.array_address~=lease.pool.array_address
+            or pool.object:get_address()~=lease.pool.object:get_address()then return end
+        for i=1,3 do if pool.original_addresses[i]~=lease.pool.original_addresses[i]then return end end
+        local funcs=pool.other:get_field('FuncList')
+        local next_slot=data:get_field('NextStorage')
+        if not funcs or funcs:get_address()~=lease.funcs_address or not next_slot
+            or next_slot:get_address()~=pool.object:get_address()
+            or self:stored_training_frame(pool.object)~=lease.accepted_frame
+            or data:get_field('IsSnapShotLoadNext')~=true or data:get_field('IsSnapShotLoadedPause')~=true
+            or data:get_field('IsMenuPause')~=false or data:get_field('IsMenuOpend')~=false
+            or data:get_field('IsMenuOpening')~=false then return end
+        -- Replace only our pending load with an unpaused load of the same
+        -- engine-owned snapshot. Return the selector even on a native error.
+        local slot=self:borrow_training_slot(pool,'SnapShot_Load_SlotID')
+        funcs:call('SnapShotLoad',true,false,false,nil)
+        self:call_training_flow(pool,'LoadSnapShot',slot)
+        if data:get_field('IsSnapShotLoadedPause')~=false or data:get_field('NextStorage'):get_address()~=pool.object:get_address()then
+            error('native_training_unpaused_reset_not_accepted')
+        end
+        self.training_pause_lease=nil
+        self.training_pause_status='native_training_reset_unpaused'
+    end)
+    if self.training_lease then
+        self.training_lease.cleanup_requested=true
+        self:poll_training_cleanup(true)
+    end
+    if not ok then self.training_pause_status=tostring(err)end
 end
 function R:cancel(reason)
     self.target,self.result,self.native_restore,self.native_hijack,self.hijack_anchor,self.restart_countdown_seen=nil,nil,nil,nil,nil,nil

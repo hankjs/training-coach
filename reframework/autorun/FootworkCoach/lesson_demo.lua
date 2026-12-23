@@ -124,7 +124,7 @@ function D:launch(s)
     local good,ok,why=pcall(self.input.arm,self.input,option.plan,s,self.side)
     if not good or not ok then return self:fail(good and why or ok)end
     self.option=option;self.attempt={first=U.copy(s),last=U.copy(s),frames=0,neutral_frames=0,expected_step=1,
-        actions={},action_seen={},contact=nil,received=nil,first_action_after_frames=nil}
+        losses={},own_losses={},actions={},action_seen={},contact=nil,received=nil,first_action_after_frames=nil}
     self.observer:reset()
     local baseline=U.copy(s);baseline.paused=false;self.observer:sample(baseline,self.side,self.point)
     self.status='waiting_resume';self.notice='演示 '..self.index..' / '..#self.routes..'：'..tostring(option.command or option.title or option.id)
@@ -148,7 +148,13 @@ function D:record(reason,complete)
         expected_route_observed=type(self.option.steps)=='table'and #self.option.steps>0 and a.expected_step>#self.option.steps or false,
         frames=a.frames,first_action_after_frames=a.first_action_after_frames,actions=U.copy(a.actions),
         contact=a.contact or'none_observed',received=a.received or'none_observed',
+        own_hp_losses=U.copy(a.own_losses),own_losses_truncated=a.own_truncated==true,
         own_hp_change=delta(first.players[side].hp,last.players[side].hp),
+        profile_id=self.option.feasibility and self.option.feasibility.profile_id,
+        expected_losses=self.option.feasibility and self.option.feasibility.observed_hits,
+        opponent_hp_losses=U.copy(a.losses),losses_truncated=a.truncated==true,
+        initial_distance=distance(first,side),target_action=first.players[3-side].action_id,
+        target_frame=first.players[3-side].action_frame,opponent_character=first.players[3-side].character,
         opponent_hp_change=delta(first.players[3-side].hp,last.players[3-side].hp),
         drive_change=delta(first.players[side].drive,last.players[side].drive),
         distance_change=delta(distance(first,side),distance(last,side))}
@@ -225,12 +231,50 @@ function D:tick(s,observation,control)
             end
         end
     end
-    a.contact=Contact.merge(a.contact,Contact.classify(s.players[3-self.side],a.last.players[3-self.side]))
-    a.received=Contact.merge(a.received,Contact.classify(me,before))
+    local other,previous=s.players[3-self.side],a.last.players[3-self.side]
+    local measured_hit=false
+    local kind=Contact.classify(other,previous)
+    -- Training can restore HP before the episode ends. Preserve each loss
+    -- independently of the net change and without treating chip as a hit.
+    if U.finite(other.hp)and U.finite(previous.hp)and other.hp<previous.hp then
+        -- Some training knockdowns have no stun counter. Only identify the
+        -- exact locally measured first response, never infer a cancel window.
+        local f=self.option.feasibility
+        local r=f and f.reaction
+        if kind=='damage_unknown'and r and f.applicable and f.runtime_verified and s.context.mode==2
+            and #a.losses==0 and a.frames==f.needed_frames and me.action_id==f.reaction_move
+            and f.observed_hits and previous.hp-other.hp==f.observed_hits[1]
+            and other.action_id==r[1]and other.hitstop==r[2]and me.hitstop==r[3]
+            and other.state_name=='DAMAGE'and other.blockstun==0 and other.hitstun==0
+            and s.objects and s.objects.known and s.objects.count==0 then
+            kind='hit';measured_hit=true
+        end
+        if #a.losses<64 then
+            a.losses[#a.losses+1]={elapsed=a.frames,amount=previous.hp-other.hp,contact=kind,
+                action=me.action_id,action_frame=me.action_frame,target_action=other.action_id,
+                target_state=other.state_name,hitstun=other.hitstun,hitstop=other.hitstop,blockstun=other.blockstun}
+        else a.truncated=true end
+    end
+    a.contact=Contact.merge(a.contact,kind)
+    local received=Contact.classify(me,before)
+    if U.finite(me.hp)and U.finite(before.hp)and me.hp<before.hp then
+        if #a.own_losses<64 then
+            a.own_losses[#a.own_losses+1]={elapsed=a.frames,amount=before.hp-me.hp,contact=received,
+                action=other.action_id,action_frame=other.action_frame,target_action=me.action_id,
+                target_state=me.state_name,hitstun=me.hitstun,hitstop=me.hitstop,blockstun=me.blockstun}
+        else a.own_truncated=true end
+    end
+    a.received=Contact.merge(a.received,received)
     a.last=U.copy(s)
     local sample=observation or self.observer:sample(s,self.side,self.point)
     for _,event in ipairs(sample.events or{})do
+        if event.kind=='contact' and event.contact=='hit'then measured_hit=false end
         if matches((self.option.steps or{})[a.expected_step],event)then a.expected_step=a.expected_step+1 end
+    end
+    -- The generic observer cannot recognize a zero-stun knockdown. Only
+    -- consume a pending hit after this recipe's exact measured reaction.
+    if measured_hit and matches((self.option.steps or{})[a.expected_step],{kind='contact',contact='hit'})then
+        a.expected_step=a.expected_step+1
     end
     if self.input.demo~=true and not(self.input.executor and self.input.executor.plan)then
         local status=self.input.executor and self.input.executor.status

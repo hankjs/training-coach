@@ -62,6 +62,16 @@ local function fixture(mapped)
  end
  return f
 end
+test('local P2 training fallback is isolated by build, mode and assignment',function()
+ local f=fixture(true);f.assignments={[0]=0,[1]=-1}
+ eq(f.input:native_device(2),nil)
+ f.input.config.build_label='steam-build:26450656'
+ eq(f.input:native_device(2),1);eq(f.input:native_device(1),0)
+ f.network=true;eq(f.input:native_device(2),nil);f.network=false
+ f.mode=24;eq(f.input:native_device(2),nil);f.mode=2
+ f.assignments[0]=1;eq(f.input:native_device(2),nil)
+ f.assignments[1]=3;eq(f.input:native_device(2),3)
+end)
 test('quick tap is retained after physical release and read back on the intended player',function()
  local f=fixture();assert(f.input:handoff({raw_mask=2,device=1},f:snapshot(),1));f.raw=0;f.paused=false;f.frame=11
  eq(f:hid(0),2);f.pl_input_new=2;f.pl_sw_new=2;eq(f:native(1),77);eq(f.input.pending,nil)
@@ -129,6 +139,13 @@ test('mapped pause does not accumulate held input and self reads bypass isolatio
  assert(f.input:handoff(f.input:read(),f:snapshot(),1));eq(f:mapped(8),0)
  eq(f.input.pending.delivered,false);eq(f:hid(8),8)
 end)
+test('mapped keyboard Down needs no simultaneous physical pad button',function()
+ local f=fixture(true);f.raw=0;f.mapped_mask=2
+ assert(f.input:handoff(f.input:read(),f:snapshot(),1))
+ f.paused=false;f.frame=11;eq(f:mapped(0),2)
+ f.frame=12;eq(f:mapped(0),0)
+ local g=fixture(false);g.raw=0;eq(g.input:handoff(g.input:read(),g:snapshot(),1),false)
+end)
 test('cached native tap is supplied in one simulation frame and observed after pipeline delay',function()
  local f=fixture(true);f.raw=2;f.mapped_mask=2;assert(f.input:handoff(f.input:read(),f:snapshot(),1))
  f.paused=false;f.frame=11;f.raw=0;eq(f:mapped(0),2);eq(f:mapped(0),2)
@@ -157,11 +174,21 @@ test('mapped input with no corresponding mapped command stays paused and does no
  local f=fixture(true);f.raw=16;f.mapped_mask=0;eq(f.input:handoff(f.input:read(),f:snapshot(),1),false)
  eq(f.input.pending,nil);eq(f.input.status,'mapped_first_input_unavailable')
 end)
-test('mapped pending expires within three simulation frames without falsely claiming success',function()
+test('mapped pending expires four ticks after delivery without falsely claiming success',function()
  local f=fixture(true);f.raw=2;f.mapped_mask=2;assert(f.input:handoff(f.input:read(),f:snapshot(),1))
  f.paused=false;f.frame=11;f.raw=0;eq(f:mapped(0),2)
- f.frame=13;eq(f:mapped(0),0);f:native(1);eq(f.input.pending,nil);eq(f.input.last_handoff,nil)
- f.frame=14;eq(f:mapped(0),0);eq(f.input.pending,nil);eq(f.input.last_handoff,nil)
+ f.frame=13;eq(f:mapped(0),0);f:native(1);assert(f.input.pending);eq(f.input.last_handoff,nil)
+ f.frame=15;eq(f:mapped(0),0);f:native(1);eq(f.input.pending,nil);eq(f.input.last_handoff,nil)
+end)
+test('readback on fourth tick does not resend the paused keyboard tap',function()
+ local f=fixture(true);f.raw=0;f.mapped_mask=2;assert(f.input:handoff(f.input:read(),f:snapshot(),1))
+ f.paused=false;f.frame=11;f.mapped_mask=0;eq(f:mapped(0),2)
+ for i=12,15 do
+  f.frame=i;f.input:read();eq(f:mapped(0),0)
+  if i==15 then f.pl_input_new=2;f.pl_sw_new=2 end
+  f:native(1)
+ end
+ eq(f.input.last_handoff.injected_frame,11);eq(f.input.last_handoff.frame,15);eq(f.writes,0)
 end)
 test('mapped context changes and shutdown preserve original game return values',function()
  local f=fixture(true);f.input.panel=true;f.network=true;eq(f:mapped(64),64)

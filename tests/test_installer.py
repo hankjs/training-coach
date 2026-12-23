@@ -50,6 +50,16 @@ class InstallerTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         return result
 
+    def test_private_capture_and_database_are_never_installed(self):
+        files = {'measure-1.json': b'{}', 'renamed.json': b'{"frames":[],"trial":{},"summary":{}}',
+                 'evidence.sqlite3': b'private', 'coach-evidence/derived/meta.json': b'{}',
+                 'renamed-profile.json': b'{"schema":"footwork-coach.lesson-profiles.v1"}'}
+        for name,data in files.items():
+            self.write(self.package / self.data_rel / name,data)
+        self.install()
+        for name in files:
+            self.assertFalse((self.game / self.data_rel / name).exists())
+
     def test_first_install_initializes_valid_empty_local_files_without_bundling_user_evidence(self):
         # Even a developer's accidental machine-local source files cannot seed
         # the recipient's preferences, evidence, history, or installation ID.

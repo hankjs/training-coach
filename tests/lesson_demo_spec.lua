@@ -117,6 +117,33 @@ test('records retain observed hits and changes without promoting a counter claim
  eq(r.source_certainty,'conditional_reference');eq(r.recipe_runtime_verified,false);eq(r.actions[1],600);eq(r.first_action_after_frames,1)
  eq(r.expected_route_observed,true);eq(r.expected_steps_observed,1);eq(r.expected_step_count,1)
 end)
+test('separate HP losses survive training regeneration without certifying ambiguous damage',function()
+ local f=fixture();f.point.options[2]=nil;assert(f:begin())
+ local other=f.s.players[2]
+ for _,hp in ipairs({9600,9600,9200,10000})do
+  f.s.players[1].hp=hp;other.hp=hp;f:step({neutral=false,sequence_open=true,events={}})
+ end
+ f:finish_attempt();local r=f.d.records[1]
+ eq(r.own_hp_change,0);eq(#r.own_hp_losses,2);eq(r.own_hp_losses[2].amount,400)
+ eq(r.opponent_hp_change,0);eq(#r.opponent_hp_losses,2)
+ eq(r.opponent_hp_losses[1].amount,400);eq(r.opponent_hp_losses[2].elapsed,3)
+ eq(r.opponent_hp_losses[1].contact,'damage_unknown');eq(r.counter_verified,false)
+end)
+test('zero stun needs exact measured local damage reaction and both hitstops',function()
+ local function run(stop)
+  local f=fixture();f.point.options[2]=nil
+  f.point.options[1].steps={{actions={['663']=true}},{contact='hit'},{contact='hit'}}
+  f.point.options[1].feasibility={reaction={252,14,14},applicable=true,runtime_verified=true,
+   reaction_move=663,observed_hits={900},needed_frames=1}
+  assert(f:begin())
+  local me,b=f.s.players[1],f.s.players[2]
+  me.action_id=663;me.hitstop=stop;b.hp=9100;b.state_name='DAMAGE';b.hitstop=14;b.action_id=252
+  f:step({neutral=false,sequence_open=true,events={{kind='action',action=663}}})
+  eq(f.d.attempt.expected_step,stop==14 and 3 or 2)
+  return f.d.attempt.contact
+ end
+ eq(run(14),'hit');eq(run(0),'damage_unknown')
+end)
 test('a combo stays uninterrupted until its full episode and twelve neutral frames finish',function()
  local f=fixture();assert(f:begin());for _=1,140 do f:step({neutral=false,sequence_open=true})end
  eq(f.requests,0);eq(f.d.status,'running');eq(f.s.paused,false)

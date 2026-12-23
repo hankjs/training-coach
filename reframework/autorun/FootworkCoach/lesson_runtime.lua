@@ -98,7 +98,7 @@ end
 function R:action(action,s)
     if action=='toggle'then if self.lesson.panel then self:close()else self:open()end
     elseif action=='close'then self:close()
-    elseif action=='stop'then self:stop('本次训练已停止')
+    elseif action=='stop'then self:stop('本次训练已停止');self:save()
     elseif action=='start'then
         if not self:side(s)then self.message='当前未识别到英格丽德，请在代入中指定 1P 或 2P';return end
         if not self.input.ready or not self.input.mapped_ready then self.message='原生输入交接不可用，无法开始暂停练习';return end
@@ -171,6 +171,20 @@ function R:confirm_lesson_pause(mask)
     end
     l:pause_confirmed(mask)
 end
+-- Save one small local record at the restored pause. No continuous input
+-- history, replay content, names, account data or controller identifiers.
+function R:archive_demo(s,side)
+    if not Core.allowed(s.context)or s.context.mode~=2 or not s.paused then return end
+    local me,other=s.players[side],s.players[3-side]
+    local stamp=os.time()
+    local path=string.format('FootworkCoach/sessions/demo-%d-%d.json',stamp,s.source_frame or 0)
+    local report={schema='footwork-coach.demo.v1',version=M.version,build=s.build_label or self.config.build_label,
+        recorded_at=stamp,side=side,own=me.character,style=me.style,facing_right=me.facing_right,
+        opponent=other.character,opponent_style=other.style,topic=self.lesson.point and self.lesson.point.topic,
+        source_frame=s.source_frame,records=self.demo.records,counter_verified=false}
+    local ok,saved=pcall(self.api.json.dump_file,path,report)
+    self.demo_archive=ok and saved==true and path or nil
+end
 function R:collect()
     if not self.alive or not self.config.enabled or not Core.allowed(self.adapter:context())then return end
     local s=self.adapter:snapshot();self.snapshot=s
@@ -180,6 +194,7 @@ function R:collect()
         local status=self.demo:tick(s)
         self.demo_status=self.demo.notice
         if status=='completed'then
+            self:archive_demo(s,side)
             local l=self.lesson
             l.phase='prompt';l.resume_pending=nil;l.demo_finished=true;l.key=nil;l.last_frame=nil
             l.episode_key=s.segment_key;l.episode_instance=s.battle_instance
@@ -229,7 +244,7 @@ function R:tick()
     end
     self.modifier,self.modifier_name=Controls.resolve(self.native_binding,self.config.native_func_confirmation,self.config.build_label,self.config.device)
     self.input.modifier=self.modifier
-    if pad.raw_mask==0 then self.input.consume=false end
+    if pad.raw_mask==0 and (not pad.native_mapped or pad.native_mapped.mask==0)then self.input.consume=false end
     local chord=U.has(pad.mask,self.modifier)and pad.mask%16~=0
     if chord then self.input.consume=true end
     local management=U.has(pad.mask,self.modifier)or U.has(pad.mask,32768)
@@ -269,7 +284,7 @@ function R:tick()
         local now=self.adapter:snapshot()
         if now.players and not now.paused then self.lesson:resumed();self.input.prompt=false;self.resume_wait=nil end
     end
-    if self.demo:is_active()and not self.input.consume and pad.raw_mask~=0 and not management then
+    if self.demo:is_active()and not self.input.consume and (pad.raw_mask~=0 or battle_mask~=0)and not management then
         self.demo:cancel('human_override');self.demo_status=self.demo.notice
         self.lesson:cancel(self.demo_status,'observing');self.pause:release('lesson')
         self.observer:reset();self.adviser:reset()
@@ -290,7 +305,9 @@ function R:shutdown()
     if not self.alive then return end
     self:save_calibration(true)
     if self.match then self.match:stop()end
-    self.alive=false;self.demo:cancel('shutdown');self.restore:forget_anchor()
+    self.alive=false
+    if self.restore.cancel_pending_reset then self.restore:cancel_pending_reset()end
+    self.demo:cancel('shutdown');self.restore:forget_anchor()
     self.input:shutdown();self.replay:shutdown();self.pause:release_all();self.queue={}
 end
 function R:guard(fn)

@@ -7,7 +7,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import unittest
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,12 +21,12 @@ VERSION = '1.0.0'
 PRIVATE_FILES = {'user_config.json', 'last_session.json', 'lesson_config.json', 'lesson_observations.json',
                  'lesson_profiles.json', 'install_environment.json', 'input_calibration.json',
                  'update_status.json', '.ds_store', 'reframework.log'}
-PRIVATE_SCHEMAS = {'footwork-coach.observations.v1', 'footwork-coach.session.v2',
+PRIVATE_SCHEMAS = {'footwork-coach.demo.v1', 'footwork-coach.observations.v1', 'footwork-coach.session.v2',
                    'footwork-coach.lesson-observations.v1', 'footwork-coach.lesson-profiles.v1',
                    'footwork-coach.install-environment.v1', 'footwork-coach.input-calibration.v1',
                    'footwork-coach.input-mapping.v1', 'footwork.move_geometry.v1'}
 PRIVATE_DIRECTORIES = {'dist', '__pycache__', '.impeccable', '.data-sync', '.work', '.git',
-                       '.pytest_cache', 'sessions', 'qa', 'acceptance', 'logs', 'native_moves'}
+                       '.pytest_cache', 'sessions', 'qa', 'acceptance', 'logs', 'handoff', 'native_moves', 'coach-evidence'}
 
 
 def release_inputs(root=ROOT):
@@ -46,9 +45,9 @@ def release_inputs(root=ROOT):
         name = path.name.lower()
         if any(part.lower() in PRIVATE_DIRECTORIES for part in parts):
             continue
-        if name in PRIVATE_FILES or name.endswith(('.previous.json', '.log')):
+        if name in PRIVATE_FILES or name.endswith(('.previous.json', '.log', '.sqlite3', '.sqlite3-wal', '.sqlite3-shm', '.sqlite3-journal')):
             continue
-        if name.startswith(('session-', 'qa-', 'qa_')) or 'footworkcoachqa' in name:
+        if name.startswith(('session-', 'qa-', 'qa_', 'measure-')) or 'footworkcoachqa' in name:
             continue
         if path.suffix.lower() == '.json':
             value = json.loads(path.read_text())
@@ -56,7 +55,7 @@ def release_inputs(root=ROOT):
                 schema = value.get('schema')
                 if isinstance(schema, str) and (schema in PRIVATE_SCHEMAS or schema.startswith('footwork-coach.qa')):
                     continue
-                if value.get('kind') == 'sfstats-replay-review':
+                if value.get('kind') == 'sfstats-replay-review' or {'trial','frames','summary'} <= value.keys():
                     continue
         out.append(path)
     return out
@@ -125,11 +124,17 @@ def main():
     reports['official_download'] = {'scope':'offline_mock', 'passed':int(re.search(r'(?m)^.*?pass (\d+)\s*$',output)[1]),
                                     'output':output.splitlines()}
     # Import checks exercise source uncertainty; they do not validate game physics.
-    python_count = unittest.TestLoader().discover(str(ROOT / 'tests'), pattern='test_*.py').countTestCases()
     completed = subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_*.py'],
                                cwd=ROOT, capture_output=True, text=True)
     if completed.returncode:
         raise RuntimeError(completed.stdout + completed.stderr)
+    # Count the actual subprocess run. In-process discovery has a different
+    # sys.path and can silently count an import failure as one test.
+    summary = re.search(r'^Ran (\d+) tests? in ', completed.stderr, re.MULTILINE)
+    if not summary:
+        raise RuntimeError('Missing unittest summary: ' + completed.stderr)
+    skipped = re.search(r'\bskipped=(\d+)', completed.stderr)
+    python_count = int(summary[1]) - (int(skipped[1]) if skipped else 0)
     reports['source_import'] = {'passed': python_count,
                                 'output': (completed.stdout + completed.stderr).splitlines()}
     javascript = list((ROOT / 'prototype').glob('*.js')) + list((ROOT / 'tests').glob('*_spec.js'))

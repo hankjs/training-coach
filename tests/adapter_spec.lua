@@ -127,6 +127,17 @@ test('replay never inherits styles from an unrelated training menu singleton',fu
     local s,a=fixture(24);live(s,a);training_styles(s,71,99)
     local v=a:snapshot();eq(v.players[1].style,'unknown');eq(v.players[2].style,'unknown');eq(a.capabilities.control_styles,false)
 end)
+test('replay reads native control flags and rejects extra or unavailable styles',function()
+    local s,a=fixture(24);live(s,a)
+    a.config.p1_style='modern';a.config.p2_style='classic'
+    local players=s.player.mcPlayer
+    players[0].call=function()return false end
+    players[1].call=function(_,name)return name=='IsInputEasy' end
+    local v=a:snapshot();eq(v.players[1].style,'classic');eq(v.players[2].style,'modern')
+    players[0].call=function()return true end
+    players[1].call=nil
+    v=a:snapshot();eq(v.players[1].style,'unknown');eq(v.players[2].style,'unknown')
+end)
 test('unknown numeric style cannot become classic without an installed enum match',function()
     local s,a=fixture();live(s,a);s.fighters={[0]=obj({CommandType=0},'fighter'),[1]=obj({CommandType=1},'fighter')}
     local v=a:snapshot();eq(v.players[1].style,'unknown');eq(v.players[2].style,'unknown')

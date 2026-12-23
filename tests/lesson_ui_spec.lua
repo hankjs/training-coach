@@ -6,7 +6,7 @@ local passed=0
 local function test(name,fn)local ok,why=pcall(fn);assert(ok,name..': '..tostring(why));passed=passed+1;print('ok '..passed..' - '..name)end
 local function eq(a,b)assert(a==b,tostring(a)..' ~= '..tostring(b))end
 local function contains(text,value)assert(text:find(value,1,true),'missing '..value..' in '..text)end
-local function draw(lesson,demo,details)
+local function draw(lesson,demo,details,hint)
  local f={texts={},windows={},depth=0,ends=0}
  local gui={load_font=function(_,size)eq(size,26);return 1 end,push_font=function()f.depth=f.depth+1 end,
   pop_font=function()f.depth=f.depth-1 end,get_display_size=function()return{x=1280,y=720}end,
@@ -17,6 +17,10 @@ local function draw(lesson,demo,details)
   collapsing_header=function(name)return details and name=='本点全部路线与来源'end}
  local model={lesson=lesson,demo=demo,config={mode=lesson.mode,side=1,topics={confirm=true}},modifier_name='View',input={status='fixture'},
   knowledge={summary=function()return'reference'end,update_text=function()return'offline'end},enqueue=function()error('render must not enqueue gameplay')end}
+ if hint then
+  model.config.enabled=true;model.adviser={projection=hint}
+  model.snapshot={context={mode=2},frame=50,segment_key='now',battle_instance=1,paused=false}
+ end
  UI.new(gui):draw(model);eq(f.depth,0);eq(f.ends,#f.windows)
  function f:text(window)local out={};for _,entry in ipairs(self.texts)do if entry.window==window then out[#out+1]=entry.value end end;return table.concat(out,'\n'),#out end
  return f
@@ -29,6 +33,26 @@ local function lesson(p)
 end
 local function option(id,command,steps,condition)return{id=id,title=command,command=command,steps=steps,condition=condition or'无库存条件',source='source-'..id,source_revision='rev-'..id}end
 local function action(id)return{actions={[tostring(id)]=true}}end
+test('spacing shows measured contact timing instead of earlier source startup',function()
+ local p=point('spacing',{{command='强',startup=9,steps={{actions={['618']=true}}},
+  feasibility={runtime_verified=true,window_basis='none',travel_frames=0,needed_frames=15,observed_hits={400,400},summary='原地距离已测'}}})
+ local lines=UI.option_lines(p)
+ contains(lines[1],'强 15F · 实测 400+400');assert(not lines[1]:find('原地距离已测'))
+ p.options[1].feasibility.observed_frames={15,22}
+ contains(UI.option_lines(p)[1],'强 15/22F · 实测 400+400')
+ p.topic='whiff';p.options[1].feasibility.window_basis='observed_back_walk'
+ contains(UI.option_lines(p)[1],'强 15/22F · 实测 400+400')
+ p.topic='punish';p.options[1].feasibility.window_basis='passive_guard_control'
+ p.options[1].feasibility.window_frames=17
+ contains(UI.option_lines(p)[1],'强 15/22F · 实测 400+400 · 对照恢复 17F')
+ p.options[1].feasibility.delayed_guard=5
+ contains(table.concat(UI.option_lines(p)),'晚 5F 被防')
+ p.options[1].feasibility.delayed_guard=nil
+ p.options[1].feasibility.delay_test={6,'miss','guard'}
+ contains(table.concat(UI.option_lines(p)),'晚 6F · 对手按后挥空 / 下后被防')
+ p.options[1].feasibility.runtime_verified=false
+ contains(UI.option_lines(p)[1],'原地距离已测')
+end)
 test('equivalent actions merge only with compatible conditions and preserve source options',function()
  local p=point('whiff',{
   option('a','LP',{action(1)},'站立；无资源要求'),option('b','5LP',{action(1)},'站立；无资源要求'),
@@ -101,7 +125,7 @@ end)
 test('transparent HUD stays under left healthbar and all thirty full source routes remain in panel details',function()
  local options={};for i=1,30 do options[i]=option('r'..i,'5LP → route'..i,{action(1),action(100+i)},'资源条件-'..i)end
  local l=lesson(point('confirm',options));l.panel=true
- local f=draw(l,nil,true);eq(#f.windows,2);eq(f.windows[1].pos[1],1280*.035);eq(f.windows[1].pos[2],720*.155)
+ local f=draw(l,nil,true);eq(#f.windows,2);eq(f.windows[1].pos[1],1280*.075);eq(f.windows[1].pos[2],720*.155)
  assert(U.has(f.windows[1].flags,128),'HUD must remain transparent');eq(f.windows[1].size[1],1280*.46)
  local text=f:text('SF6 Training Coach 1.0.0')
  for i=1,30 do contains(text,'route'..i);contains(text,'资源条件-'..i);contains(text,'source-r'..i);contains(text,'rev-r'..i)end
@@ -136,5 +160,27 @@ test('per-option feasibility stays distinct and rejected attacks appear only in 
  contains(panel,'2LK');contains(panel,'当前够不到');contains(panel:gsub('\n',''),'不参与动作匹配与演示')
  contains(panel,'输入 / 移动 / 发生共 6F');contains(panel,'窗口 10F');contains(panel,'余量 4F')
  eq(#l.point.options,2);eq(#l.point.knowledge_options,1)
+end)
+test('conditional live reach has no stale frame or cross-battle display',function()
+ local l=Lesson.new();assert(l:configure('coach',{spacing=true}))
+ local hint={frame=50,segment_key='now',battle_instance=1,label='若对方受击框不变',detail='预计相交 · 弱 5F'}
+ local function visible()return draw(l,nil,nil,hint):text('SF6 Coach Options'):find('预计相交',1,true)end
+ assert(visible());hint.frame=49;assert(not visible())
+ hint.frame=50;hint.battle_instance=2;assert(not visible())
+ hint.battle_instance=1;hint.segment_key='earlier';assert(not visible())
+ hint.segment_key='now';l.panel=true;assert(not visible())
+end)
+test('knowledge-only prompt cannot display results from the preceding lesson',function()
+ local p=point('impact',{});p.knowledge_options={option('di','DI',{action(855)})}
+ local l=lesson(p);l.mode='coach';assert(l.demo_finished)
+ local demo={status='completed',records={{command='stale-route',contact='hit'}}}
+ local text=draw(l,demo):text('SF6 Coach Options')
+ assert(not text:find('stale-route',1,true));contains(text,'待测')
+end)
+test('defense shows received damage separately from outgoing contact',function()
+ local lines=UI.demo_lines({status='completed',records={
+  {command='停步',received='hit',own_hp_losses={{amount=300}},contact='none_observed'},
+  {command='后',received='block',contact='none_observed'}}})
+ contains(lines[1],'停步 挨打 -300');contains(lines[1],'后 防住')
 end)
 print('lesson ui: '..passed..' passed')

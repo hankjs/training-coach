@@ -189,6 +189,15 @@ function I:native_device(side)
     if not self.mapped_api or(side~=1 and side~=2)then return end
     local n=tonumber(tostring(self.mapped_api.device:call(self.mapped_api.manager,side-1)))
     if U.finite(n)and n%1==0 and n>=0 and n<16 then return n end
+    -- Training's player-controlled dummy reports -1 on this build even when
+    -- BattleInputLayer device 1 is driving P2. Never reuse the P1 device.
+    if side==2 and n==-1 and self.config.build_label=='steam-build:26450656'then
+        local c=self.adapter:context()
+        if Core.allowed(c)and c.mode==2 and c.training_verified
+            and tonumber(tostring(self.mapped_api.device:call(self.mapped_api.manager,0)))==0 then
+            return 1
+        end
+    end
 end
 function I:read_native_mapped(side,s)
     if not self.alive or not self.mapped_ready or not Core.allowed(self.adapter:context())or(side~=1 and side~=2)then return end
@@ -237,7 +246,7 @@ function I:read()
         if s.paused and current and self.management_drain and self.management_drain.native_ingress_blocked then
             self:drain_management(pad,pad.native_mapped,current.input_absolute,current.input_relative)
         end
-        if self.pending and s and not s.paused and U.finite(s.frame)and s.frame>self.pending.frame+3 then
+        if self.pending and s and not s.paused and U.finite(s.frame)and s.frame>self.pending.deadline then
             local known=self.pending.expected_absolute~=nil
             self:cancel(known and'first_input_not_observed'or'first_input_mapping_unverified')
         end
@@ -246,7 +255,7 @@ function I:read()
 end
 function I:cancel(reason)self.pending=nil;self.demo=false;self.executor:cancel(reason or'cancelled');self.status=reason or'idle'end
 function I:handoff(pad,s,side)
-    if not self.ready or not pad or not mask(pad.raw_mask)or pad.raw_mask==0 or not Executor.writable(s and s.context)or not s.players
+    if not self.ready or not pad or not mask(pad.raw_mask)or (pad.raw_mask==0 and not self.mapped_ready)or not Executor.writable(s and s.context)or not s.players
         or s.battle_instance==nil or not U.finite(s.frame)
         or(side~=1 and side~=2)or(s.context.mode==24 and s.context.takeover_side~=side)then return false end
     local ok,address=pcall(function()return self.reader.pad_object:get_address()end)
@@ -368,7 +377,13 @@ function I:install_mapped(storage)
             end
             if s.paused then return owner.sdk.to_ptr(0)end
             if p.boundary=='player_input'then return ret end
-            if not p.delivery_frame then p.delivery_frame=s.frame;p.delivered=true end
+            if not p.delivery_frame then
+                p.delivery_frame=s.frame;p.delivered=true
+                -- A paused snapshot may precede delivery by one tick. Allow
+                -- four pipeline ticks from delivery, bounded at request + 5.
+                -- Only the delivery frame below may merge the cached value.
+                if p.boundary=='array_input'and p.expected_absolute then p.deadline=math.min(p.frame+5,s.frame+4)end
+            end
             -- Multiple getter calls within the same native input frame see the
             -- same cached tap. Later frames never receive a second injection.
             if p.delivery_frame==s.frame then return owner.sdk.to_ptr(merge(raw,p.native_mask))end

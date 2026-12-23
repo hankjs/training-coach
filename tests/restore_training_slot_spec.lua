@@ -41,8 +41,8 @@ local function fixture(count)
   call=function(_,method,...)
    local a={...};v.native_calls=v.native_calls or{};v.native_calls[#v.native_calls+1]={method=method,args=a}
    if method=='SnapShotLoad'then
-    eq(select('#',...),4);eq(a[1],true);eq(a[2],true);eq(a[3],false);eq(a[4],nil)
-    eq(v.settings_fields.SnapShot_Load_SlotID,3);v.requested=true;v.loaded_pause=true
+    eq(select('#',...),4);eq(a[1],true);eq(a[2],not v.reset_load);eq(a[3],false);eq(a[4],nil)
+    eq(v.settings_fields.SnapShot_Load_SlotID,3);v.requested=true;v.loaded_pause=a[2]
    elseif method=='SetPause'then
     eq(select('#',...),5);eq(a[2],false);eq(a[3],0);eq(a[4],false);eq(a[5],false)
     if v.bridge_error then error('native_pause_bridge_error')end
@@ -67,7 +67,7 @@ local function fixture(count)
     return
    elseif method=='LoadSnapShot'then
     eq(v.settings_fields.SnapShot_Load_SlotID,3);v.loads=(v.loads or 0)+1
-    eq(v.requested,true);eq(v.loaded_pause,true);v.requested=false
+    eq(v.requested,true);eq(v.loaded_pause,not v.reset_load);v.requested=false
     if not v.refuse_load then v.next_storage=v.array[3]end
     if v.load_error then error('native_load_error')end
     v.current=U.copy(v.saved);if v.async_load then v.busy=true end
@@ -253,5 +253,39 @@ test('native pause rearm failure stops restoration without overwriting flags or 
  local v,r=fixture();assert(r:capture(v.current));v.current.source_frame=14600;v.rearm_fail=true
  assert(r:request(v.snapshot,v.current));assert(r:tick(v.current):find('native_rearm_failed',1,true))
  eq(r.result,nil);eq(r.training_lease,nil);eq(v.settings_fields.SnapShot_Load_SlotID,1);eq(v.disposed,0)
+end)
+test('cancel after load rearms an existing panel only if still owned at cleanup',function()
+ for _,case in ipairs({'held','closed','foreign'})do
+  local v,r=fixture();assert(r:capture(v.current));v.current.source_frame=14600;v.async_load=true
+  assert(r:request(v.snapshot,v.current));r.pause.owners.panel=true;r.pause.pm_owned=case~='foreign'
+  local count=0
+  r.pause.rearm=function(_,owner)eq(owner,'panel');count=count+1;return true end
+  r:cancel('cancel');eq(count,0)
+  if case=='closed'then r.pause.owners.panel=nil end
+  v.busy=false;assert(r:poll_cleanup());assert(r:poll_cleanup());eq(count,case=='held'and 1 or 0)
+ end
+end)
+test('cancel while LoadNext commits one owned pause before releasing',function()
+ local v,r=fixture();assert(r:capture(v.current));v.current.source_frame=14600;v.async_load=true
+ assert(r:request(v.snapshot,v.current));r:cancel();r.pause.held=false;r.pause.owners={}
+ local confirmed=false
+ r.pause.confirmed=function()return confirmed end
+ r.pause.release=function(self,k)eq(k,'training_cancel');self.owners[k]=nil end
+ v.busy=false;assert(not r:poll_cleanup());assert(r.pause.owners.training_cancel)
+ assert(not r:poll_cleanup());confirmed=true;assert(r:poll_cleanup())
+ eq(next(r.pause.owners),nil);eq(r.training_pause_lease,nil)
+end)
+test('script reset supersedes only the accepted private pending load',function()
+ for _,case in ipairs({'pending','other','menu','network','changed','failure'})do
+  local v,r=fixture();assert(r:capture(v.current));v.current.source_frame=14600;v.async_load=true
+  assert(r:request(v.snapshot,v.current));v.reset_load=true
+  if case=='other'then v.next_storage=v.array[0]elseif case=='menu'then v.native_menu=true
+  elseif case=='network'then v.network=true elseif case=='changed'then v.current.battle_instance=123
+  elseif case=='failure'then v.load_error=true end
+  r:cancel_pending_reset()
+  eq(v.settings_fields.SnapShot_Load_SlotID,1);eq(v.disposed,0)
+  eq(v.loads,(case=='pending'or case=='failure')and 2 or 1)
+  if case=='pending'then eq(v.loaded_pause,false);eq(r.training_pause_lease,nil)end
+ end
 end)
 print('restore training slot: '..passed..' passed')

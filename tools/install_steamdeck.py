@@ -15,21 +15,23 @@ PRIVATE_FILES = {'user_config.json', 'update_status.json', 'lesson_config.json',
                  'lesson_observations.json', 'install_environment.json', 'last_session.json',
                  'input_calibration.json'}
 PRIVATE_SCHEMAS = {'footwork-coach.input-calibration.v1', 'footwork-coach.input-mapping.v1',
-                   'footwork.move_geometry.v1'}
+                   'footwork.move_geometry.v1', 'footwork-coach.lesson-profiles.v1'}
 
 
 def distributable(source):
     """Install public runtime files, excluding machine state and QA scripts."""
-    public = (source.is_file() and not source.name.endswith('.previous.json')
+    public = (source.is_file() and not source.name.lower().endswith(('.previous.json', '.sqlite3', '.sqlite3-wal', '.sqlite3-shm', '.sqlite3-journal'))
             and source.name.lower() not in PRIVATE_FILES
-            and not source.name.lower().startswith(('qa-', 'aaa_', 'zz_', 'session-'))
-            and not any(part.lower() in {'sessions', 'qa', 'diagnostics', '__pycache__', 'native_moves'}
+            and not source.name.lower().startswith(('qa-', 'aaa_', 'zz_', 'session-', 'measure-'))
+            and not any(part.lower() in {'sessions', 'qa', 'diagnostics', '__pycache__', 'native_moves', 'coach-evidence'}
                         for part in source.relative_to(ROOT / 'reframework').parts[:-1]))
     if public and source.suffix.lower() == '.json':
         try:
             value = json.loads(source.read_text())
         except (ValueError, UnicodeError):
             return public
+        if isinstance(value, dict) and {'frames','trial','summary'} <= value.keys():
+            return False
         if isinstance(value, dict) and isinstance(value.get('schema'), str) and value['schema'] in PRIVATE_SCHEMAS:
             return False
     return public
