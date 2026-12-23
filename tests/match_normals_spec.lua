@@ -139,6 +139,15 @@ check('real observed hitstun and whiff separation provide only candidate respons
         segment_key='roster:1',round=1,mode=3,build=Data.build,own_character=10,own_style='classic',
         opponent_character=32,opponent_style='classic',opponent_action=609,opponent_action_frame=20}}
     local r=Policy.new():decide(s,1,{whiff=true},point);eq(r.topic,'whiff');eq(r.profile_id,nil)
+    for _,field in ipairs({'active_samples','contact_observed','basis'})do
+        local previous=point.geometry[field]
+        point.geometry[field]=nil
+        eq(Policy.new():decide(s,1,{whiff=true},point).relative_mask,10)
+        point.geometry[field]=previous
+    end
+    point.geometry.contact_observed=true
+    eq(Policy.new():decide(s,1,{whiff=true},point).relative_mask,10)
+    point.geometry.contact_observed=false
     point.geometry.overlap=true;eq(Policy.new():decide(s,1,{whiff=true},point).relative_mask,10)
     point.geometry.overlap=false;point.frame=2;eq(Policy.new():decide(s,1,{whiff=true},point).relative_mask,10)
 end)
@@ -183,5 +192,28 @@ check('ranked priorities never bypass timing, geometry, input or scene filters',
     rows[2][3]=4;ranked.characters[1].classic.ground[16]=20;eq(pick('ground'),16)
     me.style='modern';eq(pick('ground'),nil)
     ranked.characters[1]=old
+end)
+check('anti-air requires a continuous descent and reachable hurt boxes on either side',function()
+    for side=1,2 do for _,style in ipairs(styles)do
+        local function response(previous,frame,complete,distance)
+            local p=Policy.new()
+            local function tick(f,y)
+                local s=snap(10,style,side,side==1,'STAND',f,distance)
+                local other=s.players[3-side]
+                other.state_name='JUMP';other.y=y
+                other.boxes.complete=complete
+                other.boxes.hurt[1].bottom=y;other.boxes.hurt[1].top=y+1.2
+                return p:decide(s,side,{air=true})
+            end
+            assert(tick(1,previous).relative_mask<16)
+            return tick(frame,.4)
+        end
+        local hit=response(.6,2,true,.65)
+        eq(hit.topic,'air');assert(mapped(10,style,hit.relative_mask))
+        assert(response(.3,2,true,.65).relative_mask<16)
+        assert(response(.6,3,true,.65).relative_mask<16)
+        assert(response(.6,2,false,.65).relative_mask<16)
+        assert(response(.6,2,true,4).relative_mask<16)
+    end end
 end)
 print(tests..' passed')

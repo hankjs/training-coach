@@ -63,7 +63,7 @@ def eligibility(info,metadata):
     return 'ranked'
 
 
-def audit(root,workers):
+def report_jobs(root):
     with closing(sqlite3.connect((root/'ranked.sqlite3').resolve().as_uri()+'?mode=ro',uri=True)) as db:
         db.execute('BEGIN')
         rows=db.execute('''SELECT replay_id,path,source_sha256,row_json FROM reports
@@ -93,6 +93,11 @@ def audit(root,workers):
                 raise ValueError('duplicate ranked timeline')
             seen.add(track)
         jobs.append((*row,scope))
+    return jobs
+
+
+def audit(root,workers):
+    jobs=report_jobs(root)
     stats,counts=Counter(),Counter()
     with ProcessPoolExecutor(max_workers=workers) as pool:
         for n,(part,events) in enumerate(pool.map(scan,jobs,chunksize=5),1):
