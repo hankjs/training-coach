@@ -118,9 +118,10 @@ def target(actions,ids,labels,cid,targets):
 def classify(counts, refs, catalog, targets):
     """An identical transition in a longer route only supports a segment."""
     found = {}
-    for cid,ids,style in sorted(counts):
-        if style!='classic':
+    for cid,ids in sorted({(i,seq) for i,seq,_ in counts}):
+        if str(cid) not in catalog:
             continue
+        classic = counts[cid,ids,'classic']
         modern = counts[cid,ids,'modern']
         actions = catalog[str(cid)]['actions']
         labels = [compact(actions.get(str(i),{}).get('classic')) for i in ids]
@@ -128,10 +129,15 @@ def classify(counts, refs, catalog, targets):
             continue
         ref = refs.get((cid,ids))
         official = target(actions,ids,labels,cid,targets)
-        if modern or ref or official:
+        # A branch (e.g. the final two hits of a target combo) cannot
+        # stand alone even when both styles landed the same suffix.
+        # Official paired commands can confirm a Modern-only observation.
+        # A Modern guide alone cannot supply missing Classic evidence.
+        if official or (classic and (modern or ref)):
             found[cid,ids] = dict(character=catalog[str(cid)]['name'],ids=ids,classic=' '.join(labels),
-                classic_count=counts[cid,ids,'classic'],modern_count=modern,
-                shared=bool(modern or official or ref['scope']=='full'),guide=ref,official=official)
+                classic_count=classic,modern_count=modern,
+                shared=not labels[0].startswith('>') and bool(official or (classic and modern) or (ref and ref['scope']=='full')),
+                guide=ref,official=official)
     return found
 
 
@@ -140,7 +146,7 @@ def tag(found,cid,first,follow):
     exact = found.get((cid,pair))
     if exact and exact['shared']:
         return 'shared'
-    if any(c==cid and ids[:2]==pair and row['guide'] for (c,ids),row in found.items()):
+    if any(c==cid and ids[:2]==pair for c,ids in found):
         return 'shared_segment'
 
 

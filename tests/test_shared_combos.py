@@ -31,7 +31,7 @@ class SharedCombos(TestCase):
         counts[1,(1,2,3),'modern']=1
         found = sc.classify(counts,{},self.book,{})
         self.assertTrue(found[1,(1,2,3)]['shared'])
-        self.assertIsNone(sc.tag(found,1,1,2))
+        self.assertEqual(sc.tag(found,1,1,2),'shared_segment')
 
     def test_target_identity_and_conditions(self):
         a = dict(角色编号='1',分类='特殊技',输入指令='2+MK > 6+LK',指令附带条件='',输入解析='已提取',
@@ -43,6 +43,10 @@ class SharedCombos(TestCase):
         row, = sc.official_pairs([a,b])
         counts = Counter({(1,(1,3),'classic'):1})
         self.assertTrue(sc.classify(counts,{},self.book,{(1,row['classic']):row}))
+        modern_only = Counter({(1,(1,3),'modern'):1})
+        found = sc.classify(modern_only,{},self.book,{(1,row['classic']):row})
+        self.assertEqual(found[1,(1,3)]['classic_count'],0)
+        self.assertTrue(found[1,(1,3)]['shared'])
         row['modern']='2M>6H'
         self.assertFalse(sc.classify(counts,{},self.book,{(1,row['classic']):row}))
 
@@ -62,3 +66,27 @@ class SharedCombos(TestCase):
         combo['damage']=400
         combo['moves'].pop(0)
         self.assertFalse(run())
+
+    def test_both_sides_do_not_promote_a_detached_branch(self):
+        counts = Counter({(1,(3,3),s):1 for s in ('classic','modern')})
+        counts[34,(1,2),'classic']=1
+        found = sc.classify(counts,{},self.book,{})
+        self.assertFalse(found[1,(3,3)]['shared'])
+        self.assertNotIn((34,(1,2)),found)
+        self.assertEqual(sc.tag(found,1,3,3),'shared_segment')
+
+    def test_ranked_both_styles_can_corroborate_a_guide_fragment(self):
+        counts = Counter({(1,(1,2),s):1 for s in ('classic','modern')})
+        refs = sc.guides(self.book,[dict(self.ref,scope='segment')])
+        found = sc.classify(counts,refs,self.book,{})
+        self.assertEqual(sc.tag(found,1,1,2),'shared')
+        self.assertEqual(found[1,(1,2)]['guide']['scope'],'segment')
+
+    def test_ranked_metadata_required_for_expansion(self):
+        from tools.audit_shared_combos import eligibility
+        info = dict(source_round_count=2,character_ids=[1,2])
+        meta = dict(players=[['a',1],['b',2]],side_order_verified=True,battle_type_id=1,round_count=2)
+        self.assertEqual(eligibility(info,[meta]),'ranked')
+        for change in [dict(battle_type_id=4),dict(round_count=3),dict(players=[['a',2],['b',1]])]:
+            self.assertNotEqual(eligibility(info,[{**meta,**change}]),'ranked')
+        self.assertNotEqual(eligibility(info,[meta,dict(meta,battle_type_id=2)]),'ranked')

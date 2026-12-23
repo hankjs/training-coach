@@ -3,8 +3,70 @@
   "sources": "4afa2aee8ae55fe389d978269bed8637e805a4644a69dd132f16e1fc71e1801f",
   "official_frames": "1d1a3d77e0c98fa666bd6162ff29f4829c27de8f953f20a73dfe911d63a232bb",
   "official_pairs": "63b642484c72b47df1120992f7829a9034dd6ca780213907207f4c197386fcbb",
-  "checked": 1090,
+  "checked": 5706,
+  "quota_checked": 1090,
+  "snapshot": "ce248a5507a64bda6e45de07898011df7e4053a3562f184fb9fafa2143bf18ba",
+  "stats": {
+    "checked": 5706,
+    "classic": 2722,
+    "complete": 1935,
+    "incomplete": 911,
+    "incomplete_combos": 12584,
+    "modern": 378,
+    "other_mode": 384,
+    "other_mode_combos": 4881,
+    "ranked": 1550,
+    "ranked_combos": 19935,
+    "raw": 37416,
+    "reports": 2846,
+    "short": 4791,
+    "unmatched": 1,
+    "unmatched_combos": 16
+  },
   "routes": [
+    {
+      "character": "Ryu",
+      "ids": [
+        605,
+        687,
+        689
+      ],
+      "classic": "MP >LK >HK",
+      "classic_count": 2,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 1,
+        "classic": "MP>LK>HK",
+        "modern": "M>M>M",
+        "name": "Fuwa Triple Strike(3)",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/ryu/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ryu",
+      "ids": [
+        608,
+        685
+      ],
+      "classic": "HP >HK",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 1,
+        "classic": "HP>HK",
+        "modern": "H>H",
+        "name": "High Double Strike",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/ryu/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
     {
       "character": "Luke",
       "ids": [
@@ -14,8 +76,8 @@
         679
       ],
       "classic": "MP >MP >MP >MP",
-      "classic_count": 1,
-      "modern_count": 2,
+      "classic_count": 3,
+      "modern_count": 3,
       "shared": true,
       "guide": {
         "character": "Luke",
@@ -37,7 +99,9 @@
         "modern": "M>M>M>M",
         "name": "Snapback Combo(4)",
         "url": "https://www.streetfighter.com/6/zh-hans/character/luke/frame"
-      }
+      },
+      "quota_classic": 1,
+      "quota_modern": 2
     },
     {
       "character": "Luke",
@@ -46,11 +110,74 @@
         902
       ],
       "classic": "HP 236MP",
-      "classic_count": 2,
-      "modern_count": 7,
+      "classic_count": 14,
+      "modern_count": 16,
       "shared": true,
       "guide": null,
-      "official": null
+      "official": null,
+      "quota_classic": 2,
+      "quota_modern": 7
+    },
+    {
+      "character": "Luke",
+      "ids": [
+        618,
+        620
+      ],
+      "classic": "2LP 2LP",
+      "classic_count": 4,
+      "modern_count": 4,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Luke",
+      "ids": [
+        618,
+        620,
+        620
+      ],
+      "classic": "2LP 2LP 2LP",
+      "classic_count": 2,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
+    },
+    {
+      "character": "Luke",
+      "ids": [
+        618,
+        623
+      ],
+      "classic": "2LP 2MP",
+      "classic_count": 3,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 1
+    },
+    {
+      "character": "Luke",
+      "ids": [
+        629,
+        620
+      ],
+      "classic": "2LK 2LP",
+      "classic_count": 2,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
     },
     {
       "character": "Luke",
@@ -59,8 +186,8 @@
         681
       ],
       "classic": "2MK >2HP",
-      "classic_count": 4,
-      "modern_count": 0,
+      "classic_count": 10,
+      "modern_count": 5,
       "shared": true,
       "guide": null,
       "official": {
@@ -69,7 +196,136 @@
         "modern": "2M>2M",
         "name": "Nose Breaker",
         "url": "https://www.streetfighter.com/6/zh-hans/character/luke/frame"
-      }
+      },
+      "quota_classic": 4,
+      "quota_modern": 0
+    },
+    {
+      "character": "Luke",
+      "ids": [
+        906,
+        907
+      ],
+      "classic": "236PP PP",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
+    },
+    {
+      "character": "Luke",
+      "ids": [
+        958,
+        967
+      ],
+      "classic": "623PP j.PP",
+      "classic_count": 9,
+      "modern_count": 4,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 2,
+      "quota_modern": 0
+    },
+    {
+      "character": "ChunLi",
+      "ids": [
+        600,
+        634
+      ],
+      "classic": "LP LP",
+      "classic_count": 2,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "ChunLi",
+      "ids": [
+        600,
+        637
+      ],
+      "classic": "LP 2LP",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "ChunLi",
+      "ids": [
+        612,
+        637,
+        942
+      ],
+      "classic": "2LK 2LP [2]8LK",
+      "classic_count": 2,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "ChunLi",
+      "ids": [
+        613,
+        902
+      ],
+      "classic": "2MK [4]6HP",
+      "classic_count": 3,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 3,
+      "quota_modern": 0
+    },
+    {
+      "character": "ChunLi",
+      "ids": [
+        613,
+        915
+      ],
+      "classic": "2MK 236MK",
+      "classic_count": 7,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Manon",
+      "ids": [
+        605,
+        607
+      ],
+      "classic": "MP >MK",
+      "classic_count": 1,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 5,
+        "classic": "MP>MK",
+        "modern": "M>M",
+        "name": "À Terre",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/manon/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
     },
     {
       "character": "Manon",
@@ -78,7 +334,7 @@
         611
       ],
       "classic": "HP >HP",
-      "classic_count": 2,
+      "classic_count": 23,
       "modern_count": 0,
       "shared": true,
       "guide": null,
@@ -88,7 +344,9 @@
         "modern": "H>H",
         "name": "Temps Lié",
         "url": "https://www.streetfighter.com/6/zh-hans/character/manon/frame"
-      }
+      },
+      "quota_classic": 2,
+      "quota_modern": 0
     },
     {
       "character": "Manon",
@@ -97,7 +355,7 @@
         632
       ],
       "classic": "2HP >HP",
-      "classic_count": 2,
+      "classic_count": 10,
       "modern_count": 0,
       "shared": true,
       "guide": null,
@@ -107,7 +365,30 @@
         "modern": "2H>H",
         "name": "Allongé",
         "url": "https://www.streetfighter.com/6/zh-hans/character/manon/frame"
-      }
+      },
+      "quota_classic": 2,
+      "quota_modern": 0
+    },
+    {
+      "character": "Zangief",
+      "ids": [
+        604,
+        605
+      ],
+      "classic": "MP >MP",
+      "classic_count": 2,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 6,
+        "classic": "MP>MP",
+        "modern": "M>M",
+        "name": "Machine Gun Chops(2)",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/zangief/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
     },
     {
       "character": "Zangief",
@@ -117,8 +398,8 @@
         606
       ],
       "classic": "MP >MP >MP",
-      "classic_count": 6,
-      "modern_count": 0,
+      "classic_count": 16,
+      "modern_count": 3,
       "shared": true,
       "guide": null,
       "official": {
@@ -127,7 +408,450 @@
         "modern": "M>M>M",
         "name": "Machine Gun Chops(3)",
         "url": "https://www.streetfighter.com/6/zh-hans/character/zangief/frame"
-      }
+      },
+      "quota_classic": 6,
+      "quota_modern": 0
+    },
+    {
+      "character": "Zangief",
+      "ids": [
+        605,
+        606
+      ],
+      "classic": ">MP >MP",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": false,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
+    },
+    {
+      "character": "Zangief",
+      "ids": [
+        617,
+        617
+      ],
+      "classic": "2LP 2LP",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Zangief",
+      "ids": [
+        617,
+        618
+      ],
+      "classic": "2LP 2LP",
+      "classic_count": 3,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Zangief",
+      "ids": [
+        617,
+        618,
+        619,
+        618
+      ],
+      "classic": "2LP 2LP 2LP 2LP",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Zangief",
+      "ids": [
+        621,
+        901
+      ],
+      "classic": "2MP PPP",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Zangief",
+      "ids": [
+        621,
+        903
+      ],
+      "classic": "2MP PP",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Zangief",
+      "ids": [
+        627,
+        601
+      ],
+      "classic": "2LK LP",
+      "classic_count": 11,
+      "modern_count": 3,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
+    },
+    {
+      "character": "Zangief",
+      "ids": [
+        627,
+        601,
+        901
+      ],
+      "classic": "2LK LP PPP",
+      "classic_count": 1,
+      "modern_count": 7,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Zangief",
+      "ids": [
+        627,
+        601,
+        903
+      ],
+      "classic": "2LK LP PP",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Zangief",
+      "ids": [
+        655,
+        901
+      ],
+      "classic": "3MP PPP",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Zangief",
+      "ids": [
+        678,
+        679
+      ],
+      "classic": "22MK >MK",
+      "classic_count": 2,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "JP",
+      "ids": [
+        607,
+        642
+      ],
+      "classic": "HK >HP",
+      "classic_count": 8,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 7,
+        "classic": "HK>HP",
+        "modern": "H>H",
+        "name": "Zilant",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/jp/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "JP",
+      "ids": [
+        613,
+        900
+      ],
+      "classic": "2LP 236LP",
+      "classic_count": 11,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 2,
+      "quota_modern": 0
+    },
+    {
+      "character": "JP",
+      "ids": [
+        618,
+        602,
+        900
+      ],
+      "classic": "2LK LP 236LP",
+      "classic_count": 2,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
+    },
+    {
+      "character": "JP",
+      "ids": [
+        621,
+        613,
+        900
+      ],
+      "classic": "2MK 2LP 236LP",
+      "classic_count": 6,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
+    },
+    {
+      "character": "JP",
+      "ids": [
+        637,
+        638
+      ],
+      "classic": "4MP >MP",
+      "classic_count": 2,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 7,
+        "classic": "4MP>MP",
+        "modern": "4M>M",
+        "name": "Grom Strelka(2)",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/jp/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Dhalsim",
+      "ids": [
+        654,
+        968
+      ],
+      "classic": "1HP 63214HP",
+      "classic_count": 6,
+      "modern_count": 2,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 2
+    },
+    {
+      "character": "Cammy",
+      "ids": [
+        600,
+        601,
+        902
+      ],
+      "classic": "LP LP 236MK",
+      "classic_count": 1,
+      "modern_count": 2,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ken",
+      "ids": [
+        600,
+        601
+      ],
+      "classic": "LP LP",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ken",
+      "ids": [
+        604,
+        677
+      ],
+      "classic": "MP >HP",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ken",
+      "ids": [
+        606,
+        921,
+        924
+      ],
+      "classic": "HP 236MK >6LK",
+      "classic_count": 7,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ken",
+      "ids": [
+        606,
+        921,
+        926
+      ],
+      "classic": "HP 236MK >6HK",
+      "classic_count": 5,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ken",
+      "ids": [
+        606,
+        922,
+        926,
+        956
+      ],
+      "classic": "HP 236HK >6HK 623MP",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ken",
+      "ids": [
+        609,
+        920
+      ],
+      "classic": "LK 236LK",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ken",
+      "ids": [
+        609,
+        920,
+        924
+      ],
+      "classic": "LK 236LK >6LK",
+      "classic_count": 1,
+      "modern_count": 13,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ken",
+      "ids": [
+        609,
+        920,
+        926
+      ],
+      "classic": "LK 236LK >6HK",
+      "classic_count": 5,
+      "modern_count": 7,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 2,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ken",
+      "ids": [
+        626,
+        922
+      ],
+      "classic": "2HP 236HK",
+      "classic_count": 1,
+      "modern_count": 0,
+      "shared": false,
+      "guide": {
+        "character": "Ken",
+        "ids": [
+          626,
+          922
+        ],
+        "classic": "2HP 236HK",
+        "modern": "2强 236强",
+        "scope": "segment",
+        "note": "攻略另接强派生及后续，保留版边条件",
+        "url": "https://sf6-genten.com/article/ken-modern-combo-list-sukoreru"
+      },
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
     },
     {
       "character": "Ken",
@@ -137,7 +861,7 @@
         924
       ],
       "classic": "2MK 236MK >6LK",
-      "classic_count": 2,
+      "classic_count": 12,
       "modern_count": 0,
       "shared": false,
       "guide": {
@@ -153,7 +877,9 @@
         "note": "攻略后接 SA3",
         "url": "https://sf6-genten.com/article/ken-modern-combo-list-sukoreru"
       },
-      "official": null
+      "official": null,
+      "quota_classic": 2,
+      "quota_modern": 0
     },
     {
       "character": "Ken",
@@ -163,9 +889,9 @@
         926
       ],
       "classic": "2MK 236MK >6HK",
-      "classic_count": 6,
-      "modern_count": 0,
-      "shared": false,
+      "classic_count": 39,
+      "modern_count": 2,
+      "shared": true,
       "guide": {
         "character": "Ken",
         "ids": [
@@ -179,7 +905,56 @@
         "note": "近身或版边，攻略后接 SA3",
         "url": "https://sf6-genten.com/article/ken-modern-combo-list-sukoreru"
       },
-      "official": null
+      "official": null,
+      "quota_classic": 6,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ken",
+      "ids": [
+        921,
+        924
+      ],
+      "classic": "236MK >6LK",
+      "classic_count": 8,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ken",
+      "ids": [
+        930,
+        936
+      ],
+      "classic": ">6LK >6K",
+      "classic_count": 1,
+      "modern_count": 2,
+      "shared": false,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "DeeJay",
+      "ids": [
+        600,
+        601,
+        668,
+        669
+      ],
+      "classic": "LP LP >MK >MK",
+      "classic_count": 3,
+      "modern_count": 4,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
     },
     {
       "character": "DeeJay",
@@ -189,7 +964,7 @@
         669
       ],
       "classic": "LP >MK >MK",
-      "classic_count": 3,
+      "classic_count": 5,
       "modern_count": 0,
       "shared": true,
       "guide": null,
@@ -199,7 +974,176 @@
         "modern": "L>M>M",
         "name": "Threebeat Combo (3)",
         "url": "https://www.streetfighter.com/6/zh-hans/character/deejay/frame"
-      }
+      },
+      "quota_classic": 3,
+      "quota_modern": 0
+    },
+    {
+      "character": "DeeJay",
+      "ids": [
+        601,
+        668,
+        669
+      ],
+      "classic": "LP >MK >MK",
+      "classic_count": 0,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 11,
+        "classic": "LP>MK>MK",
+        "modern": "L>M>M",
+        "name": "Threebeat Combo (3)",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/deejay/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "DeeJay",
+      "ids": [
+        604,
+        671
+      ],
+      "classic": "MP >MP",
+      "classic_count": 1,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 11,
+        "classic": "MP>MP",
+        "modern": "M>M",
+        "name": "Funky Dance (2)",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/deejay/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "DeeJay",
+      "ids": [
+        623,
+        621,
+        957
+      ],
+      "classic": "2HP 2MP [2]8HK",
+      "classic_count": 3,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
+    },
+    {
+      "character": "DeeJay",
+      "ids": [
+        623,
+        957
+      ],
+      "classic": "2HP [2]8HK",
+      "classic_count": 4,
+      "modern_count": 3,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "DeeJay",
+      "ids": [
+        626,
+        618,
+        974
+      ],
+      "classic": "2LK 2LP 236MK",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Lily",
+      "ids": [
+        608,
+        601
+      ],
+      "classic": "LK LP",
+      "classic_count": 3,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Lily",
+      "ids": [
+        616,
+        617
+      ],
+      "classic": "2LP 2LP",
+      "classic_count": 3,
+      "modern_count": 2,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Lily",
+      "ids": [
+        616,
+        617,
+        618
+      ],
+      "classic": "2LP 2LP 2LP",
+      "classic_count": 3,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Lily",
+      "ids": [
+        616,
+        617,
+        930
+      ],
+      "classic": "2LP 2LP 236MK",
+      "classic_count": 1,
+      "modern_count": 3,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 1
+    },
+    {
+      "character": "Lily",
+      "ids": [
+        622,
+        923
+      ],
+      "classic": "2HP 236LK",
+      "classic_count": 3,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 1
     },
     {
       "character": "Lily",
@@ -208,11 +1152,13 @@
         929
       ],
       "classic": "2HP 236LK",
-      "classic_count": 1,
+      "classic_count": 7,
       "modern_count": 1,
       "shared": true,
       "guide": null,
-      "official": null
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 1
     },
     {
       "character": "Lily",
@@ -222,11 +1168,51 @@
         930
       ],
       "classic": "2LK 2LP 236MK",
-      "classic_count": 2,
+      "classic_count": 3,
+      "modern_count": 2,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 2,
+      "quota_modern": 1
+    },
+    {
+      "character": "Juri",
+      "ids": [
+        603,
+        604,
+        605
+      ],
+      "classic": "MP >4HP >HP",
+      "classic_count": 1,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 16,
+        "classic": "MP>4HP>HP",
+        "modern": "M>4M>M",
+        "name": "Death Crest(3)",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/juri/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Juri",
+      "ids": [
+        603,
+        623,
+        904
+      ],
+      "classic": "MP 2MP 214MK",
+      "classic_count": 4,
       "modern_count": 1,
       "shared": true,
       "guide": null,
-      "official": null
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
     },
     {
       "character": "Juri",
@@ -250,7 +1236,24 @@
         "note": "蹲轻和站轻之后的收尾两招",
         "url": "https://goziline.com/archives/53597"
       },
-      "official": null
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
+    },
+    {
+      "character": "Juri",
+      "ids": [
+        615,
+        989
+      ],
+      "classic": "HK 623HP",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
     },
     {
       "character": "Juri",
@@ -261,8 +1264,8 @@
         989
       ],
       "classic": "2LP 2LP 2LP 623HP",
-      "classic_count": 5,
-      "modern_count": 0,
+      "classic_count": 6,
+      "modern_count": 2,
       "shared": true,
       "guide": {
         "character": "Juri",
@@ -278,7 +1281,75 @@
         "note": "三次蹲轻拳接强天穿轮，选择手动输入分支",
         "url": "https://sorehododemonai-gamer-a.hatenablog.com/entry/2023/11/12/173420"
       },
-      "official": null
+      "official": null,
+      "quota_classic": 5,
+      "quota_modern": 0
+    },
+    {
+      "character": "Juri",
+      "ids": [
+        634,
+        904
+      ],
+      "classic": "2MK 214MK",
+      "classic_count": 19,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 13,
+      "quota_modern": 0
+    },
+    {
+      "character": "Juri",
+      "ids": [
+        634,
+        905
+      ],
+      "classic": "2MK 214MK",
+      "classic_count": 8,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
+    },
+    {
+      "character": "Juri",
+      "ids": [
+        965,
+        966
+      ],
+      "classic": ">j.214K >j.K",
+      "classic_count": 14,
+      "modern_count": 1,
+      "shared": false,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
+    },
+    {
+      "character": "Marisa",
+      "ids": [
+        600,
+        601
+      ],
+      "classic": "LP >LP",
+      "classic_count": 1,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 17,
+        "classic": "LP>LP",
+        "modern": "L>L",
+        "name": "Light Two Hitter",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/marisa/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
     },
     {
       "character": "Marisa",
@@ -287,7 +1358,7 @@
         605
       ],
       "classic": "MP >MP",
-      "classic_count": 4,
+      "classic_count": 13,
       "modern_count": 0,
       "shared": true,
       "guide": {
@@ -308,7 +1379,41 @@
         "modern": "AUTOM>M",
         "name": "Medium Two Hitter",
         "url": "https://www.streetfighter.com/6/zh-hans/character/marisa/frame"
-      }
+      },
+      "quota_classic": 4,
+      "quota_modern": 0
+    },
+    {
+      "character": "Marisa",
+      "ids": [
+        633,
+        622,
+        923,
+        924
+      ],
+      "classic": "2LK 2LP 214LP >6P",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
+    },
+    {
+      "character": "Marisa",
+      "ids": [
+        646,
+        647
+      ],
+      "classic": "j.MP >j.MP",
+      "classic_count": 2,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
     },
     {
       "character": "Marisa",
@@ -317,7 +1422,7 @@
         668
       ],
       "classic": "6MP >HP",
-      "classic_count": 3,
+      "classic_count": 6,
       "modern_count": 0,
       "shared": true,
       "guide": null,
@@ -327,7 +1432,163 @@
         "modern": "6M>M",
         "name": "Novacula Swipe",
         "url": "https://www.streetfighter.com/6/zh-hans/character/marisa/frame"
-      }
+      },
+      "quota_classic": 3,
+      "quota_modern": 0
+    },
+    {
+      "character": "Guile",
+      "ids": [
+        605,
+        607
+      ],
+      "classic": "MP >4HP",
+      "classic_count": 1,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 18,
+        "classic": "MP>4HP",
+        "modern": "AUTOH>H",
+        "name": "Recoil Cannon",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/guile/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ed",
+      "ids": [
+        600,
+        601
+      ],
+      "classic": "LP LP",
+      "classic_count": 7,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ed",
+      "ids": [
+        600,
+        601,
+        997
+      ],
+      "classic": "LP LP 214MP",
+      "classic_count": 3,
+      "modern_count": 3,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ed",
+      "ids": [
+        600,
+        603,
+        681,
+        999
+      ],
+      "classic": "LP MP >HP 214HP",
+      "classic_count": 6,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 2,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ed",
+      "ids": [
+        603,
+        681
+      ],
+      "classic": "MP >HP",
+      "classic_count": 4,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 19,
+        "classic": "MP>HP",
+        "modern": "AUTOM>M",
+        "name": "Body Blow Combination",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/ed/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ed",
+      "ids": [
+        617,
+        674
+      ],
+      "classic": "LK >LK",
+      "classic_count": 3,
+      "modern_count": 4,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 19,
+        "classic": "LK>LK",
+        "modern": "L>L",
+        "name": "Flicker Combination(2)",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/ed/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ed",
+      "ids": [
+        617,
+        674,
+        675
+      ],
+      "classic": "LK >LK >LK",
+      "classic_count": 9,
+      "modern_count": 6,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 19,
+        "classic": "LK>LK>LK",
+        "modern": "L>L>L",
+        "name": "Flicker Combination(3)",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/ed/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ed",
+      "ids": [
+        618,
+        677
+      ],
+      "classic": "MK >MK",
+      "classic_count": 2,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 19,
+        "classic": "MK>MK",
+        "modern": "M>M",
+        "name": "Hitman Combination(2)",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/ed/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
     },
     {
       "character": "Ed",
@@ -337,7 +1598,7 @@
         678
       ],
       "classic": "MK >MK >HP",
-      "classic_count": 2,
+      "classic_count": 9,
       "modern_count": 0,
       "shared": true,
       "guide": null,
@@ -347,7 +1608,133 @@
         "modern": "M>M>M",
         "name": "Hitman Combination(3)",
         "url": "https://www.streetfighter.com/6/zh-hans/character/ed/frame"
-      }
+      },
+      "quota_classic": 2,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ed",
+      "ids": [
+        642,
+        683
+      ],
+      "classic": "2HK >HP",
+      "classic_count": 1,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 19,
+        "classic": "2HK>HP",
+        "modern": "2H>H",
+        "name": "Low Smash Combination",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/ed/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "EHonda",
+      "ids": [
+        603,
+        670
+      ],
+      "classic": "MP >3HK",
+      "classic_count": 1,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 20,
+        "classic": "MP>3HK",
+        "modern": "M>3M",
+        "name": "Toko Shizume",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/ehonda/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "EHonda",
+      "ids": [
+        615,
+        616,
+        617,
+        946
+      ],
+      "classic": "2LP 2LP 2LP [2]8LK",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "EHonda",
+      "ids": [
+        626,
+        616,
+        919
+      ],
+      "classic": "2LK 2LP 214LP",
+      "classic_count": 2,
+      "modern_count": 2,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
+    },
+    {
+      "character": "EHonda",
+      "ids": [
+        963,
+        964
+      ],
+      "classic": ">P >P",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": false,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Jamie",
+      "ids": [
+        603,
+        604
+      ],
+      "classic": "LP >LK",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Jamie",
+      "ids": [
+        603,
+        604,
+        605,
+        904,
+        921,
+        922
+      ],
+      "classic": "LP >LK >MP 236MP 6K 6K",
+      "classic_count": 2,
+      "modern_count": 3,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
     },
     {
       "character": "Jamie",
@@ -358,11 +1745,163 @@
         999
       ],
       "classic": "LP >LK >MP 236LK",
+      "classic_count": 5,
+      "modern_count": 2,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 1
+    },
+    {
+      "character": "Jamie",
+      "ids": [
+        608,
+        603,
+        604,
+        605,
+        999
+      ],
+      "classic": "MP LP >LK >MP 236LK",
+      "classic_count": 4,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Jamie",
+      "ids": [
+        610,
+        622,
+        900,
+        901,
+        902
+      ],
+      "classic": "HP 2LP 236LP 6P 6P",
       "classic_count": 1,
       "modern_count": 1,
       "shared": true,
       "guide": null,
-      "official": null
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Jamie",
+      "ids": [
+        617,
+        904,
+        921,
+        922
+      ],
+      "classic": "MK 236MP 6K 6K",
+      "classic_count": 1,
+      "modern_count": 4,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Jamie",
+      "ids": [
+        620,
+        904,
+        921,
+        922
+      ],
+      "classic": "HK 236MP 6K 6K",
+      "classic_count": 3,
+      "modern_count": 2,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
+    },
+    {
+      "character": "Jamie",
+      "ids": [
+        620,
+        954
+      ],
+      "classic": "HK 214PP",
+      "classic_count": 1,
+      "modern_count": 3,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Jamie",
+      "ids": [
+        622,
+        603,
+        604,
+        605,
+        999
+      ],
+      "classic": "2LP LP >LK >MP 236LK",
+      "classic_count": 2,
+      "modern_count": 2,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 1
+    },
+    {
+      "character": "Jamie",
+      "ids": [
+        622,
+        624
+      ],
+      "classic": "2LP 2LP",
+      "classic_count": 2,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Jamie",
+      "ids": [
+        628,
+        953
+      ],
+      "classic": "2HP 214HP",
+      "classic_count": 1,
+      "modern_count": 2,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Jamie",
+      "ids": [
+        635,
+        904,
+        921,
+        922
+      ],
+      "classic": "2MK 236MP 6K 6K",
+      "classic_count": 24,
+      "modern_count": 3,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 10,
+      "quota_modern": 0
     },
     {
       "character": "Jamie",
@@ -371,8 +1910,8 @@
         641
       ],
       "classic": "2HK >HK",
-      "classic_count": 6,
-      "modern_count": 0,
+      "classic_count": 25,
+      "modern_count": 2,
       "shared": true,
       "guide": null,
       "official": {
@@ -381,7 +1920,97 @@
         "modern": "3H>H",
         "name": "Phantom Sway(2)",
         "url": "https://www.streetfighter.com/6/zh-hans/character/jamie/frame"
-      }
+      },
+      "quota_classic": 6,
+      "quota_modern": 0
+    },
+    {
+      "character": "Akuma",
+      "ids": [
+        605,
+        606,
+        976,
+        984
+      ],
+      "classic": "MP >MP 214MP 6P",
+      "classic_count": 2,
+      "modern_count": 2,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Akuma",
+      "ids": [
+        605,
+        606,
+        978,
+        986
+      ],
+      "classic": "MP >MP 214PP 6P",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Akuma",
+      "ids": [
+        608,
+        977,
+        985,
+        1022
+      ],
+      "classic": "HP 214HP 6P 214HK",
+      "classic_count": 4,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Akuma",
+      "ids": [
+        614,
+        615
+      ],
+      "classic": "MK >HK",
+      "classic_count": 7,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 22,
+        "classic": "MK>HK",
+        "modern": "M>H",
+        "name": "Bone Crusher Axe Kick",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/gouki_akuma/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Akuma",
+      "ids": [
+        617,
+        630,
+        1022
+      ],
+      "classic": "HK 2HP 214HK",
+      "classic_count": 3,
+      "modern_count": 2,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 2,
+      "quota_modern": 0
     },
     {
       "character": "Akuma",
@@ -391,8 +2020,8 @@
         670
       ],
       "classic": "6HP >6HP >HK",
-      "classic_count": 2,
-      "modern_count": 0,
+      "classic_count": 4,
+      "modern_count": 1,
       "shared": true,
       "guide": null,
       "official": {
@@ -401,7 +2030,9 @@
         "modern": "6H>H>H",
         "name": "Kikoku Combination(3)",
         "url": "https://www.streetfighter.com/6/zh-hans/character/gouki_akuma/frame"
-      }
+      },
+      "quota_classic": 2,
+      "quota_modern": 0
     },
     {
       "character": "Sagat",
@@ -410,7 +2041,7 @@
         608
       ],
       "classic": "HP >HK",
-      "classic_count": 2,
+      "classic_count": 4,
       "modern_count": 0,
       "shared": true,
       "guide": null,
@@ -420,7 +2051,9 @@
         "modern": "H>H",
         "name": "Tiger Sting",
         "url": "https://www.streetfighter.com/6/zh-hans/character/sagat/frame"
-      }
+      },
+      "quota_classic": 2,
+      "quota_modern": 0
     },
     {
       "character": "Sagat",
@@ -429,7 +2062,7 @@
         615
       ],
       "classic": "MK >HK",
-      "classic_count": 5,
+      "classic_count": 13,
       "modern_count": 0,
       "shared": true,
       "guide": null,
@@ -439,7 +2072,199 @@
         "modern": "M>M",
         "name": "Middle Step Kick",
         "url": "https://www.streetfighter.com/6/zh-hans/character/sagat/frame"
-      }
+      },
+      "quota_classic": 5,
+      "quota_modern": 0
+    },
+    {
+      "character": "MBison",
+      "ids": [
+        600,
+        615,
+        601,
+        900
+      ],
+      "classic": "LP 2LP LP 236LK",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "MBison",
+      "ids": [
+        604,
+        655
+      ],
+      "classic": "MP >6HP",
+      "classic_count": 2,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 26,
+        "classic": "MP>6HP",
+        "modern": "AUTOH>6H",
+        "name": "Shadow Hammer",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/vega_mbison/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "MBison",
+      "ids": [
+        604,
+        656
+      ],
+      "classic": "MP >2HK",
+      "classic_count": 2,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 26,
+        "classic": "MP>2HK",
+        "modern": "AUTOH>2H",
+        "name": "Shadow Spear",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/vega_mbison/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "MBison",
+      "ids": [
+        623,
+        601,
+        900
+      ],
+      "classic": "2LK LP 236LK",
+      "classic_count": 1,
+      "modern_count": 13,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "MBison",
+      "ids": [
+        623,
+        601,
+        1018
+      ],
+      "classic": "2LK LP [4]6LP",
+      "classic_count": 3,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 3,
+      "quota_modern": 0
+    },
+    {
+      "character": "Terry",
+      "ids": [
+        600,
+        601
+      ],
+      "classic": "LP LP",
+      "classic_count": 8,
+      "modern_count": 3,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Terry",
+      "ids": [
+        600,
+        601,
+        602
+      ],
+      "classic": "LP LP LP",
+      "classic_count": 1,
+      "modern_count": 3,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Terry",
+      "ids": [
+        600,
+        601,
+        925
+      ],
+      "classic": "LP LP 214LP",
+      "classic_count": 1,
+      "modern_count": 2,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Terry",
+      "ids": [
+        600,
+        623,
+        931
+      ],
+      "classic": "LP 2MP 214MP",
+      "classic_count": 7,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 2,
+      "quota_modern": 0
+    },
+    {
+      "character": "Terry",
+      "ids": [
+        600,
+        925
+      ],
+      "classic": "LP 214LP",
+      "classic_count": 3,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Terry",
+      "ids": [
+        604,
+        674
+      ],
+      "classic": "MP >MK",
+      "classic_count": 0,
+      "modern_count": 4,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 27,
+        "classic": "MP>MK",
+        "modern": "M>M",
+        "name": "Passing Sway",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/terry/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
     },
     {
       "character": "Terry",
@@ -448,7 +2273,7 @@
         682
       ],
       "classic": "MP >HP",
-      "classic_count": 1,
+      "classic_count": 10,
       "modern_count": 0,
       "shared": true,
       "guide": null,
@@ -458,7 +2283,30 @@
         "modern": "M>H",
         "name": "Power Drive",
         "url": "https://www.streetfighter.com/6/zh-hans/character/terry/frame"
-      }
+      },
+      "quota_classic": 1,
+      "quota_modern": 0
+    },
+    {
+      "character": "Terry",
+      "ids": [
+        604,
+        683
+      ],
+      "classic": "MP >HK",
+      "classic_count": 1,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 27,
+        "classic": "MP>HK",
+        "modern": "M>6H",
+        "name": "Power Shoot",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/terry/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
     },
     {
       "character": "Terry",
@@ -468,8 +2316,8 @@
         685
       ],
       "classic": "MP >HK >HK",
-      "classic_count": 2,
-      "modern_count": 0,
+      "classic_count": 4,
+      "modern_count": 2,
       "shared": true,
       "guide": null,
       "official": {
@@ -478,7 +2326,127 @@
         "modern": "M>6H>H",
         "name": "Power Dunk)",
         "url": "https://www.streetfighter.com/6/zh-hans/character/terry/frame"
-      }
+      },
+      "quota_classic": 2,
+      "quota_modern": 0
+    },
+    {
+      "character": "Terry",
+      "ids": [
+        606,
+        917,
+        957,
+        925
+      ],
+      "classic": "HP 236HK 214HK 214LP",
+      "classic_count": 1,
+      "modern_count": 8,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Terry",
+      "ids": [
+        618,
+        623
+      ],
+      "classic": "2LP 2MP",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Terry",
+      "ids": [
+        618,
+        631,
+        602,
+        942
+      ],
+      "classic": "2LP 2LK LP 623HP",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Terry",
+      "ids": [
+        623,
+        917,
+        933
+      ],
+      "classic": "2MP 236HK 214HP",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Terry",
+      "ids": [
+        631,
+        602,
+        942
+      ],
+      "classic": "2LK LP 623HP",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
+    },
+    {
+      "character": "Terry",
+      "ids": [
+        635,
+        670
+      ],
+      "classic": "2MK >2HK",
+      "classic_count": 2,
+      "modern_count": 16,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 27,
+        "classic": "2MK>2HK",
+        "modern": "2M>2M",
+        "name": "Fire Kick",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/terry/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Terry",
+      "ids": [
+        635,
+        670,
+        917
+      ],
+      "classic": "2MK >2HK 236HK",
+      "classic_count": 3,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
     },
     {
       "character": "Terry",
@@ -488,9 +2456,9 @@
         933
       ],
       "classic": "2MK >2HK 214HP",
-      "classic_count": 6,
-      "modern_count": 0,
-      "shared": false,
+      "classic_count": 17,
+      "modern_count": 1,
+      "shared": true,
       "guide": {
         "character": "Terry",
         "ids": [
@@ -504,7 +2472,111 @@
         "note": "攻略在防住斗气反击后先出辅助中，以下为收尾",
         "url": "https://sf6-genten.com/article/terry-modern-combo-assist-and-situations-shirabaikuromu"
       },
-      "official": null
+      "official": null,
+      "quota_classic": 6,
+      "quota_modern": 0
+    },
+    {
+      "character": "Mai",
+      "ids": [
+        606,
+        607,
+        608
+      ],
+      "classic": "LK LK LK",
+      "classic_count": 5,
+      "modern_count": 2,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Mai",
+      "ids": [
+        613,
+        614,
+        615,
+        1012
+      ],
+      "classic": "2LP 2LP 2LP 236LK",
+      "classic_count": 4,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Mai",
+      "ids": [
+        613,
+        616,
+        1027,
+        1012
+      ],
+      "classic": "2LP 2MP 214HP 236LK",
+      "classic_count": 3,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 1
+    },
+    {
+      "character": "Mai",
+      "ids": [
+        618,
+        613,
+        1012
+      ],
+      "classic": "2HP 2LP 236LK",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Elena",
+      "ids": [
+        603,
+        604
+      ],
+      "classic": "MP >MP",
+      "classic_count": 2,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 29,
+        "classic": "MP>MP",
+        "modern": "M>M",
+        "name": "Starling Beak(2)",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/elena/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Elena",
+      "ids": [
+        607,
+        608
+      ],
+      "classic": "HP HP",
+      "classic_count": 3,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
     },
     {
       "character": "Elena",
@@ -528,7 +2600,63 @@
         "note": "攻略由蹲轻确认，取最后两招",
         "url": "https://note.com/oruta_oruta/n/nd28d3d9ebc73"
       },
-      "official": null
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
+    },
+    {
+      "character": "Elena",
+      "ids": [
+        619,
+        620,
+        621
+      ],
+      "classic": "2LP 2LP 2LP",
+      "classic_count": 3,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Elena",
+      "ids": [
+        635,
+        637
+      ],
+      "classic": "2MK >HK",
+      "classic_count": 1,
+      "modern_count": 0,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 29,
+        "classic": "2MK>HK",
+        "modern": "2M>M",
+        "name": "Fluttering Lark(2)",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/elena/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Elena",
+      "ids": [
+        635,
+        637,
+        928,
+        934
+      ],
+      "classic": "2MK >HK 214LP 6P",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
     },
     {
       "character": "Elena",
@@ -538,7 +2666,7 @@
         682
       ],
       "classic": "6HP >HP >HP",
-      "classic_count": 4,
+      "classic_count": 9,
       "modern_count": 0,
       "shared": true,
       "guide": null,
@@ -548,7 +2676,24 @@
         "modern": "6H>H>H",
         "name": "Trunk Slap(3)",
         "url": "https://www.streetfighter.com/6/zh-hans/character/elena/frame"
-      }
+      },
+      "quota_classic": 4,
+      "quota_modern": 0
+    },
+    {
+      "character": "CViper",
+      "ids": [
+        600,
+        639
+      ],
+      "classic": "LP LP",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 1
     },
     {
       "character": "CViper",
@@ -557,11 +2702,65 @@
         916
       ],
       "classic": "214HP 6PP",
-      "classic_count": 2,
-      "modern_count": 7,
+      "classic_count": 27,
+      "modern_count": 12,
       "shared": true,
       "guide": null,
-      "official": null
+      "official": null,
+      "quota_classic": 2,
+      "quota_modern": 7
+    },
+    {
+      "character": "CViper",
+      "ids": [
+        929,
+        947
+      ],
+      "classic": "236HK j.KK",
+      "classic_count": 1,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Alex",
+      "ids": [
+        600,
+        604,
+        606
+      ],
+      "classic": "LP MP >HP",
+      "classic_count": 7,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
+    },
+    {
+      "character": "Alex",
+      "ids": [
+        604,
+        606
+      ],
+      "classic": "MP >HP",
+      "classic_count": 19,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": {
+        "cid": 31,
+        "classic": "MP>HP",
+        "modern": "M>M",
+        "name": "Palm Strikes",
+        "url": "https://www.streetfighter.com/6/zh-hans/character/alex/frame"
+      },
+      "quota_classic": 0,
+      "quota_modern": 0
     },
     {
       "character": "Alex",
@@ -570,8 +2769,8 @@
         900
       ],
       "classic": "LK 236LP",
-      "classic_count": 4,
-      "modern_count": 0,
+      "classic_count": 10,
+      "modern_count": 4,
       "shared": true,
       "guide": {
         "character": "Alex",
@@ -585,7 +2784,136 @@
         "note": "攻略为辅助轻连段，现代字段为对应动作的独立输入，不表示辅助连按时序",
         "url": "https://kamigame.jp/streetfighter6/page/414081335993306677.html"
       },
-      "official": null
+      "official": null,
+      "quota_classic": 4,
+      "quota_modern": 0
+    },
+    {
+      "character": "Alex",
+      "ids": [
+        625,
+        901
+      ],
+      "classic": "2MP 236MP",
+      "classic_count": 7,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Alex",
+      "ids": [
+        638,
+        604,
+        606
+      ],
+      "classic": "2MK MP >HP",
+      "classic_count": 4,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ingrid",
+      "ids": [
+        600,
+        612,
+        945
+      ],
+      "classic": "LP LK 236MK",
+      "classic_count": 1,
+      "modern_count": 13,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ingrid",
+      "ids": [
+        605,
+        606,
+        986
+      ],
+      "classic": "MP >MK 214MPHP",
+      "classic_count": 1,
+      "modern_count": 2,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ingrid",
+      "ids": [
+        618,
+        605,
+        606,
+        1004,
+        964,
+        945
+      ],
+      "classic": "HK MP >MK 214PP 2KKK 236MK",
+      "classic_count": 2,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 0,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ingrid",
+      "ids": [
+        631,
+        986
+      ],
+      "classic": "2HP 214MPHP",
+      "classic_count": 2,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ingrid",
+      "ids": [
+        995,
+        963
+      ],
+      "classic": "214HP 6KKK",
+      "classic_count": 3,
+      "modern_count": 1,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 1,
+      "quota_modern": 0
+    },
+    {
+      "character": "Ingrid",
+      "ids": [
+        1003,
+        963
+      ],
+      "classic": "214PP 6KKK",
+      "classic_count": 13,
+      "modern_count": 5,
+      "shared": true,
+      "guide": null,
+      "official": null,
+      "quota_classic": 4,
+      "quota_modern": 0
     }
   ]
 }
