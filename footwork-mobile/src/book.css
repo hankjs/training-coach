@@ -1,0 +1,415 @@
+body {
+  background: #15111c;
+  color: #faf3ec;
+  --gold: #ffc983;
+  --sub: #bdb0c2;
+  --border: #39303f;
+  --card: #241d2d;
+  --lime: #ffc983;
+}
+.book,
+.panel,
+nav {
+  font-family: system-ui, sans-serif;
+}
+.book,
+.drills {
+  max-width: 660px;
+  margin: auto;
+  padding: 12px 17px 98px;
+}
+.drills {
+  padding: 0 0 88px;
+}
+.mast,
+.logo,
+.heading,
+.meta,
+.count,
+.paneltop,
+.actions,
+.lookup,
+nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+}
+.logo img {
+  height: 45px;
+  width: 45px;
+  border-radius: 14px;
+  object-fit: cover;
+}
+.logo b {
+  font-size: 22px;
+  letter-spacing: 2px;
+  font-weight: 900;
+}
+.logo small {
+  display: block;
+  color: var(--gold);
+  font: bold 9px/1.5 monospace;
+  letter-spacing: 1.8px;
+}
+.switch,
+.heading button,
+.actions button {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 0 12px;
+}
+.switch,
+.heading button,
+.paneltop button,
+.actions button {
+  color: var(--gold);
+}
+.focus {
+  margin-top: 20px;
+  border-radius: 16px;
+  position: relative;
+  overflow: hidden;
+  background:
+    linear-gradient(90deg, #302047 10%, #39225af5 53%, #241a4526 96%),
+    url(/ingrid.png) right 42%/47% auto no-repeat,
+    #302047;
+  padding: 17px;
+  cursor: pointer;
+  border: 1px solid #824556;
+  font-size: 13px;
+}
+.focus span,
+.focus b,
+.meta span,
+.gold,
+nav .gold,
+.entry .gold {
+  color: var(--gold);
+}
+.focus h2 {
+  margin: 9px 0 12px;
+  font-size: 22px;
+}
+.heading {
+  margin: 17px 0 11px;
+}
+.heading h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.heading button {
+  min-height: 36px;
+}
+.lookup,
+.panel input,
+.panel textarea {
+  background: #241e2d;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: inherit;
+  width: 100%;
+  padding: 11px 12px;
+  font: inherit;
+}
+.lookup input {
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  width: 100%;
+  min-width: 0;
+  outline: 0;
+}
+.lookup:focus-within {
+  border-color: var(--gold);
+}
+.lookup svg,
+nav svg {
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  width: 21px;
+  height: 21px;
+  flex: none;
+}
+.lookup svg {
+  color: var(--sub);
+}
+.chips {
+  display: flex;
+  gap: 8px;
+  overflow: auto;
+  margin: 14px -16px 0;
+  padding: 0 16px;
+  scrollbar-width: none;
+}
+.chips::-webkit-scrollbar {
+  display: none;
+}
+.chips button {
+  background: var(--card);
+  padding: 0 14px;
+  white-space: nowrap;
+  border-radius: 20px;
+  min-height: 34px;
+  color: var(--sub);
+}
+.chips .chosen,
+.wide {
+  background: var(--gold);
+  color: #291b20;
+  font-weight: bold;
+}
+.count,
+.count button,
+.meta,
+.panel small,
+footer,
+.entry small,
+.book p,
+.labels {
+  font-size: 13px;
+  color: var(--sub);
+}
+.count {
+  min-height: 42px;
+}
+
+.entry {
+  display: flex;
+  border-top: 1px solid var(--border);
+  align-items: center;
+  padding: 2px 0;
+}
+.entrybody {
+  text-align: left;
+  flex: 1;
+  min-width: 0;
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+.star {
+  width: 36px;
+  font-size: 24px;
+  color: #96879c;
+}
+.entry strong {
+  display: block;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.entry small {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  margin-top: 4px;
+}
+.meta {
+  justify-content: flex-start;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+.meta b {
+  margin-left: auto;
+  color: #ffd6a3;
+}
+.grid {
+  display: grid;
+  grid-template-columns: 43% 17% 20% 20%;
+  align-items: center;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.grid div,
+.labels span:first-child {
+  text-align: left;
+  min-width: 0;
+}
+.grid b {
+  font-size: 14px;
+}
+.grid strong {
+  color: #ffe3be;
+}
+.labels {
+  padding: 9px 36px 9px 0;
+  position: sticky;
+  top: 0;
+  background: #201926;
+  z-index: 1;
+}
+.adv {
+  color: #84e8bc;
+}
+.dis {
+  color: #ffa29c;
+}
+.wide {
+  border-radius: 11px;
+  display: block;
+  width: 100%;
+  padding: 9px 12px;
+  margin: 12px 0;
+}
+footer {
+  text-align: center;
+  font-size: 11px;
+  padding: 23px 0;
+}
+nav {
+  position: fixed;
+  bottom: 0;
+  width: 100%;
+  background: #201b29;
+  border-top: 1px solid var(--border);
+  padding: 6px max(6px, calc((100vw - 660px) / 2));
+  z-index: 3;
+}
+nav button {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--sub);
+  min-height: 50px;
+}
+.veil,
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: #080410b8;
+  display: flex;
+  z-index: 5;
+  align-items: flex-end;
+}
+.panel {
+  max-height: 92vh;
+  overflow: auto;
+  padding: 0 20px 30px;
+  border-radius: 19px 19px 0 0;
+  background: #201a28;
+  width: 100%;
+  max-width: 660px;
+  margin: 0 auto;
+  overflow-wrap: anywhere;
+}
+.paneltop {
+  position: sticky;
+  top: 0;
+  background: inherit;
+  padding: 5px 0 10px;
+  z-index: 1;
+}
+.panel p,
+.panel pre {
+  white-space: pre-wrap;
+  color: #e6dae6;
+  line-height: 1.8;
+  margin: 11px 0;
+  overflow-wrap: anywhere;
+}
+.panel .prose {
+  font-size: 16px;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+  margin: 14px 0;
+}
+.stats div {
+  padding: 10px 3px;
+  background: #32293d;
+  border-radius: 9px;
+  text-align: center;
+}
+.panel small {
+  display: block;
+}
+
+.panel form > * {
+  margin: 10px 0;
+  display: block;
+}
+
+.actions {
+  margin-top: 20px;
+}
+@media (max-width: 350px) {
+  .book {
+    padding: 9px 12px 80px;
+  }
+  .logo img {
+    width: 36px;
+    height: 36px;
+  }
+  .logo b {
+    font-size: 18px;
+  }
+  .logo small {
+    font-size: 8px;
+  }
+  .focus {
+    padding: 11px;
+    font-size: 11px;
+  }
+  .focus h2 {
+    font-size: 18px;
+  }
+  .chips {
+    margin: 12px -10px 0;
+    padding: 0 10px;
+  }
+  .switch {
+    padding: 0 6px;
+  }
+  .grid b {
+    font-size: 12px;
+  }
+  .grid strong {
+    font-size: 14px;
+  }
+}
+.panel form .pickField {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  min-height: 48px;
+}
+.pickField b,
+.count .sortTrigger,
+.clearField {
+  color: var(--gold);
+}
+.panel form [role="alert"] {
+  color: #ffaaa1;
+}
+.book .lookup {
+  padding-block: 0;
+  min-height: 46px;
+}
+input,
+textarea,
+button {
+  appearance: none;
+  -webkit-appearance: none;
+}
+input,
+textarea {
+  accent-color: var(--gold);
+  caret-color: var(--gold);
+}
+input:focus-visible,
+textarea:focus-visible {
+  outline-color: var(--gold);
+}
