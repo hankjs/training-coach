@@ -1,11 +1,14 @@
 <script setup>
+import { card } from "./roster.js";
 import UiIcon from "./UiIcon.vue";
 import lucideLicense from "./Lucide.txt?raw";
 import license from "./FAT.txt?raw";
 import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import Picker from "./Picker.vue";
-import { parseRoute, examples } from "./combo.js";
+import { parseRoute, routeCode } from "./combo.js";
 
+import {lastSession} from "./practiceProgress.js";
+import ComboTrials from "./ComboTrials.vue";
 import ComboPractice from "./ComboPractice.vue";
 import Desk from "./Desk.vue";
 import MoveFilm from "./MoveFilm.vue";
@@ -44,16 +47,17 @@ function reopen(link) {
   desk.value = { config: JSON.parse(JSON.stringify(link.config)) };
   go(7);
 }
-function elenaPractice() {
-  practice("Elena", examples[0]);
-}
 const requestedDrill = ref("");
-function practice(c, text) {
+const requestedId=ref("");
+const lastPractice=ref(lastSession(localStorage));
+const challenges = ref(true);
+function practice(c, text, id="") {
   who.value = c;
   localStorage.fighter = c;
   switchSession();
   go(6);
   requestedDrill.value = text;
+  requestedId.value=id;
 }
 const stages = [
   "立回",
@@ -88,12 +92,10 @@ const practiceRoute = computed(() => {
   const x = item.value;
   if (!x || !isCombo(x)) return "";
   try {
-    return parseRoute(
+    return routeCode(parseRoute(
       x.cmd,
       db.frames.filter((f) => f.c === x.c),
-    )
-      .map((s) => s.cmd)
-      .join(" ");
+    ));
   } catch {
     return "";
   }
@@ -222,6 +224,9 @@ watch([filter, term, order], () => {
 });
 function go(i, q = "") {
   requestedDrill.value = "";
+  requestedId.value="";
+  if(i===5)lastPractice.value=lastSession(localStorage);
+  challenges.value = !q;
   if (location.hash.startsWith("#film/"))
     history.replaceState(null, "", location.pathname + location.search);
   free.value = false;
@@ -347,6 +352,7 @@ function persist(del = false) {
     localStorage.fighter = d.c;
   }
   go(del ? 4 : d.cmd ? 1 : 0);
+  if (!del && d.cmd) challenges.value = false;
 }
 watch([modal, picker], ([m, p]) => {
   document.body.style.overflow = m || p ? "hidden" : "";
@@ -420,7 +426,8 @@ onUnmounted(() => window.removeEventListener("keydown", escape));
         <div><b>街霸练习</b><small>COMBO LAB</small></div>
       </div>
       <button class="switch" v-if="tab !== 4" @click="openCharacters()">
-        {{ fighter }} <UiIcon name="ChevronDown" />
+        <img v-if="tab === 6" :src="card(who, true)" alt="" draggable="false" />
+        <span>{{ fighter }} <UiIcon name="ChevronDown" /></span>
       </button>
       <button v-else @click="modal = 'info'">
         资料来源 <UiIcon name="ArrowUpRight" />
@@ -438,11 +445,12 @@ onUnmounted(() => window.removeEventListener("keydown", escape));
       <small>COMBO LAB　 /　60 FPS</small>
       <h2>连段输入练习</h2>
       <p>跟着帧条练取消和目押，检查每一次输入的时机。</p>
-      <button @click="go(6)">
+      <template v-if="lastPractice && db.fighters[lastPractice.who]">
+        <p>上次练习 · {{db.fighters[lastPractice.who]}} · {{lastPractice.title}} · {{lastPractice.index+1}}/{{lastPractice.total}}</p>
+        <button @click="practice(lastPractice.who,'')"><UiIcon name="Dumbbell" /> 继续练习</button>
+      </template>
+      <button v-if="lastPractice?.who!==who" @click="go(6)">
         <UiIcon name="Dumbbell" /> {{ fighter }} · 开始练习
-      </button>
-      <button @click="elenaPractice">
-        艾莲娜 · 2LK → 2LP → 5LP → 214LK <UiIcon name="ArrowRight" />
       </button>
     </section>
     <ComboPractice
@@ -450,8 +458,9 @@ onUnmounted(() => window.removeEventListener("keydown", escape));
       :who="who"
       :key="who"
       :initial="requestedDrill"
+      :initial-id="requestedId"
+      @trials="go(1)"
       :blocked="!!picker || !!modal"
-      @elena="elenaPractice"
     />
     <Desk
       v-else-if="tab === 7"
@@ -480,6 +489,12 @@ onUnmounted(() => window.removeEventListener("keydown", escape));
           <UiIcon name="ChevronDown" />
         </button>
       </div>
+      <div v-if="tab === 1" class="sources">
+        <button :aria-pressed="challenges" @click="go(1)">连段挑战</button>
+        <button :aria-pressed="!challenges" @click="challenges = false">参考与自录</button>
+      </div>
+      <ComboTrials v-if="tab === 1 && challenges" :key="who" :who="who" @practice="(code,id)=>practice(who,code,id)" />
+      <template v-else>
       <div class="lookup">
         <UiIcon name="Search" />
         <input
@@ -594,6 +609,7 @@ onUnmounted(() => window.removeEventListener("keydown", escape));
         再看 30 条 <UiIcon name="ArrowDown" />
       </button>
       <footer>FAT · GPL-3.0　/　离线快照，未核对当前补丁</footer>
+      </template>
     </template>
   </div>
   <div
@@ -810,13 +826,15 @@ onUnmounted(() => window.removeEventListener("keydown", escape));
         ><h2>街霸练习 · 1.8.0</h2>
         <p>
           英格丽德头像取自 CAPCOM《Street Fighter 6》官方 Steam 公告
-          520870654839357869。© CAPCOM。本应用为个人训练手册。
+          520870654839357869。拳脚、方向及现代操作图标取自 CAPCOM 官网指令表。©
+          CAPCOM。本应用为个人训练手册。
         </p>
         <p>
           判定动图来自 LoweKeyFlexin/sf6-moves 和 Fight Data Arena（标注来源为
           Ultimate Frame Data）。©
           CAPCOM。仅供非商业学习。片段帧号不代表招式发生或总帧。
         </p>
+        <p>经典操作连段挑战按 Street Fighter 6 Command and Combo List 与玩家通关演示整理。关卡进度由本机手动记录。</p>
         <p>
           帧表和参考连段来自 D4RKONION/FAT，GPL-3.0。仓库快照 2026-12-22，版本
           {{

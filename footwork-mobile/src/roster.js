@@ -1,3 +1,4 @@
+import { publicAsset } from "./publicAsset.js";
 // Order and localized artwork from the zh-hans character selector on streetfighter.com.
 export const lineup = [
   "Ryu",
@@ -37,5 +38,5 @@ export const lineup = [
 export function card(c, active = false) {
   const id =
     { Akuma: "22_gouki", "M.Bison": "23_vega" }[c] ?? lineup.indexOf(c) + 1;
-  return "/cards/select_character" + id + (active ? "_over" : "") + ".png";
+  return publicAsset("cards/select_character" + id + (active ? "_over" : "") + ".png");
 }

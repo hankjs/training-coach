@@ -4,7 +4,17 @@ Vue 3 + Vite 训练手册。功能、数据和复习逻辑都在 Web 端，安�
 
 ## 常用命令
 
-在仓库根目录运行 `make help` 查看全部命令。首次运行 `make install`，然后用 `make web` 启动开发服务。端口占用时可用 `make web PORT=5175`。用 `make test` 运行测试，`make build` 构建网页，`make preview` 预览构建结果。安卓开发环境配置好后，首次执行 `make android-setup`，之后用 `make android` 打包。
+在仓库根目录运行 `make` 或 `make help` 查看全部命令。首次运行 `make install`，然后用 `make web` 启动开发服务。端口占用时可用 `make web PORT=5175`。用 `make test` 运行测试，`make build` 构建网页，`make preview` 预览构建结果。安卓开发环境配置好后，首次执行 `make android-setup`，之后用 `make android` 打包。
+
+`make clean` 清理 Web、macOS 和 Android 的构建产物，包括 Rust 编译缓存。它保留 node_modules、离线动图和已安装的应用。下次打包需要重新编译 Rust 依赖。
+
+## GitHub Pages 发布
+
+在仓库根目录运行 `make pages`，只将 `footwork-mobile/pages-dist/` 的内容作为站点发布。该命令只生成文件，不推送提交或部署网站。页面脚本和样式使用相对路径，支持项目子目录。
+
+发布版按需从 `https://raw.githubusercontent.com/hankjs/training-coach/main/footwork-mobile/public/` 读取角色图片、应用图标、GIF、WebP、沙盘和逐帧数据。发布前确认这些文件与生成资料库的版本已经同步到远端 main。资源随 main 更新，可能有缓存延迟。浏览器需要联网才能读取这些文件。
+
+`make web`、`make build`、`make preview`、Android 和 macOS 保持本地资源路径。发布产物与 Android 使用的 dist 分开存放。
 
 ## macOS 桌面版
 
@@ -35,9 +45,50 @@ dist 可直接作为静态站点根目录提供 HTTP 服务。实录按招式读
 
 资料生成脚本 library.mjs 在 dev 和 build 前运行，读取上级项目 reframework/data/FootworkCoach/knowledge_pack.json 中的 FAT 快照、英格丽德焚诀、排位复盘和连段索引。需要在完整项目目录内运行。参考数据来自 D4RKONION/FAT，GPL-3.0，见 src/FAT.txt 和上级目录 THIRD_PARTY_NOTICES.md。记录中的中文别名和数字记号用于检索，详情保留原记号。
 
+## 经典操作连段挑战
+
+从「资料 → 连段 → 连段挑战」或「练习 → 连段挑战」进入。左侧勾选记录各角色、各难度的完成进度。「参考与自录」保留 FAT 连段和自己的记录。挑战指令可离线查看，经典操作的 32 名角色共 754 关均可计时。现代操作只对已有按键映射的项目开放计时。
+
+`src/trials.json` 按角色保存初级、中级和高级三个数组，数组下标加一对应游戏关卡号。待补指令用 `null` 占位，补录时按原关号填写，以免影响本机进度。数字记号按右向输入，P、K 未指定强度，~ 表示派生。简记可能省略蓄力时长、站位、资源、命中状态或收招时机，请以对应游戏版本为准。
+
+首发 18 人共 402 关，按 [Street Fighter 6 Command and Combo List](https://www.docdroid.net/file/download/FyFJ9qB/street-fighter-6-command-and-combo-list-pdf.pdf) 的早期挑战记录及本地招式表换算。首发角色的高级末关另参考了 [hanhans 的挑战攻略](https://hanhans.hatenablog.com/entry/2023/11/29/165842)。追加角色另参考下列通关演示及攻略。「官方」指游戏内挑战，数字简记由本项目整理。
+
+关号和示范输入来自 Steam Deck 本机安装版本的经典操作挑战，共 32 名角色 754 关，初级 243、中级 363、高级 148。蒂法在该版本中没有挑战索引。按角色、难度、关号关联每关的示范记录，核对攻略并补全缺失指令。指令按角色朝右的方向简写，换边、资源准备或派生可能导致简记和实际按键不完全对应。
+
+`src/trialTimes.json` 与指令数组按相同顺序排列，每项为相对首个拳脚键的帧偏移与按键组合。只保留拳脚按下事件，前后相差不超过 2 帧的按键按首帧分组。方向输入、松键及按住时长不在该表中。示范间隔包含命中停顿等时间，不能据此推断取消窗口。练习页和挑战记录均可展开「示范按键时点」。
+
+| 角色 | 初级已录 / 总关数 | 中级已录 / 总关数 | 高级已录 / 总关数 | 核对来源 |
+| --- | --- | --- | --- | --- |
+| Rashid | 8 / 8 | 15 / 15 | 4 / 4 | [演示 1](https://www.youtube.com/watch?v=t6wEXYrpfnE)、[演示 2](https://www.youtube.com/watch?v=RDYlNbwHEis)、[攻略](https://hanhans.hatenablog.com/entry/2023/07/25/221653) |
+| A.K.I. | 9 / 9 | 13 / 13 | 9 / 9 | [演示 1](https://www.youtube.com/watch?v=-DqV3_WawWI)、[演示 2](https://www.youtube.com/watch?v=kLEDg4wdWxs)、[攻略](https://hanhans.hatenablog.com/entry/2024/06/16/221558) |
+| Ed | 10 / 10 | 14 / 14 | 6 / 6 | [演示 1](https://www.youtube.com/watch?v=sFEJRvyiJsg)、[攻略](https://hanhans.hatenablog.com/entry/2024/03/02/000017) |
+| Akuma | 8 / 8 | 11 / 11 | 5 / 5 | [演示 1](https://www.youtube.com/watch?v=UXsMwCN-iXA)、[攻略](https://hanhans.hatenablog.com/entry/2024/06/05/132019) |
+| M.Bison | 7 / 7 | 11 / 11 | 5 / 5 | [演示 1](https://www.youtube.com/watch?v=wVNPp6cNs6E)、[演示 2](https://www.youtube.com/watch?v=M4oYhxGBH10)、[攻略](https://hanhans.hatenablog.com/entry/2024/06/27/211327) |
+| Terry | 8 / 8 | 12 / 12 | 5 / 5 | [演示 1](https://www.youtube.com/watch?v=nvWNbScpmpc)、[攻略](https://hanhans.hatenablog.com/entry/2024/09/25/214617) |
+| Mai | 7 / 7 | 9 / 9 | 6 / 6 | [演示 1](https://www.youtube.com/watch?v=3L1FXA1hwm0)、[攻略](https://hanhans.hatenablog.com/entry/2025/02/16/214306) |
+| Elena | 8 / 8 | 11 / 11 | 4 / 4 | [演示 1](https://www.youtube.com/watch?v=mALVftm4Z1s)、[攻略](https://hanhans.hatenablog.com/entry/2025/06/07/211946) |
+| Sagat | 7 / 7 | 9 / 9 | 3 / 3 | [演示 1](https://www.youtube.com/watch?v=ds7TRikq4BE)、[演示 2](https://www.youtube.com/watch?v=o90O2uu1-_g)、[攻略](https://hanhans.hatenablog.com/entry/2025/08/06/222707) |
+| C.Viper | 5 / 5 | 9 / 9 | 7 / 7 | [演示 1](https://www.youtube.com/watch?v=iZX9SKfdkZA)、[攻略](https://hanhans.hatenablog.com/entry/2025/10/15/232248) |
+| Alex | 9 / 9 | 12 / 12 | 7 / 7 | [演示 1](https://www.youtube.com/watch?v=LLpA9RL_zjA)、[攻略](https://hanhans.hatenablog.com/entry/2026/03/18/205233) |
+| Ingrid | 8 / 8 | 13 / 13 | 7 / 7 | [演示 1](https://www.youtube.com/watch?v=LbJ_tFN7q0Q)、[攻略](https://hanhans.hatenablog.com/entry/2026/06/14/204438)、[经典演示](https://www.youtube.com/watch?v=-Fwfd7OxgLs)、[高级笔记](https://note.com/m_kasai1659/n/n482a21c1eaec) |
+| Yasmine | 8 / 8 | 10 / 10 | 5 / 5 | [演示 1](https://www.youtube.com/watch?v=JoVeu86ff8k)、[攻略](https://hanhans.hatenablog.com/entry/2026/08/07/211010) |
+| Arjun | 8 / 8 | 14 / 14 | 6 / 6 | [演示 1](https://www.youtube.com/watch?v=YQuavZTzWMg)、[攻略](https://hanhans.hatenablog.com/entry/2026/10/19/220941) |
+
 ## 连段输入练习
 
-首页可以直接选择艾莲娜的轻攻击连段。底栏「练习」跟随当前角色，在下拉列表选择预设，或自定义 2 到 12 步连段。支持蹲姿与站姿普通技、DRC 和以 214 或 236 加单个攻击键收尾的地面必杀技。资料库中可解析的连段也有练习入口。练习仅保存在当前浏览器。
+拳脚、方向及现代操作图标使用 [CAPCOM 官网指令表](https://www.streetfighter.com/6/zh-hans/character/ryu/movelist) 的标记，保存在 src/commands 中，随应用离线加载。
+
+首页和练习页都使用当前角色，切换角色时加载该角色自己的连段。底栏「练习」跟随当前角色，点「选择连段」打开弹窗，勾选官方、排位数据和自定义连段。可按来源、初中高级、关键词和是否支持计时过滤。官方沿用挑战等级，排位和自定义按指令步数估级，3 步以内为初级，4 至 5 步为中级，6 步及以上为高级。当前排位实录只覆盖英格丽德。FAT 连段仍从「资料 → 连段 → 参考与自录」进入。
+
+在练习页「自定义」左侧选择模式。顺序练完一轮即停，随机每轮重排且多选时跨轮不连抽同一套，循环按勾选顺序重复，重复只重练当前一套，多选时点「下一套」直接切换到队列下一条，末尾手动切换会进入下一轮。打开「选择连段」自动定位当前项。点「练这个」从指定项开始，未勾选的项目会加入队首，保留其他勾选和练习模式。计时通过后自动切换，失败留在当前套。对照练习可查看图标和输入历史，点「完成本套」继续。勾选、模式、当前连段和随机队列顺序按角色和操作类型保存在本机。首页可继续上次练习，从该连段起手重新开始。计时通过或点「完成本套」会标记已完成，示范、跳转和失败不会。选择列表显示完成标记。经典和现代共用同一角色的完成记录，官方关卡可在挑战记录里手动修改。
+
+点「自定义」可添加、编辑、删除或直接练习当前角色的 2 到 12 步计时连段。资料页的自录内容仍在资料页管理。支持有对应示范的跳攻起手、蹲姿与站姿普通技、DRC 和以 214 或 236 加单个攻击键收尾的地面必杀技。资料库中可解析的连段也有练习入口。
+
+跳攻起手接受 `j.HP`、`9HP` 或 `8HP` 等写法。先按 ↗ 或 ↑，再按空中攻击键，方向可松开。训练用 `src/jumpTimings.js` 中相同角色及前两招的示范间隔，分别对起跳到空中攻击、空中攻击到落地技给出 ±4F 容差。例如英格丽德初级 1 示范为起跳后 32F 按 HP，再过 25F 按 2HK。该练习未模拟跳跃高度、距离和碰撞，估算范围仅用于练节奏。
+
+经典挑战优先使用已有帧数规则，另有 678 关使用游戏示范节奏。`src/trialBeats.json` 与 `src/trials.json` 的角色、难度和关卡顺序对应，每一步记录距上一步的帧数和指令，包含移动。`~` 标记派生，`:N` 标记示范按住时长（最多记录 40F）。一般按示范间隔 ±4F 判定，标有「TC 可预输入」的普通技派生从前一键后第 1F 起接受，后续动作仍按原节奏开放。例如英格丽德初级 2 可按住后方向，按 MK 后 1–19F 按 HP。示范仍在 15F 按 HP。这里的窗口是练习估算，未逐招还原游戏取消窗口。双键允许相差 2F，方向蓄力通常为 30F。
+
+练习仅保存在当前浏览器。
 
 - 在练习页点「经典 · 按键」可更改操作。经典、现代各有一个默认方案和四个自定义方案，分别记住选中的编号。每个方案可单独设置键盘和标准手柄，冲突时自动互换。「恢复默认」仅重置当前方案，点「保存并使用」后生效。旧版共享自定义方案按原来的操作模式和编号自动迁移。
 - 现代操作默认 U、I、O 为轻中重攻击，J 为必杀，K 为辅助，空格为绿冲。按住辅助再按攻击键。按角色 FAT 的现代指令筛选可用连段，仍需逐步输入，不模拟自动连段。经典和现代分开记忆所选连段。
@@ -136,3 +187,5 @@ src/roster.js 对应官网序号及中文区文件名。默认态为 select_char
 资料 → 帧表 → 判定实录可筛选带演示的招式。资料 → 逐帧实测 → 判定实录可连续换招。点击画面暂停，拖动或单步查帧。左右方向键可逐帧查看，1× 采用动图的原始延时。画面包含准备和收尾，不能用片段长度计算招式总帧。判定框已录入画面，无法单独隐藏或提取精确坐标。发生、持续、收招和帧差沿用 FAT。原站独有的两条重激光未填入其他版本的数据。
 
 更新时把原 GIF 放入 public/sf6-moves，按文件名（省略扩展名）、帧表指令、原站指令、版本说明维护 src/gallery.json。前跳 9 系列挂在跳跃 8 系列下，画面保留原指令。重新运行 node library.mjs 和 node --test *.test.js。解码依赖首帧完整且后续保留上一帧，新增素材须检查 GIF disposal。
+
+官方经典挑战的预输入、放帧、逐关例外与维护方法见[连段判定规则](../docs/官方连段/规则.md)和[逐关索引](../docs/官方连段/逐关索引.md)。

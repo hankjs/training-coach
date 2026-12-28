@@ -1,4 +1,5 @@
 <script setup>
+import { publicAsset } from "./publicAsset.js";
 import MoveFilm from "./MoveFilm.vue";
 import FigureLayer from "./FigureLayer.vue";
 import { nativeRig } from "./rig";
@@ -250,7 +251,7 @@ async function load(initial) {
   error.value = "";
   try {
     const get = async (key) => {
-      const r = await fetch("/" + key);
+      const r = await fetch(publicAsset(key));
       if (!r.ok) throw Error(key);
       return r;
     };

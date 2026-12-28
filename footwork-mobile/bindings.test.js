@@ -96,3 +96,11 @@ test("所有标为可用的现代预设逐步反查得到相同招式", () => {
     }
   }
 });
+
+test("英格丽德现代跳重拳使用空中辅助重，落地斜下重为蹲重脚", () => {
+  const inputs = modernInputs(db.frames.filter(f => f.c === "Ingrid"));
+  assert.equal(modernOption(inputs, "j.HP", 1).auto, true);
+  assert.equal(modernCommand(inputs, 8, "", "Heavy", true, 1), "j.HP");
+  assert.notEqual(modernCommand(inputs, 8, "", "Heavy", false, 1), "j.HP");
+  assert.equal(modernCommand(inputs, 3, "", "Heavy", false, 2), "2HK");
+});

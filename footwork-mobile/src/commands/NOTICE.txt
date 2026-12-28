@@ -1,0 +1,4 @@
+Street Fighter 6 官网指令表图标 © CAPCOM CO., LTD.
+https://www.streetfighter.com/6/zh-hans/character/ryu/movelist
+https://www.streetfighter.com/6/assets/images/common/controller/
+经 wsrv.nl 图像缓存取得，文件名沿用官网，图标不适用本项目开源许可。

@@ -499,3 +499,74 @@ details > summary::before {
 }
 details[open] > summary::before { transform: rotate(45deg); }
 button:focus-visible, summary:focus-visible { outline-color: var(--gold); }
+.sources {
+  display: flex;
+  gap: 22px;
+  margin: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.sources button {
+  color: var(--sub);
+  background: none;
+  font-weight: bold;
+  padding: 8px 0;
+  border-bottom: 2px solid transparent;
+}
+.sources button[aria-pressed=true] {
+  color: var(--gold);
+  border-bottom-color: currentColor;
+}
+
+.practiceBook .mast {
+  position: relative;
+}
+.practiceBook .switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.practiceBook .switch img {
+  height: 44px;
+}
+.practiceBook .switch span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+@media (min-width: 801px) {
+  .practiceBook .switch {
+    position: absolute;
+    top: 0;
+    right: 0;
+    height: 136px;
+    width: 126px;
+    border: none;
+    padding: 0;
+    background: transparent;
+  }
+  .practiceBook .switch img {
+    height: 100%;
+    width: 100%;
+    object-fit: contain;
+  }
+  .practiceBook .switch span {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    padding: 5px 9px;
+    background: #30253e;
+    border: 1px solid #64516f;
+    border-radius: 7px;
+    color: #ffdcaa;
+    font-weight: 700;
+  }
+  .practiceBook .switch:hover span {
+    border-color: var(--gold);
+  }
+  .practiceBook .topline {
+    margin-right: 118px;
+  }
+  .practiceBook .choose {
+    margin-right: 140px;
+  }
+}

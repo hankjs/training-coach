@@ -8,9 +8,9 @@ import {
   watch,
 } from "vue";
 import {
-  arrows,
   buttons,
   parseRoute,
+  routeCode,
   routesFor,
   trial,
   bounds,
@@ -20,6 +20,14 @@ import {
   demoSchedule,
   motion,
 } from "./combo.js";
+import {
+  trialKey,
+  doneKey,
+  readRecord,
+  restoreOrder,
+} from "./practiceProgress.js";
+import CommandIcon from "./CommandIcon.vue";
+import CustomDrills from "./CustomDrills.vue";
 import ButtonSettings from "./ButtonSettings.vue";
 import {
   readSettings,
@@ -35,17 +43,29 @@ import {
   modernOption,
   modernCommand,
   modernButtons,
-  short,
+  labels,
 } from "./bindings.js";
-import LabList from "./LabList.vue";
+import CommandSteps from "./CommandSteps.vue";
+import {
+  modernChain,
+  directionMatch,
+  keyMatch,
+  trialGlyphs,
+} from "./trialInput.js";
+import DrillPicker from "./DrillPicker.vue";
+import { catalog, groups, orders, shuffle } from "./drillList.js";
+import TrialTiming from "./TrialTiming.vue";
+import trials from "./trials.json";
 import UiIcon from "./UiIcon.vue";
 import db from "./library.json";
+defineEmits(["trials"]);
 const props = defineProps({
   who: String,
   blocked: Boolean,
   initial: String,
+  initialId: String,
 });
-defineEmits(["elena"]);
+
 const configuring = ref(false);
 const settings = ref(readSettings(localStorage[storageKey]));
 const profile = computed(() => activeProfile(settings.value));
@@ -60,11 +80,25 @@ function hint(k) {
 }
 const routes = shallowReactive(routesFor(props.who, db));
 const store = "drill:" + props.who;
+const progressKey = trialKey(props.who);
+const checks = ref(readRecord(localStorage[progressKey + ":done"]));
+function complete() {
+  if (!active.value) return;
+  const id = doneKey(active.value.id);
+  checks.value = {
+    ...readRecord(localStorage[progressKey + ":done"]),
+    [id]: true,
+  };
+  localStorage[progressKey + ":done"] = JSON.stringify(checks.value);
+}
 const frames = db.frames.filter((f) => f.c === props.who);
 const inputs = modernInputs(frames);
 function missing(steps) {
+  if (steps[0]?.source)
+    return modernChain(steps, frames) ? undefined : steps[0];
   return steps.find(
-    (s, i) => s.cmd !== "DRC" && !modernOption(inputs, s.cmd, i),
+    (s, i) =>
+      s.cmd !== "起跳" && s.cmd !== "DRC" && !modernOption(inputs, s.cmd, i),
   );
 }
 const available = computed(() =>
@@ -73,20 +107,56 @@ const available = computed(() =>
     .map(([k]) => k),
 );
 const slot = computed(() => store + (modern.value ? ":modern" : ""));
-function add(text, strict = false) {
-  const steps = parseRoute(text, frames);
+function add(text, strict = false, location) {
+  const steps = parseRoute(text, frames, location);
   const unavailable = missing(steps);
   if (strict && modern.value && unavailable)
     throw Error(unavailable.cmd + " 在此位置没有可用的现代指令");
-  const id = steps.map((s) => s.cmd).join(" ");
+  const id = routeCode(steps);
   routes.set(id, steps);
   return id;
 }
-try {
-  for (const t of JSON.parse(localStorage[store + ":routes"] || "[]")) add(t);
-  for (const k of [store, store + ":modern"])
-    if (localStorage[k]) add(localStorage[k]);
-} catch {}
+function readList(key) {
+  try {
+    const rows = JSON.parse(localStorage[key]);
+    return Array.isArray(rows) ? rows : [];
+  } catch {
+    return [];
+  }
+}
+const custom = ref(readList(store + ":routes"));
+const personal = readList("personal")
+  .filter((x) => x?.c === props.who && x.cmd)
+  .map((x) => x.cmd);
+const ranked = db.combos.filter(
+  (x) => x.c === props.who && x.tag === "排位实录",
+);
+const catalogBase = computed(() => {
+  const isModern = modern.value;
+  return catalog({
+    trials: trials[props.who],
+    ranked,
+    custom: [...custom.value, ...personal],
+    frames,
+    compatible: (steps) => !isModern || !missing(steps),
+  });
+});
+const catalogRows = computed(() =>
+  catalogBase.value.map((row) => ({
+    ...row,
+    done: !!checks.value[doneKey(row.id)],
+  })),
+);
+for (const t of [
+  ...custom.value,
+  localStorage[store],
+  localStorage[store + ":modern"],
+]) {
+  if (t)
+    try {
+      add(t);
+    } catch {}
+}
 function preferred() {
   const saved = localStorage[slot.value];
   return available.value.includes(saved) ? saved : available.value[0] || "";
@@ -119,13 +189,175 @@ function applySettings(next) {
       modern.value && unavailable
         ? unavailable.cmd + " 暂无对应现代输入，已切换连段。"
         : "";
+    restoreQueue();
     change();
   }
 }
-const route = computed(() => routes.get(selected.value) || []);
-const draft = ref(selected.value),
-  error = ref(""),
-  editing = ref(false);
+const chosenIds = ref([]),
+  sequence = ref([]),
+  position = ref(0),
+  order = ref(0),
+  finished = ref(false);
+const active = computed(() =>
+  catalogRows.value.find((r) => r.id === sequence.value[position.value]),
+);
+const manual = computed(() => active.value && !active.value.timed);
+const route = computed(() => {
+  if (manual.value) return [];
+  const steps = routes.get(selected.value) || [];
+  return modern.value && steps[0]?.source
+    ? modernChain(steps, frames) || []
+    : steps;
+});
+const choosing = ref(false);
+let advanceAt = null;
+function activate() {
+  const item = active.value;
+  selected.value = item.timed
+    ? add(item.code, true, item.group === 0 ? item : undefined)
+    : item.code;
+  mappingNote.value = "";
+}
+function restoreQueue(requested) {
+  const [mode, ids, repeated, saved] = readList(slot.value + ":queue");
+  const last = readRecord(localStorage[slot.value + ":last"]);
+  const rows = catalogRows.value;
+  let valid = Array.isArray(ids)
+    ? ids.filter((id) => rows.some((r) => r.id === id && r.code))
+    : [];
+  const recent = requested ?? rows.find((r) => r.id === last.id && r.code);
+  chosenIds.value = recent && !valid.includes(recent.id) ? [] : valid;
+  if (recent && !valid.includes(recent.id)) valid = [recent.id];
+  if (!valid.length) {
+    const saved = localStorage[slot.value];
+    const first = saved
+      ? rows.find((r) => r.timed && r.code === saved)
+      : rows.find((r) => r.timed);
+    if (first) valid = [first.id];
+  }
+
+  order.value = Number.isInteger(mode) && orders[mode] ? mode : 0;
+  const previous =
+    recent?.id ??
+    repeated ??
+    rows.find(
+      (r) => valid.includes(r.id) && r.code === localStorage[slot.value],
+    )?.id;
+  const restoredOrder = restoreOrder(
+    valid,
+    order.value,
+    previous,
+    saved,
+    shuffle,
+  );
+  sequence.value = restoredOrder.sequence;
+  position.value = restoredOrder.position;
+  if (valid.length) {
+    activate();
+    if (chosenIds.value.length) persistQueue();
+  }
+}
+if (!props.initial) restoreQueue();
+else {
+  const row = catalogRows.value.find((r) =>
+    props.initialId
+      ? r.id === props.initialId
+      : r.timed && r.code === props.initial,
+  );
+  if (row) restoreQueue(row);
+}
+watch(
+  [slot, active, position, order, sequence],
+  () => {
+    const item = active.value;
+    if (!item) return;
+    localStorage[slot.value + ":last"] = JSON.stringify({
+      who: props.who,
+      id: item.id,
+      title: item.title,
+      code: item.code,
+      mode: order.value,
+      index: position.value,
+      total: sequence.value.length,
+      modern: modern.value,
+    });
+    localStorage["practice:last"] = slot.value;
+    if (item.group === 0) localStorage[progressKey] = item.level;
+  },
+  { immediate: true },
+);
+function persistQueue() {
+  const ids = chosenIds.value.length ? chosenIds.value : sequence.value;
+
+  localStorage[slot.value + ":queue"] = JSON.stringify([
+    order.value,
+    ids,
+    active.value?.id,
+    sequence.value,
+  ]);
+}
+function setOrder(mode) {
+  if (order.value === mode) return;
+  const current = active.value?.id;
+  const ids = chosenIds.value.length ? chosenIds.value : sequence.value;
+  order.value = mode;
+  sequence.value =
+    mode === 2 && current
+      ? [current, ...shuffle(ids.filter((id) => id !== current))]
+      : [...ids];
+  position.value = Math.max(0, sequence.value.indexOf(current));
+  persistQueue();
+  clear();
+}
+function begin(ids, target) {
+  choosing.value = false;
+  editing.value = false;
+  const added = target && !ids.includes(target);
+  if (added) ids = [target, ...ids];
+  chosenIds.value = ids;
+  const saved = target
+    ? added
+      ? [target, ...sequence.value]
+      : sequence.value
+    : null;
+  const next = restoreOrder(ids, order.value, target, saved, shuffle);
+  sequence.value = next.sequence;
+  position.value = next.position;
+  persistQueue();
+  activate();
+  change();
+}
+function advance(skip = false) {
+  if (!active.value) return;
+  if (manual.value && !finished.value && !skip) complete();
+  if (order.value === 3 && !skip) {
+    clear();
+    return;
+  }
+  if (position.value + 1 < sequence.value.length) position.value++;
+  else if (!skip && order.value === 0 && !finished.value) {
+    finished.value = true;
+    advanceAt = null;
+    return;
+  } else {
+    if (order.value === 2 && chosenIds.value.length)
+      sequence.value = shuffle(chosenIds.value, active.value.id);
+    position.value = 0;
+  }
+  activate();
+  persistQueue();
+  if (!manual.value) localStorage[slot.value] = selected.value;
+  clear();
+}
+function openPicker(event) {
+  event.currentTarget.blur();
+  editing.value = false;
+  choosing.value = true;
+  clear();
+  padReady = false;
+}
+
+const editing = ref(false);
 const speed = ref(1),
   now = ref(0),
   run = ref(trial()),
@@ -136,6 +368,32 @@ const streak = ref(0),
   wins = ref(0),
   tries = ref(0),
   pad = ref(false);
+const historyRows = ref(),
+  sequencePanel = ref(),
+  receiptPanel = ref();
+watch(
+  [() => run.value.step, route],
+  ([index]) => {
+    for (const panel of [sequencePanel.value, receiptPanel.value]) {
+      if (!panel) continue;
+      if (!index) {
+        panel.scrollTop = 0;
+        continue;
+      }
+      const row = panel.children[index + 1];
+      if (
+        row &&
+        row.getBoundingClientRect().bottom >
+          panel.getBoundingClientRect().bottom
+      )
+        panel.scrollTop +=
+          row.getBoundingClientRect().top -
+          panel.getBoundingClientRect().top -
+          panel.clientHeight / 3;
+    }
+  },
+  { flush: "post" },
+);
 const target = computed(() => route.value[run.value.step]);
 const current = computed(() =>
   run.value.step && !run.value.result ? bounds(run.value, target.value) : null,
@@ -192,31 +450,76 @@ const path = [],
 let raf,
   pending = null;
 const clock = () => Math.floor(performance.now() * 0.06 * speed.value);
+let chord = null;
+const holding = ref(null);
 function reset(clear = true) {
+  chord = holding.value = null;
+  advanceAt = null;
+  finished.value = false;
   demo.value = null;
   run.value = trial();
   pending = null;
   path.length = 0;
-  if (clear) log.value = [];
+  if (clear) {
+    now.value = clock();
+    log.value = [{ frame: now.value, dir: dir.value, attacks: held.value }];
+  }
   if (dir.value !== 5) path.push({ dir: dir.value, frame: clock() });
 }
 function change() {
-  localStorage[slot.value] = selected.value;
-  draft.value = selected.value;
+  if (!manual.value) localStorage[slot.value] = selected.value;
   streak.value = wins.value = tries.value = 0;
-  error.value = "";
   reset();
 }
-function save() {
-  try {
-    selected.value = add(draft.value, true);
-    const saved = new Set(JSON.parse(localStorage[store + ":routes"] || "[]"));
-    saved.add(selected.value);
-    localStorage[store + ":routes"] = JSON.stringify([...saved]);
-    editing.value = false;
+function updateCustom(oldCode, code) {
+  if (oldCode === code) return;
+  const next = oldCode
+    ? custom.value.map((c) => (c === oldCode ? code : c)).filter(Boolean)
+    : [...custom.value, code];
+  const id = "custom:" + oldCode;
+  const replace = (ids) => [
+    ...new Set(
+      ids.flatMap((item) =>
+        item !== id ? [item] : code ? ["custom:" + code] : [],
+      ),
+    ),
+  ];
+  const current = active.value?.id;
+  custom.value = [...new Set(next)];
+  localStorage[store + ":routes"] = JSON.stringify(custom.value);
+  if (!oldCode || personal.includes(oldCode)) return;
+  delete checks.value[id];
+  localStorage[progressKey + ":done"] = JSON.stringify(checks.value);
+  for (const key of [store, store + ":modern"]) {
+    const [mode, ids, repeated, saved] = readList(key + ":queue");
+    if (readRecord(localStorage[key + ":last"]).id === id)
+      localStorage.removeItem(key + ":last");
+    if (Array.isArray(ids) && ids.includes(id))
+      localStorage[key + ":queue"] = JSON.stringify([
+        mode,
+        replace(ids),
+        replace([repeated])[0],
+        Array.isArray(saved) ? replace(saved) : null,
+      ]);
+    if (localStorage[key] === oldCode) {
+      if (code) localStorage[key] = code;
+      else localStorage.removeItem(key);
+    }
+  }
+  if (sequence.value.includes(id)) {
+    chosenIds.value = replace(chosenIds.value);
+    sequence.value = replace(sequence.value);
+    if (!sequence.value.length) {
+      selected.value = preferred();
+      restoreQueue();
+    } else {
+      position.value =
+        current === id
+          ? Math.min(position.value, sequence.value.length - 1)
+          : sequence.value.indexOf(current);
+      activate();
+    }
     change();
-  } catch (e) {
-    error.value = e.message;
   }
 }
 function send(frame, cmd) {
@@ -225,23 +528,132 @@ function send(frame, cmd) {
   if (run.value.result) {
     tries.value++;
     if (run.value.result === "success") {
+      complete();
       wins.value++;
       streak.value++;
+      if (active.value) {
+        if (order.value === 0 && position.value === sequence.value.length - 1)
+          finished.value = true;
+        else advanceAt = performance.now() + 850;
+      }
     } else streak.value = 0;
   }
 }
+// Sampled routes consume actual button edges, not just a clock tick. Keep the
+// first edge as the timestamp when a chord arrives over several frames.
+function sampleInput(frame, edges, changed) {
+  if (advanceAt !== null) return;
+  const first = route.value[0];
+  if (run.value.result) {
+    if (
+      !edges.length &&
+      !(changed && !first.keys && directionMatch(first, path, frame))
+    )
+      return;
+    if (
+      first.keys &&
+      edges.length &&
+      !directionMatch(first, path, frame) &&
+      first.cmd !== "DR"
+    )
+      return;
+    const motionHistory = path.slice();
+    reset(false);
+    path.splice(0, path.length, ...motionHistory);
+  }
+  const step = target.value;
+  if (!step) return;
+  if (
+    step.cmd === "DR" &&
+    chord?.waiting &&
+    changed &&
+    directionMatch(step, path, frame)
+  ) {
+    const start = chord.frame;
+    chord = null;
+    send(start, step.cmd);
+    return;
+  }
+  if (!step.keys) {
+    if (changed && directionMatch(step, path, frame)) send(frame, step.cmd);
+    else if (edges.length) send(frame, edges.join("+"));
+    return;
+  }
+  if (step.cmd === "DRC" && changed && dash(path)) {
+    chord = null;
+    send(frame, step.cmd);
+    return;
+  }
+  if (!edges.length) return;
+  const keys = edges.flatMap((key) => (key === "DRC" ? ["MP", "MK"] : [key]));
+  const count = /^(P+|K+)$/.test(step.keys)
+    ? step.keys.length
+    : step.keys.split("+").length;
+  if (!chord)
+    chord = {
+      frame,
+      keys: [],
+      direction:
+        directionMatch(step, path, frame) &&
+        (!step.assist || held.value.includes("Assist")),
+    };
+  chord.keys.push(...keys);
+  if (chord.keys.length < count) return;
+  const hit = chord;
+  chord = null;
+  if (
+    step.cmd === "DR" &&
+    !hit.direction &&
+    keyMatch(step.keys, hit.keys) &&
+    [5, 6].includes(dir.value)
+  ) {
+    chord = { ...hit, waiting: true };
+    return;
+  }
+  if (
+    !hit.direction ||
+    !keyMatch(step.keys, hit.keys) ||
+    (count > 1 &&
+      !held.value.includes("DRC") &&
+      !hit.keys.every((k) => held.value.includes(k)))
+  ) {
+    send(hit.frame, "错键 " + dir.value + hit.keys.join("+"));
+    return;
+  }
+  if (step.hold) holding.value = { keys: hit.keys, frame: hit.frame, step };
+  else send(hit.frame, step.cmd);
+}
+function flushSample(frame) {
+  if (chord && frame > chord.frame + (chord.waiting ? 11 : 2)) {
+    const hit = chord;
+    chord = null;
+    send(hit.frame, hit.waiting ? "缺少前前" : "缺少同按键");
+  }
+  if (holding.value) {
+    const h = holding.value;
+    if (frame - h.frame >= h.step.hold) {
+      holding.value = null;
+      send(h.frame, h.step.cmd);
+    } else if (!h.keys.every((key) => held.value.includes(key))) {
+      holding.value = null;
+      send(h.frame, "提前松开");
+    }
+  }
+}
 function press(frame, key) {
+  if (manual.value || advanceAt !== null) return;
+  const airborne = !run.value.result && target.value?.cmd.startsWith("j.");
   const code =
     modern.value && key !== "DRC"
       ? modernCommand(
           inputs,
-          dir.value,
-          motion(path, frame),
+          airborne ? 8 : dir.value,
+          airborne ? "" : motion(path, frame),
           key,
           held.value.includes("Assist"),
           run.value.result ? 0 : run.value.step,
         )
-      : command(path, frame, key);
+      : command(path, frame, key, airborne);
   if (run.value.result) {
     if (code !== route.value[0]?.cmd) {
       if (run.value.reason.startsWith("超时") && code === target.value?.cmd) {
@@ -273,6 +685,7 @@ function update(source, keys) {
     return;
   const frame = (now.value = clock());
   flush(frame);
+  flushSample(frame);
   if (keys.length) sources.set(source, keys);
   else sources.delete(source);
   const all = [...new Set([...sources.values()].flat())];
@@ -298,6 +711,7 @@ function update(source, keys) {
   )
     return;
   held.value = attacks;
+  const takeoff = dir.value < 8 && next >= 8;
   const changed = dir.value !== next;
   dir.value = next;
   const last = log.value[0];
@@ -306,13 +720,26 @@ function update(source, keys) {
     log.value.shift();
   log.value.unshift({ frame, dir: next, attacks });
   if (log.value.length > 16) log.value.pop();
+  if (historyRows.value) historyRows.value.scrollTop = 0;
   if (changed) {
     path.push({ dir: next, frame });
-    if (path.length > 12) path.shift();
-    if (target.value?.cmd === "DRC" && dash(path)) {
+    if (path.length > 64) path.shift();
+    if (takeoff && route.value[0]?.cmd === "起跳" && advanceAt === null) {
+      if (run.value.result) reset(false);
+      if (!run.value.step) send(frame, "起跳");
+    }
+    if (!target.value?.source && target.value?.cmd === "DRC" && dash(path)) {
       press(frame, "DRC");
       return;
     }
+  }
+  if (route.value[0]?.source) {
+    flushSample(frame);
+    if (holding.value && edges.length) {
+      holding.value = null;
+      send(frame, "蓄力中误按");
+    } else if (!holding.value) sampleInput(frame, edges, changed);
+    return;
   }
   if (!edges.length) return;
   if (edges.includes("DRC") || (edges.includes("MP") && edges.includes("MK"))) {
@@ -390,17 +817,20 @@ function tick() {
     !document.hidden &&
     document.hasFocus()
   ) {
+    if (advanceAt !== null && performance.now() >= advanceAt) advance();
     const frame = (now.value = clock());
     if (demo.value !== null) preview(frame);
     else {
       gamepad();
       flush(frame);
-      if (current.value && !pending) send(frame);
+      flushSample(frame);
+      if (current.value && !pending && !chord && !holding.value) send(frame);
     }
   }
   raf = requestAnimationFrame(tick);
 }
 onMounted(() => {
+  reset();
   window.addEventListener("keydown", key);
   window.addEventListener("keyup", key);
   window.addEventListener("blur", clear);
@@ -439,20 +869,30 @@ function attack(e, k) {
   update(e.pointerId, [k]);
 }
 function glyphs(cmd, i) {
+  if (route.value[i]?.source) return trialGlyphs(route.value[i]);
+  if (cmd === "起跳") return ["9"];
+  if (cmd.startsWith("j.")) {
+    if (!modern.value) return [cmd.slice(2)];
+    const m = modernOption(inputs, cmd, i);
+    return m.auto ? ["Assist", m.key] : [m.key];
+  }
   if (cmd === "DRC") return modern.value ? ["DRC"] : ["MP", "MK"];
   if (modern.value) {
     const m = modernOption(inputs, cmd, i);
     if (!m) return [];
-    return [
-      ...(m.auto ? ["Assist"] : m.dir.split("").map((n) => arrows[n])),
-      m.key,
-    ];
+    return [...(m.auto ? ["Assist"] : m.dir.split("")), m.key];
   }
-  return [...cmd.slice(0, -2)].map((n) => arrows[n]).concat(cmd.slice(-2));
+  return [...cmd.slice(0, -2)].concat(cmd.slice(-2));
 }
 const progress = computed(() => {
   const cmd = target.value?.cmd;
-  if (!cmd || cmd === "DRC" || run.value.result) return 0;
+  if (target.value?.source)
+    return directionMatch(target.value, path, now.value)
+      ? target.value.dirs.replace(/[^1-9]/g, "").length
+      : 0;
+  if (!cmd || cmd === "DRC" || cmd === "起跳" || run.value.result) return 0;
+  if (cmd.startsWith("j."))
+    return Number(modern.value && held.value.includes("Assist"));
   if (modern.value) {
     const m = modernOption(inputs, cmd, run.value.step);
     if (!m) return 0;
@@ -467,21 +907,12 @@ const progress = computed(() => {
       ? 1
       : 0;
 });
-
-const choices = computed(() =>
-  available.value.map((code) => [code, code.replaceAll(" ", "  ›  ")]),
-);
-const choosing = ref(false);
-function choose(code) {
-  selected.value = code;
-  change();
-  mappingNote.value = "";
-}
 </script>
 <template>
   <section class="practice">
     <div class="topline">
       <h2>连段练习</h2>
+      <button @click="$emit('trials')">挑战记录</button>
       <button class="setKeys" @click="configuring = true" aria-label="按键设置">
         {{ modes[settings.mode] }}{{ settings.selected[settings.mode] || "" }} ·
         按键
@@ -492,9 +923,6 @@ function choose(code) {
         @close="configuring = false"
         @save="applySettings"
       />
-      <button v-if="who !== 'Elena'" @click="$emit('elena')">
-        艾莲娜示例 ↗
-      </button>
       <button
         @click="
           speed = speed === 1 ? 0.5 : speed === 0.5 ? 0.75 : 1;
@@ -509,7 +937,32 @@ function choose(code) {
       </button>
     </div>
     <small v-if="mappingNote">{{ mappingNote }}</small>
-    <div v-if="!route.length" class="box">
+    <DrillPicker
+      v-if="choosing"
+      :name="db.fighters[who]"
+      :rows="catalogRows"
+      :ids="chosenIds"
+      :current="active?.id"
+      :mode="order"
+      @close="choosing = false"
+      @start="begin"
+      @create="
+        choosing = false;
+        editing = true;
+      "
+    />
+    <CustomDrills
+      v-if="editing"
+      :rows="custom"
+      :name="db.fighters[who]"
+      :normalize="(text) => add(text, true)"
+      @close="editing = false"
+      @update="updateCustom"
+      @practice="begin(['custom:' + $event])"
+    />
+    <div v-if="!route.length && !manual" class="box">
+      <button @click="openPicker">选择连段</button>
+      <button @click="editing = true">自定义</button>
       {{
         routes.size
           ? "当前预设没有完整的现代指令，请切换经典操作或角色。"
@@ -518,47 +971,60 @@ function choose(code) {
     </div>
     <template v-else>
       <div class="choose">
-        <LabList
-          class="routes"
-          release-focus
-          title="选择连段"
-          :items="choices"
-          :model-value="selected"
-          @open="
-            choosing = true;
-            clear();
-            padReady = false;
-          "
-          @close="choosing = false"
-          @update:model-value="choose"
-        />
-        <button @click="toggleDemo" :disabled="editing">
+        <button class="routes" aria-label="选择连段" @click="openPicker">
+          <UiIcon name="Menu" /> <span>选择连段</span>
+          <b>{{
+            active
+              ? active.group === 0
+                ? groups[0] + " · " + active.title
+                : active.title
+              : selected.replaceAll(" ", " › ")
+          }}</b>
+          <small v-if="active"
+            >{{ active.done ? "✓ " : "" }}{{ position + 1 }}/{{
+              sequence.length
+            }}</small
+          >
+        </button>
+        <button v-if="active && sequence.length > 1" @click="advance(true)">
+          下一套
+        </button>
+        <button v-if="finished && !manual" @click="advance(true)">
+          再练一轮
+        </button>
+        <button v-if="!manual" @click="toggleDemo" :disabled="editing">
           {{ demo !== null ? "停止" : "节奏示范" }}
         </button>
-        <button
-          @click="
-            editing = !editing;
-            draft = selected;
-            error = '';
-          "
-        >
-          {{ editing ? "收起" : "自定义" }}
-        </button>
+        <div class="modeTools">
+          <div class="order" role="group" aria-label="练习模式">
+            <button
+              v-for="i in [0, 2, 1, 3]"
+              :key="i"
+              :aria-pressed="order === i"
+              :title="
+                [
+                  '按勾选顺序练完一轮',
+                  '按顺序循环整组',
+                  '每轮随机排序',
+                  '重复练习当前连段',
+                ][i]
+              "
+              @click="setOrder(i)"
+            >
+              {{ orders[i] }}
+            </button>
+          </div>
+          <button @click="editing = true">自定义</button>
+        </div>
       </div>
-      <form v-if="editing" @submit.prevent="save">
-        <input
-          v-model="draft"
-          aria-label="输入连段"
-          placeholder="2MP > DRC, 5MK, 2HP"
-        />
-        <button>开始</button>
-        <small
-          >用空格分隔站立、下蹲普通技和 DRC，最后可接 214 或 236 必杀技。</small
-        >
-        <small v-if="error" class="miss">{{ error }}</small>
-      </form>
-      <div class="layout">
-        <section class="box sequence">
+      <div class="layout" v-if="route.length || manual">
+        <section v-if="manual" class="box sequence">
+          <h3>连段面板 <span>对照练习</span></h3>
+          <div v-for="(cmd, i) in active.code.split(' ')" class="step">
+            <em>{{ i + 1 }}</em><b>{{ cmd }}</b>
+          </div>
+        </section>
+        <section v-else ref="sequencePanel" class="box sequence">
           <h3>
             连段面板 <span>{{ run.step }} / {{ route.length }}</span>
           </h3>
@@ -575,12 +1041,10 @@ function choose(code) {
             <em>{{ i < run.step ? "✓" : String(i + 1).padStart(2, "0") }}</em>
             <b>{{ step.cmd }}</b>
             <span class="glyphs"
-              ><i v-for="g in glyphs(step.cmd, i)" :class="g">{{
-                short[g] || g
-              }}</i></span
-            >
+              ><CommandIcon v-for="g in glyphs(step.cmd, i)" :code="g"
+            /></span>
             <small
-              >{{ step.type }}<br v-if="i" />{{
+              >{{ step.buffered ? "TC 可预输入" : step.type }}<br v-if="i" />{{
                 i
                   ? (step.estimated ? "≈" : "") +
                     step.min +
@@ -594,29 +1058,46 @@ function choose(code) {
         </section>
         <section class="box history">
           <h3>输入历史 <span>帧</span></h3>
-          <div v-for="(row, i) in log.slice(0, 9)" class="record">
-            <strong>{{ arrows[row.dir] }}</strong>
-            <span class="glyphs"
-              ><i v-for="k in row.attacks" :class="k">{{
-                short[k] || k
-              }}</i></span
-            >
-            <small>{{
-              Math.min(
-                999,
-                Math.max(1, (i ? log[i - 1].frame : now) - row.frame),
-              )
-            }}</small>
+          <div ref="historyRows" class="historyRows">
+            <div v-for="(row, i) in log" class="record">
+              <CommandIcon :code="row.dir" />
+              <span class="glyphs"
+                ><CommandIcon v-for="k in row.attacks" :code="k"
+              /></span>
+              <small>{{
+                Math.min(
+                  99,
+                  Math.max(1, (i ? log[i - 1].frame : now) - row.frame),
+                )
+              }}</small>
+            </div>
           </div>
-          <p v-if="!log.length">等待输入</p>
         </section>
-        <section class="box rhythm" :class="status">
+        <section v-if="manual" class="box rhythm compare">
+          <h3>{{ finished ? "本轮完成" : "对照练习" }}</h3>
+          <p>
+            {{ active.group === 0 ? "经典操作指令。" : ""
+            }}{{
+              active.group === 0 && modern
+                ? "此关缺少现代按键映射，请切换经典操作计时。"
+                : "本套暂不支持自动计时，请对照输入历史自行确认。"
+            }}
+          </p>
+          <button @click="advance()">
+            {{ finished ? "再练一轮" : "完成本套" }}
+          </button>
+        </section>
+        <section v-else class="box rhythm" :class="status">
           <div class="score">
             <strong>{{ status }}</strong><span
               >成功 {{ wins }} / {{ tries }}　连胜 {{ streak }}</span
             >
           </div>
-          <div class="beat" v-if="range">
+          <div
+            class="beat"
+            v-if="range"
+            :style="{ gap: range.b > 90 ? 0 : undefined }"
+          >
             <i
               v-for="n in range.b + 1"
               :class="{
@@ -635,10 +1116,20 @@ function choose(code) {
                 spacing
               }}</template
             >
+            <template v-else-if="holding"
+              >保持按住 {{ target.cmd }} ·
+              {{ Math.max(0, target.hold - now + holding.frame) }}F</template
+            >
             <template v-else-if="run.reason"
               >{{ run.reason }} · 重按起手再试</template
             >
-            <template v-else-if="run.result">连段完成 · 再来一次</template>
+            <template v-else-if="run.result">{{
+              finished
+                ? "本轮完成"
+                : active && order !== 3
+                  ? "连段完成 · 即将切换"
+                  : "连段完成 · 再来一次"
+            }}</template>
             <template v-else-if="range"
               >{{ target.cmd }}　{{
                 ticks < range.a
@@ -646,25 +1137,45 @@ function choose(code) {
                   : "剩 " + (range.b - ticks + 1) + "F"
               }}　·　上次按键后 {{ range.a }}–{{ range.b }}F</template
             >
+            <template v-else-if="route[0].source"
+              >输入 {{ route[0].cmd }} 开始 ·
+              {{
+                route[1]?.buffered ? "下一键可直接按" : "示范节奏 ±4F"
+              }}</template
+            >
+            <template v-else-if="route[0].cmd === '起跳'"
+              >↗ 前跳或 ↑ 垂直跳 · 按示范节奏练习，容差 ±4F</template
+            >
             <template v-else
               >输入 {{ route[0].cmd }} 开始 · 绿色区域内按下一招</template
             >
           </div>
         </section>
-        <section class="box receipt">
-          <h3>指令判定 <span>1P　面向右</span></h3>
+        <section v-if="manual" class="box receipt compare">
+          <h3>指令对照</h3>
+          <CommandSteps :code="active.code" />
+          <p v-if="active.group !== 0">{{ active.text }}</p>
+          <p v-if="active.group === 0">
+            CH 康特　PC 惩罚康特　j. 空中　[ ] 蓄力　~ 派生　DI 斗气迸放　DR
+            绿冲　DRC 绿冲取消
+          </p>
+        </section>
+        <section v-else ref="receiptPanel" class="box receipt">
+          <h3>
+            指令判定
+            <span>{{ route[0]?.source ? "示范节奏 · " : "" }}1P　面向右</span>
+          </h3>
           <div
             v-for="(step, i) in route"
             class="checkrow"
             :class="{ passed: i < run.step, waiting: i > run.step }"
           >
             <span class="glyphs"
-              ><i
+              ><CommandIcon
                 v-for="(g, j) in glyphs(step.cmd, i)"
-                :class="[g, { lit: i === run.step && j < progress }]"
-                >{{ short[g] || g }}</i
-              ></span
-            >
+                :code="g"
+                :class="{ lit: i === run.step && j < progress }"
+            /></span>
             <small>{{
               run.times[i] != null && i ? run.times[i] + "F" : ""
             }}</small>
@@ -703,30 +1214,45 @@ function choose(code) {
               <span
                 v-for="n in [7, 8, 9, 4, 5, 6, 1, 2, 3]"
                 :class="{ lit: n === dir }"
-                >{{ arrows[n] }}</span
-              >
+                ><CommandIcon :code="n"
+              /></span>
             </div>
             <div class="keys">
               <button
                 v-for="k in inputButtons"
+                :aria-label="labels[k]"
                 :class="[k, { lit: held.includes(k) }]"
                 @pointerdown.prevent="attack($event, k)"
               >
-                {{ short[k] || k }}<small>{{ hint(k) }}</small>
+                <CommandIcon :code="k" /><small>{{ hint(k) }}</small>
               </button>
               <button
                 class="rush"
                 :class="{ lit: held.includes('DRC') }"
                 @pointerdown.prevent="attack($event, 'DRC')"
               >
-                DRC · {{ hint("DRC") }}
+                <CommandIcon code="DRC" /> 绿冲 · {{ hint("DRC") }}
               </button>
             </div>
           </div>
         </section>
       </div>
+      <TrialTiming
+        v-if="active?.group === 0"
+        :who="who"
+        :level="active.level"
+        :index="active.trialIndex"
+      />
       <details>
         <summary>按键与判定规则 · 60 帧 / 秒</summary>
+        <p v-if="route[0]?.source">
+          标有 TC 的派生可从上一键后第 1F
+          开始输入，提前按不会提前收招。其余按示范间隔前后 4F
+          判定，不代表游戏取消窗口。派生按键未指定方向时可保持上一方向。P、K
+          可任选强度，PP、KK 需在 2F 内按两个不同强度。方括号内方向通常提前蓄力
+          30F，按键按住至提示结束。DI 同按重拳重脚，DR 前前并按双中键，DRC
+          也可前前。按面向右练习，不模拟换边、命中状态或资源。
+        </p>
         <p>
           {{
             modern
@@ -748,6 +1274,9 @@ function choose(code) {
           4F。以近身、普通命中、资源充足为前提，不计算推远、浮空与特殊状态。
         </p>
         <p>
+          跳攻起手先按 ↗ 或
+          ↑，松开方向后仍可按空中攻击。起跳到攻击、攻击到落地技按对应示范前后各
+          4F 练习，未模拟跳跃高度与碰撞。
           练习采用严格方向顺序。四分之一圈从斜方向到攻击限 12F，末方向到攻击限
           5F，前前限 11F。按键容差和取消窗口未逐招实机校准。
         </p>
@@ -756,6 +1285,52 @@ function choose(code) {
   </section>
 </template>
 <style scoped>
+.choose .routes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  font: 600 14px system-ui;
+}
+.routes span,
+.routes small {
+  flex: none;
+  color: var(--gold);
+}
+.routes b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+.sequence .step b {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.compare p {
+  color: var(--sub);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.compare button {
+  background: var(--gold);
+  color: #221627;
+  font-weight: 700;
+  border-radius: 8px;
+}
+@media (max-width: 700px) {
+  .choose {
+    flex-wrap: wrap;
+  }
+  .choose .routes {
+    flex-basis: 100%;
+  }
+  .choose > button:not(.routes) {
+    flex: 1;
+  }
+}
+
 .practice {
   --aqua: #68efcf;
   --line: #41384e;
@@ -769,8 +1344,7 @@ function choose(code) {
 .record,
 .step,
 .checkrow,
-h3,
-form {
+h3 {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -784,8 +1358,7 @@ h2 {
   margin-right: auto;
 }
 .topline button,
-.choose button:not(.routes),
-form button {
+.choose button:not(.routes) {
   color: var(--gold);
   padding: 0 10px;
   background: #2e243a;
@@ -795,18 +1368,40 @@ form button {
 .choose > button:not(.routes) {
   flex-shrink: 0;
 }
-.choose,
-form {
+.choose {
   margin: 12px 0;
 }
-form {
-  flex-wrap: wrap;
+.modeTools {
+  display: flex;
+  align-items: center;
+  gap: inherit;
 }
-form small {
-  width: 100%;
+.order {
+  display: flex;
+  gap: 2px;
+  border: 1px solid #51415f;
+  border-radius: 9px;
+  padding: 2px;
+  background: var(--ink);
 }
-.choose :deep(.routes),
-input {
+.choose .order button:not(.routes) {
+  background: transparent;
+  color: var(--sub);
+  border-radius: 6px;
+  min-height: 30px;
+  padding: 0 8px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.choose .order button:hover {
+  color: white;
+}
+.choose .order button[aria-pressed="true"] {
+  color: #21172a;
+  background: var(--gold);
+  font-weight: 700;
+}
+.choose :deep(.routes) {
   min-width: 0;
   flex: 1 1 0;
   background: #231d30;
@@ -833,9 +1428,16 @@ input {
   min-width: 0;
 }
 .history {
+  display: flex;
+  flex-direction: column;
+  height: 305px;
   overflow: hidden;
   grid-area: history;
   background: #191422;
+}
+.historyRows {
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .sequence {
   grid-area: sequence;
@@ -857,15 +1459,14 @@ h3 {
 }
 h3 span,
 .score span,
-small,
-.history p {
+small {
   font-size: 12px;
   color: #bcb0c9;
   font-weight: 500;
   letter-spacing: 0;
 }
 .step {
-  border-left: 3px solid transparent;
+  border: 1px solid transparent;
   min-height: 54px;
   padding: 5px 8px;
   margin: 3px 0;
@@ -916,58 +1517,15 @@ small,
   align-items: center;
   gap: 3px;
 }
-.glyphs i {
-  display: grid;
-  place-items: center;
-  font: bold 19px system-ui;
-  font-style: normal;
-  min-width: 15px;
-}
-.glyphs i[class*="P"],
-.glyphs i[class*="K"],
-.glyphs i.Light,
-.glyphs i.Medium,
-.glyphs i.Heavy,
-.glyphs i.Assist,
-.glyphs i.DRC {
-  font: 900 11px system-ui;
-  color: #130d1d;
-  background: var(--button);
-  border-radius: 50%;
-  width: 25px;
-  height: 25px;
-  box-shadow: inset 0 -3px #0003;
-}
-.Light,
-.LP,
-.LK {
-  --button: #70ceff;
-}
-.Medium,
-.MP,
-.MK {
-  --button: #ffcd78;
-}
-.Heavy,
-.HP,
-.HK {
-  --button: #fd7f9c;
-}
-.DRC {
-  --button: var(--aqua);
+.glyphs .lit {
+  background: #147466;
+  outline: 2px solid var(--aqua);
+  border-radius: 4px;
 }
 .record {
+  --icon-size: 20px;
   height: 26px;
   gap: 6px;
-}
-.record strong {
-  width: 18px;
-  text-align: center;
-}
-.record .glyphs i[class] {
-  width: 21px;
-  height: 21px;
-  font-size: 10px;
 }
 .record small,
 .checkrow small {
@@ -1072,7 +1630,8 @@ small,
   max-width: 170px;
   cursor: crosshair;
 }
-.stick span {
+.stick > span {
+  --icon-size: clamp(18px, 3vw, 25px);
   display: grid;
   place-items: center;
   font-size: 21px;
@@ -1082,25 +1641,30 @@ small,
   background: #214344;
 }
 .keys button {
-  background: var(--button);
-  border-radius: 45%;
-  color: #18111e;
-  font-weight: 900;
-  padding: 0;
-  aspect-ratio: 1;
+  --icon-size: clamp(25px, 3.5vw, 36px);
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  background: #15111d;
+  border: 1px solid #4b4159;
+  border-radius: 10px;
+  padding: 3px 0;
   min-height: 0;
-  box-shadow: inset 0 -4px #0004;
 }
 .keys small {
   display: block;
-  font-size: 10px;
-  color: #211728;
+  font-size: 11px;
+  color: #e3dceb;
 }
 .keys .rush {
-  background: var(--aqua);
-  border-radius: 8px;
+  --icon-size: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--aqua);
   grid-column: 1/-1;
-  aspect-ratio: auto;
   min-height: 36px;
 }
 .keys .lit {
@@ -1175,9 +1739,11 @@ details {
     font-size: 10px;
   }
   .step .glyphs {
-    display: none;
+    --icon-size: 18px;
+    gap: 1px;
   }
   .record {
+    --icon-size: 16px;
     gap: 2px;
     height: 18px;
     font-size: 13px;
@@ -1185,11 +1751,7 @@ details {
   .record .glyphs {
     gap: 1px;
   }
-  .record .glyphs i[class] {
-    width: 17px;
-    height: 17px;
-    font-size: 8px;
-  }
+
   .record small {
     font-size: 10px;
   }
@@ -1238,32 +1800,15 @@ details {
   .checkrow .glyphs {
     gap: 0;
   }
-  .checkrow .glyphs i {
-    font-size: 13px;
-    min-width: 12px;
+  .checkrow {
+    --icon-size: 18px;
   }
-  .checkrow .glyphs i.LP,
-  .checkrow .glyphs i.LK,
-  .checkrow .glyphs i.MP,
-  .checkrow .glyphs i.MK,
-  .checkrow .glyphs i.HP,
-  .checkrow .glyphs i.HK {
-    width: 18px;
-    height: 18px;
-    font-size: 10px;
-  }
-  .record:nth-of-type(n + 9) {
-    display: none;
+  .history {
+    height: 188px;
   }
   .pad h3 {
     display: none;
   }
-}
-.Assist {
-  --button: #baa0ff;
-}
-.SP {
-  --button: #68efcf;
 }
 .keys .Assist {
   grid-column: span 2;
@@ -1291,10 +1836,10 @@ details {
     font-size: 11px;
     padding: 0 5px;
   }
-  .checkrow .glyphs i:is(.Light, .Medium, .Heavy, .Assist, .SP, .DRC) {
-    font-size: 9px;
-    min-width: 19px;
-    height: 19px;
+}
+@media (max-width: 420px) {
+  .receipt {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 400px) {
@@ -1307,5 +1852,106 @@ details {
   .choose > button:not(.routes) {
     flex: 1;
   }
+}
+
+@media (max-width: 470px) {
+  .step {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 2px 5px;
+    padding: 4px;
+  }
+  .step em {
+    grid-row: span 2;
+  }
+  .step .glyphs {
+    grid-area: 2/2;
+  }
+  .step small {
+    grid-area: 1/3/3/4;
+  }
+}
+@media (min-width: 901px) and (max-height: 800px) {
+  .practice {
+    margin-top: 8px;
+  }
+  .choose {
+    margin: 7px 0;
+  }
+  .box {
+    padding: 10px;
+  }
+  .step {
+    min-height: 45px;
+  }
+  .record {
+    height: 23px;
+  }
+  .keys button {
+    --icon-size: 28px;
+  }
+  .keys .rush {
+    --icon-size: 19px;
+  }
+  .stick {
+    max-width: 150px;
+  }
+}
+@media (max-width: 910px) {
+  .choose {
+    gap: 5px;
+  }
+  .choose .order button:not(.routes) {
+    padding: 0 5px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 700px) {
+  .choose .routes {
+    flex: 1 0 100%;
+  }
+}
+@media (max-width: 460px) {
+  .modeTools {
+    flex: 1 0 245px;
+  }
+  .order {
+    flex: 1;
+  }
+  .choose .order button:not(.routes) {
+    flex: 1;
+  }
+  .choose button:not(.routes) {
+    white-space: nowrap;
+  }
+}
+.sequence,
+.receipt {
+  max-height: 305px;
+  overflow: auto;
+}
+@media (min-width: 691px) and (max-height: 800px) {
+  .history {
+    height: 224px;
+  }
+  .sequence,
+  .receipt {
+    max-height: 224px;
+  }
+}
+.step .glyphs,
+.checkrow .glyphs {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.step b {
+  overflow-wrap: anywhere;
+}
+.step small {
+  flex: none;
+}
+.checkrow {
+  height: auto;
+  min-height: 36px;
 }
 </style>

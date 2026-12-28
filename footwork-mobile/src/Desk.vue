@@ -1,4 +1,5 @@
 <script setup>
+import { publicAsset } from "./publicAsset.js";
 import { ref, computed, shallowRef } from "vue";
 import Spar from "./Spar.vue";
 import { plan } from "./spar";
@@ -8,7 +9,7 @@ const s = computed(() => props.session);
 const data = shallowRef(),
   error = ref("");
 const files = ["lab/spar", "native/shapes"];
-Promise.all(files.map(async (k) => (await fetch("/" + k + ".json")).json()))
+Promise.all(files.map(async (k) => (await fetch(publicAsset(k + ".json"))).json()))
   .then(([spar, shapes]) => {
     data.value = {
       spar,

@@ -13,6 +13,7 @@ import {
   padNames,
   standardPad,
 } from "./bindings.js";
+import CommandIcon from "./CommandIcon.vue";
 import UiIcon from "./UiIcon.vue";
 const props = defineProps({ settings: Object });
 const emit = defineEmits(["save", "close"]);
@@ -22,6 +23,16 @@ const capture = ref(null),
   message = ref(""),
   dialog = ref(),
   connected = ref(false);
+const directionKeys = {
+  12: "U",
+  13: "D",
+  14: "L",
+  15: "R",
+  ArrowUp: "U",
+  ArrowDown: "D",
+  ArrowLeft: "L",
+  ArrowRight: "R",
+};
 const pressed = ref([]),
   down = ref("");
 let loop;
@@ -156,8 +167,9 @@ onUnmounted(() => {
         :key="action"
         class="bindingRow"
       >
-        <span
-          >{{ labels[action] }}
+        <span class="bindingName">
+          <CommandIcon v-if="action !== 'Retry'" :code="action" />
+          {{ labels[action] }}
           <small v-if="action.length > 1 && action !== 'Retry'">{{
             short[action] || action
           }}</small></span
@@ -174,13 +186,19 @@ onUnmounted(() => {
           }"
           @click="start(device, action)"
         >
-          {{
-            capture?.action === action && capture.device === device
-              ? "请按键…"
-              : device === "pad"
-                ? (padNames[profile.pad[action]] ?? "—")
-                : keyName(profile.keyboard[action])
-          }}
+          <template
+            v-if="capture?.action === action && capture.device === device"
+            >请按键…</template
+          >
+          <CommandIcon
+            v-else-if="directionKeys[profile[device][action]]"
+            :code="directionKeys[profile[device][action]]"
+          />
+          <template v-else>{{
+            device === "pad"
+              ? (padNames[profile.pad[action]] ?? "—")
+              : keyName(profile.keyboard[action])
+          }}</template>
         </button>
       </div>
     </div>
@@ -303,12 +321,22 @@ small {
 .bindingRow:nth-child(even) {
   background: #251e31;
 }
+.bindingName {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  --icon-size: 20px;
+}
+.bindingName:has(.wideIcon) {
+  --icon-size: 17px;
+}
 .bindingRow small {
   color: #cbb4e8;
   font-weight: bold;
   padding-left: 4px;
 }
 .bindingRow button {
+  --icon-size: 17px;
   min-height: 32px;
   font: 700 14px system-ui;
   overflow-wrap: anywhere;
@@ -363,6 +391,10 @@ small {
     font-size: 12px;
     padding: 0 4px;
   }
+  .bindingName {
+    --icon-size: 16px;
+    gap: 3px;
+  }
   .bindingRow small {
     display: none;
   }
@@ -389,6 +421,11 @@ small {
   }
   .bindingList {
     min-height: 40px;
+  }
+}
+@media (min-width: 561px) and (max-height: 780px) {
+  .bindingRow button {
+    min-height: 28px;
   }
 }
 </style>

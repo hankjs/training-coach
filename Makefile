@@ -1,11 +1,10 @@
-# Keep the original default: running make starts the web dev server.
-.DEFAULT_GOAL := web
+.DEFAULT_GOAL := help
 HOST ?= 127.0.0.1
 PORT ?= 5173
 PREVIEW_PORT ?= 4173
 NDK_HOME = $(ANDROID_HOME)/ndk/29.0.13846066
 
-.PHONY: help install web build preview test data films mac mac-install mac-dev desktop-dev check-bundle-id android-setup android
+.PHONY: help install clean web build pages preview test data films mac mac-install mac-dev desktop-dev check-bundle-id android-setup android
 
 help: ## 查看常用命令
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / {printf "  make %-18s %s\n", $$1, $$2}' Makefile
@@ -13,10 +12,18 @@ help: ## 查看常用命令
 install: ## 按锁文件安装前端依赖
 	cd footwork-mobile && npm ci
 
+clean: ## 清理 Web、macOS 和 Android 构建产物
+	cd footwork-mobile && rm -rf dist pages-dist desktop-dist src-tauri/target \
+		src-tauri/gen/android/build src-tauri/gen/android/app/build \
+		src-tauri/gen/android/buildSrc/build
+
 web: ## 启动 Web 开发服务，可用 PORT=5175 指定端口
 	cd footwork-mobile && npm run dev -- --host "$(HOST)" --port "$(PORT)" --strictPort
 
-build: ## 构建 Web 静态文件到 footwork-mobile/dist
+pages: ## 构建 GitHub Pages 发布版，资源从 main 分支加载
+	cd footwork-mobile && npm run build -- --mode pages
+
+build: ## 构建包含本地资源的 Web 静态文件到 footwork-mobile/dist
 	cd footwork-mobile && npm run build
 
 preview: ## 本地预览已构建的 Web 版本，默认端口 4173

@@ -1,4 +1,5 @@
 <script setup>
+import { publicAsset } from "./publicAsset.js";
 import UiIcon from "./UiIcon.vue";
 import { ref, shallowRef, computed, onUnmounted, watch } from "vue";
 import LabList from "./LabList.vue";
@@ -11,7 +12,7 @@ defineEmits(["pick", "free"]);
 const actors = shallowRef(),
   err = ref("");
 async function load(key) {
-  const res = await fetch("/lab/" + key + ".json");
+  const res = await fetch(publicAsset("lab/" + key + ".json"));
   if (!res.ok) throw Error(key);
   return res.json();
 }

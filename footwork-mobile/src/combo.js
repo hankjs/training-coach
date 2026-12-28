@@ -1,12 +1,30 @@
+import { sampledRoute } from "./trialInput.js";
+import { jumpTimings } from "./jumpTimings.js";
 // All intervals include both endpoints. Frame zero is the first input.
 // Buffered inputs do not advance the next move's actual execution time.
 export const examples = ["2LK 2LP 5LP 214LK", "2MP DRC 5MK 2HP"];
 export const buttons = ["LP", "MP", "HP", "LK", "MK", "HK"];
-export const arrows = ["", "↙", "↓", "↘", "←", "·", "→", "↖", "↑", "↗"];
 const buffer = 4;
 const first = (value) =>
   /^\d+(?:\(\d+\))*$/.test(value) ? parseInt(value, 10) : NaN;
-export function parseRoute(text, frames) {
+// The extra takeoff beat is implicit in the saved j. notation.
+export function routeCode(steps) {
+  if (steps[0]?.source) return steps[0].source;
+  return steps
+    .filter((s) => s.cmd !== "起跳")
+    .map((s) => s.cmd)
+    .join(" ");
+}
+export function parseRoute(text, frames, location) {
+  try {
+    return frameRoute(text, frames);
+  } catch (error) {
+    const sample = sampledRoute(text, frames, location);
+    if (sample) return sample;
+    throw error;
+  }
+}
+function frameRoute(text, frames) {
   const codes = text
     .trim()
     .toUpperCase()
@@ -14,7 +32,14 @@ export function parseRoute(text, frames) {
     .filter(Boolean);
   if (codes.length < 2 || codes.length > 12)
     throw Error("请输入 2 到 12 步指令");
+  codes[0] = codes[0].replace(/^[89](?=[LMH][PK]$)/, "J.");
+  const jumping = /^J\.[LMH][PK]$/.test(codes[0]);
+  if (jumping) codes[0] = "j." + codes[0].slice(2);
+  const sample =
+    jumping && jumpTimings[frames[0]?.c]?.[codes.slice(0, 2).join(" ")];
+  if (jumping && !sample) throw Error("暂无这组跳攻和落地技的示范时点");
   const moves = codes.map((cmd, i) => {
+    if (!i && jumping) return { cmd };
     if (cmd === "DRC" && i > 0 && i < codes.length - 1) return { cmd };
     const m = frames.find((x) => x.cmd === cmd && !x.group);
     if (
@@ -27,7 +52,19 @@ export function parseRoute(text, frames) {
       throw Error("目前只支持用 214 或 236 必杀技收尾");
     return m;
   });
-  return moves.map((m, i) => {
+  const steps = moves.map((m, i) => {
+    if (jumping && i < 2) {
+      // Demo timings are samples, not frame advantage or true combo limits.
+      const centre = sample[i];
+      return {
+        cmd: m.cmd,
+        type: i ? "落地" : "空中",
+        min: centre - 4,
+        max: centre + 4,
+        ready: 0,
+        estimated: true,
+      };
+    }
     if (!i) return { cmd: m.cmd, type: "起手", min: 0, max: 0, ready: 0 };
     const prev = moves[i - 1],
       from = prev.cmd;
@@ -97,6 +134,9 @@ export function parseRoute(text, frames) {
       ready,
     );
   });
+  if (jumping)
+    steps.unshift({ cmd: "起跳", type: "起手", min: 0, max: 0, ready: 0 });
+  return steps;
 }
 export function routesFor(who, db) {
   const frames = db.frames.filter((f) => f.c === who);
@@ -104,7 +144,6 @@ export function routesFor(who, db) {
   const candidates = [
     ...(who === "Elena" ? examples : []),
     ...db.combos.filter((c) => c.c === who).map((c) => c.cmd),
-    ...examples,
     "2LK 2LP",
     "2LP 2LP",
     "5MP 2LP",
@@ -113,7 +152,7 @@ export function routesFor(who, db) {
   for (const text of candidates) {
     try {
       const route = parseRoute(text, frames);
-      routes.set(route.map((s) => s.cmd).join(" "), route);
+      routes.set(routeCode(route), route);
     } catch {
       /* Library also contains air, stance and target combos. */
     }
@@ -125,7 +164,7 @@ export function trial() {
 }
 export function bounds(run, step) {
   return {
-    open: Math.max(run.last + 1, run.base + step.min),
+    open: step.buffered ? run.last + 1 : Math.max(run.last + 1, run.base + step.min),
     close: run.base + step.max,
   };
 }
@@ -164,7 +203,8 @@ export function motion(path, frame) {
   const code = dirs.map((p) => p.dir).join("");
   return ["214", "236"].includes(code) ? code : "";
 }
-export function command(path, frame, button) {
+export function command(path, frame, button, airborne = false) {
+  if (airborne) return "j." + button;
   const dir = path.at(-1)?.dir ?? 5;
   if (button === "DRC") return [5, 6].includes(dir) ? "DRC" : dir + "+DRC";
   return (
@@ -185,7 +225,11 @@ export function demoSchedule(route) {
   const r = trial();
   return route.map((step) => {
     const { open, close } = bounds(r, step);
-    const frame = r.step ? Math.round((open + close) / 2) : 0;
+    const frame = step.source
+      ? (r.last ?? 0) + step.gap
+      : r.step
+        ? Math.round((open + close) / 2)
+        : 0;
     judge(r, route, frame, step.cmd);
     return frame;
   });

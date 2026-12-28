@@ -1,0 +1,1012 @@
+{
+  "Blanka": [
+    [
+      "j.HK 2HK",
+      "2MK 214P",
+      "2MP [4]6MP",
+      "2PP P 2HK",
+      "6HP 3HP",
+      "DI 5HP [4]6P",
+      "DI 5HP [4]6PP 6HP"
+    ],
+    [
+      "j.HK 2MK [2]8LK",
+      "2LK 2LP 214P",
+      "5HK 5LP [4]6MP",
+      "4MK 5HP 2PP P [2]8LK",
+      "5HK 3HP",
+      "6HP [4]6PP j.MP j.[4]6HP",
+      "[4]6HP DR 3HP",
+      "6MK 2LP 214PP [2]8KK",
+      "4MK 2MK [4]6PP [2]8HK [2]8KK",
+      "2MP DRC 5HK 5HP 2PP P SA1",
+      "DR 6MP 5LK 214PP SA2 [2]8LK 3P [2]8KK 9P 8P 8P",
+      "63214K 2MK 5LP [4]6MP SA3"
+    ],
+    [
+      "[4]6HP DR 5HP 2PP P 63214KK SA1",
+      "5HP SA2 5HP [2]8MK 2HP DR 5HP 2PP~P j.MP j.[4]6HP",
+      "DI 22LP j.HK 5HP 214PP 63214HK 63214KK SA3"
+    ]
+  ],
+  "Cammy": [
+    [
+      "5HP~HK",
+      "4MP~HK 5HK",
+      "4HK 236K",
+      "2MK 236K",
+      "5HP 214LP",
+      "DI 5HP 623HK",
+      "DI 5HP 236HK 623LK"
+    ],
+    [
+      "2HP 2MP 236HK",
+      "2LK 2LP 236KK 623HK",
+      "5MP 5HP~HK j.214KK 236MK",
+      "6HK 236HK 623KK",
+      "j.214KK 4MP~HK j.MP j.214K",
+      "4HK 236PP K 623HK",
+      "236PP LP+LK 236MK 623HK",
+      "2HP 5HP DRC 4HK 236HK 623HK",
+      "2MK DRC 5HP 214HP 2LP SA1",
+      "2MP 214PP 2MP 236KK SA2",
+      "236HP 2K 5HP 623HK SA3"
+    ],
+    [
+      "236PP LP+LK DR 5HP 236LK 623MK",
+      "236HP 2K 2HP 2MP DRC 4HK 6HK 236MK 623HK",
+      "2HP 4HK 236PP K DR 5HP 236PP K SA1",
+      "DR 4MP 4HK j.MP j.214KK j.SA2 236HK 623KK",
+      "236HP 2K 5HP DRC 5HP 4MP~HK 236PP K DR 5HP 236HK SA2"
+    ]
+  ],
+  "Chun-Li": [
+    [
+      "j.HK 2HK",
+      "2MK 236MK",
+      "4MP [4]6P",
+      "214P LK [2]8MK",
+      "214P HP 22HK",
+      "214P HK j.HP~HP",
+      "DI 4HP 22HK",
+      "DI 4HP 236HK 22KK"
+    ],
+    [
+      "j.HK 4HP [4]6P",
+      "3HK 2MP [2]8MK",
+      "6HK 6MP 236KK KK",
+      "2MK [2]8KK 22HK",
+      "2LK 2LP [4]6PP 5LK 236MK",
+      "2LP 2MP [2]8KK 236LK 22KK",
+      "4HP 214P HK j.2MK j.2MK j.236K",
+      "4HP 214KK 22K",
+      "2MK DRC 5MP 4HP 236HK SA1",
+      "5HK 214P MK 236KK SA2 j.MP j.2MK j.2MK j.236K",
+      "DR 3HP 5MP DRC 5MP 4HP 236HK SA3"
+    ],
+    [
+      "2LK 5LP DRC 5LP 4HP 214P HK j.2MK j.2MK j.2MK j.SA1",
+      "6MP 214P LK 236KK SA2 j.MP 236HK SA1",
+      "5HP 214P LK DRC 4HP 214P MK [4]6PP 5MP 2MP [2]8MK",
+      "DR 4HP(PC) 214HK 2MP DRC 4HP 2MP [2]8KK 236LK SA3"
+    ]
+  ],
+  "Dee Jay": [
+    [
+      "5LP~MK~MK",
+      "5MP~HP~HK",
+      "j.MP~HP",
+      "j.HP 2MK",
+      "5LK 236MK",
+      "5MK 2MP 214LP",
+      "DI 5HP 214HP",
+      "DI 5HP 214HP"
+    ],
+    [
+      "j.2LK 2LP 2LP [2]8HK",
+      "2LK 2LP [2]8MK [2]8HK",
+      "5LK DRC 2LP 2HP 2MP 214LP",
+      "2LP 2MP 214KK HK 236HK",
+      "5HK DR 5MP 5HP 214MP",
+      "214KK HK DR 5HP 214HP",
+      "6MK 2LP 214KK HK 214LP SA1",
+      "5MP~HP~HK 236236LP~LP~MP~HP~LK~MK~HK",
+      "DI 5HP 214HP SA3"
+    ],
+    [
+      "5MK 2MP [4]6PP 2LP [2]8MK [2]8HK",
+      "SA1 DR 2MP 214PP 236236HP~LP~MP~HP~LK~MK~HK HP",
+      "j.2LK 2MP 214KK HK DR 5HP 214HP SA3"
+    ]
+  ],
+  "Dhalsim": [
+    [
+      "236P 5MP",
+      "4MK 63214MP",
+      "1LK 2LP 236PP",
+      "DI 1HP 63214HK",
+      "DI 1HP 63214HP"
+    ],
+    [
+      "236K 5MK 5HP",
+      "236K 2MK 1HP 63214MP",
+      "1LK 2LP 63214MK",
+      "2MK 4MK 63214MP",
+      "63214KK 2HK",
+      "j.2K 4MK 63214PP 2HK",
+      "DI 1HP 63214PP 2HK",
+      "4HP 63214HP",
+      "5HK 236PP 5HP",
+      "j.6PPP j.HK 4MK 63214MP",
+      "DI 1HP 63214KK SA1",
+      "2MK 1MK 63214PP SA2",
+      "j.2KK j.HP 4MK 236P SA3"
+    ],
+    [
+      "5LK DRC 2LP 4MP 63214PP 5HK SA1",
+      "DI 236LK 2KK j.HP 1HP 63214HK 1HK",
+      "DI SA2 63214K SA1",
+      "5HK(PC) DRC 2MK 4MK 63214MP"
+    ]
+  ],
+  "E.Honda": [
+    [
+      "5LP~MP",
+      "j.HK 2HK",
+      "5MP 214MP",
+      "5HK [4]6P",
+      "5LP~MP 236K P~P",
+      "5HP 236K 2P [2]8K",
+      "DI 5HP [4]6P",
+      "DI 5HK 214HP [2]8KK"
+    ],
+    [
+      "j.HK 5HP [4]6P",
+      "2LK 2LP 2LP 214LP",
+      "2MK 5LP~MP [4]6P",
+      "2HP 5LP [4]6P",
+      "5MP 214PP~MP 2LP 2LP [2]8K",
+      "5HK 236KK 2P 214HP [2]8KK",
+      "22K 2HP 214HP 2LP [2]8K",
+      "22K 2LK 2LP 22P 214PP 5LP~MP 236K P~P",
+      "22K 5HP 236KK 2P 214HP [4]6P",
+      "5HP DR 5HK 236K 2P [2]8K",
+      "5MP 5LP~MP 214LP SA1",
+      "DR 3HK 5LP~MP 214PP SA2",
+      "22K 2MP DRC 5HP 236K 2P 214HP 214MP SA3"
+    ],
+    [
+      "22K 5MP DRC 5MP 5HK 236K 2P 214PP [2]8K",
+      "22K [2]8K 5HK 22P 214PP 214PP SA2",
+      "DI 22K j.HK 5HP 236KK 2P 214PP [4]6P SA3"
+    ]
+  ],
+  "Guile": [
+    [
+      "5MP~4HP",
+      "2MK~6MP",
+      "j.HK 2HK",
+      "2LK 2LP [2]8K",
+      "4HP [4]6P",
+      "DI 2MP~2MP [2]8K",
+      "DI 2HK~3HK [2]8K"
+    ],
+    [
+      "j.HK 2MP~2MP [2]8K",
+      "5MP 2MP [4]6PP",
+      "2LP 2MP~2MP [2]8K",
+      "2MK [2]8KK",
+      "2MK SA1",
+      "2HK~3HK [2]8HK",
+      "4HP DRC 6MK 2MP~2MP [2]8K",
+      "5MP 2MP~2MP [4]6PP [2]8HK",
+      "DI 4HP SA1 [2]8KK",
+      "DI 2HK~3HK [2]8HK SA1",
+      "DR 2MK 5HP SA2 4HP [4]6PP~P~P~P",
+      "DR 6MP 2MP [2]8K SA3"
+    ],
+    [
+      "4HP DRC 6MK 5MP 2MP [4]6P 4HP [4]6LP 2HK",
+      "j.HK 5MP [4]6P 2LP 5LK [4]6MP [2]8HK",
+      "4HP DRC 6MK 5MP 2MP [4]6LP [2]8HK",
+      "5MP(PC) 5HP DRC 6MK 5MP 2MP [4]6LP 5HK SA3"
+    ]
+  ],
+  "Jamie": [
+    [
+      "2HK~HK~P",
+      "22P 5LP~LK~MP",
+      "22P 22P 6MK~MK~P",
+      "2MK 236MP~6P~6P",
+      "5MK 236MP~6K~6K",
+      "DI 2HP 214HP",
+      "DI 5HK 623HK"
+    ],
+    [
+      "j.HK 623HK",
+      "2KK j.MP j.214K",
+      "5MP 5LP~LK~MP 236MP~6P~6P",
+      "j.HP 2HP 236HK",
+      "63214K 2MP 236LK",
+      "5MK 214PP 623HK",
+      "DR 6MK 2LP 236LP~6K~6K",
+      "214PP DR 5HK 236KK",
+      "5HK 6HK SA3 214HP 6P"
+    ],
+    [
+      "2LP 2MK DRC 5LK 5LK 5LK 236LP~6K~6K",
+      "5MP 5HP DRC 5MP 2HP 236HK",
+      "5MK 214PP SA2 DR 5HK 214MP 6P",
+      "6HK~4HK~P 214MP 6P SA3 236KK",
+      "5HP(PC) 5LP~LK~MP DRC 5MP 2HP SA2 5HK DRC 2KK j.MP j.214KK SA1"
+    ]
+  ],
+  "JP": [
+    [
+      "5HK~HP",
+      "4MP~MP",
+      "5MK 236MP",
+      "5HP 236LK",
+      "4MP~MP 22LP",
+      "DI 5HP 22P",
+      "DI 4MP 236MP"
+    ],
+    [
+      "2LK 2LP 236LP",
+      "5HK 2MP 236MP",
+      "5HP 236KK 22HP",
+      "2MK 5LK 236LP",
+      "6HK 22PP 22HP",
+      "DR 6MK 2MP 236MP",
+      "214HP LP+LK 5HP 22P",
+      "j.HP 2HP 236HK 5LK 236LP",
+      "4MP~MP 236PP SA1",
+      "5HK~HP SA2 5MK 5HK~HP 214HP 5HK~HP 236MP 5HP 22LP",
+      "5MK DRC 2HP 236HP 236MK 22HP SA3"
+    ],
+    [
+      "2LK 5LP DRC 5LP 4MP~MP 236LK 2HP",
+      "5HP 214LP+HP 5MK 236MP j.MK 5HP 22P",
+      "j.HP 6HK 236HP 5HP 22P SA1",
+      "j.HK 2HP 236KK SA2 2MK 5HP 214HP 66 5HP DI 5HP 22LP",
+      "214PP 5HK 2MP 214MP j.MK DR 5HP 236HP 5HP 22PP 236MP SA3"
+    ]
+  ],
+  "Juri": [
+    [
+      "5MP~4HP~HP",
+      "j.HK 2HK",
+      "2MK 214MK",
+      "5HP 236HK",
+      "j.MP j.214K K",
+      "214K 214K 214K 236LK 236MK 236HK",
+      "5HK 623P",
+      "DI 2HP 623P",
+      "DI 2HP 214K 623P"
+    ],
+    [
+      "j.HK 2MK 236HK",
+      "5HP 236LK+HK 6MP 623P",
+      "5MP 2MP 214KK 623HP",
+      "2LK 2LP 214K",
+      "j.MP j.214KK K 623P",
+      "2LK 2LP 2LP 236LK+MK 623HP",
+      "214K 214K 6HP 236LK 236MK 6MP 623P",
+      "214K 2MK 236MK 6MP 214K",
+      "5MP 5HP 214HK 623P",
+      "214LK DR 6MK 2MP 236MK+HK~MK SA1",
+      "4HK SA2 5MK 5MP 5HK 5HP 236HK 623HP",
+      "214K 2MK DRC 2MP 2HP 236MK 6MP 623LP SA3"
+    ],
+    [
+      "j.MP j.214KK K DR 2HP 236LK+MK 236HK 236MK",
+      "SA2 6MP 5MK 5HK 6HP DRC 4HK 2HP j.MP j.MK j.214K K",
+      "5HK(PC) [SA2] 5HK 5HP DRC 5HK 2HP j.MK j.HK j.214K~K"
+    ]
+  ],
+  "Ken": [
+    [
+      "5MK~MK~HK",
+      "j.HK 2HK",
+      "2MK 236P",
+      "5HP 214K",
+      "5MP~HP 623HP",
+      "DI 5MP~HP 623HP",
+      "DI 5HP 623PP"
+    ],
+    [
+      "j.HK 5MK~MK~HK",
+      "2LK 2LP 214LK 623MP",
+      "2MK 236K 6HK",
+      "2MK 236K 6LK",
+      "5MP~HP 236LK 6HK 623MP",
+      "5MP~HP 236MK 623KK 623HP",
+      "5HK KK 623P",
+      "5HK KK 623K 623HP",
+      "DI 2HP 236HK 6HK 623LP",
+      "2MK DRC 5MP 2HP KK 214K",
+      "2LP 5MP~HP KK 623K SA2",
+      "5HP 236PP SA2",
+      "2LK 2LP 214LK 623LP SA3 623LP 623MP",
+      "2MK DRC 5MP 2HP 236HK 623KK SA3"
+    ],
+    [
+      "2MK 623KK 2LP 5MP~HP KK 623P",
+      "5HP 623MK 2LP 5MP~HP KK 214K",
+      "5HP DRC 5MP 2HP 236HK 623KK 236KK 6MK SA1",
+      "2MK DRC 5MP 2HP 236HK 6LK 623LP 623LP"
+    ]
+  ],
+  "Kimberly": [
+    [
+      "5LP~MP~HP~HK",
+      "5LP~MP~2HP~HK",
+      "5LP~MP~2HP~2HK",
+      "5MK 236MP",
+      "5HP 236K 近身 K",
+      "5MP~HP 236MK",
+      "DI 5MP~HP 214HK",
+      "DI 5HP 236K 近身 K"
+    ],
+    [
+      "2LK 2LP 2LP 236LP",
+      "3MK 2LP 236LP",
+      "2MK 5LP~MP~2HP~HK",
+      "4HK 2LP 214HK",
+      "6HK 9 j.LK 2LP 5LP~MP~2HP~2HK",
+      "j.236PP 236LK 214HK",
+      "22HP LP+LK j.236PP 6HK 9 j.HP",
+      "5MK DRC 5HK 5HP 236HP j.236P",
+      "214PP j.HK 5HP 236HP SA1",
+      "5HK 5MP~HP 236KK SA2",
+      "5HP 236HP DR 5LP~MP~2HP~HK 236LP SA3"
+    ],
+    [
+      "DR 2MK 5HP 236KK P 2MP 5MP~HP 236MK 214MK",
+      "DR 2HP j.236PP 6HK 9 j.MP 236MP",
+      "22HP j.214K 2LP 236LK j.236PP 236LK SA1",
+      "6HK 9 j.MK 5HP 236HP j.MP j.214KK j.SA2",
+      "5HP(PC) 214PP j.HK 5HK 5MP~HP 236KK 近身 K 236LK 236LP SA3"
+    ]
+  ],
+  "Lily": [
+    [
+      "6HP~HP~HP",
+      "j.HK 2HK",
+      "2MK 236LK",
+      "2HP 214MP",
+      "2LP 2LP 2LP 236KK",
+      "DI 4HP 214HP",
+      "DI 5HP 623PP j.PPP"
+    ],
+    [
+      "j.HP 5MK 236LK",
+      "2LK 2LP 623P",
+      "j.MP~MP 623PP j.PPP",
+      "2HP 214PP 623MP",
+      "5HP 5MK 214HP",
+      "2LK 2LP 2LP 236MK",
+      "2LP 5MK 236HK 623HP",
+      "2HP DRC 4HP 2MP SA1",
+      "2MK DRC 2HP 236KK SA1",
+      "DI j.HK j.MP~MP j.SA2",
+      "DR 3HP 2LP 2LP SA3"
+    ],
+    [
+      "5HP DR 2HP 236KK 623HP 623LP",
+      "DI 4HP 214PP 623PP j.PPP SA2",
+      "2LK 2LP DRC 5LP 2HP DRC 4HP 214MP SA3"
+    ]
+  ],
+  "Luke": [
+    [
+      "5MP~MP~MP~MP",
+      "2MK~2HP",
+      "j.HK 2HK",
+      "2MK 236P",
+      "5HP 214HP",
+      "5HK 623P",
+      "5LP~MP~HP 236PP PP",
+      "DI 5HP 236K P",
+      "DI 6HP~HP 236MP 623PP PP"
+    ],
+    [
+      "j.HP 5HP 623HP",
+      "2MP 5LK 214PP 214MP",
+      "2HP 214LP 214PP 214HP",
+      "2LK 2LP 2LP 214PP 236LP 623LP",
+      "2LP 2MP 214PP 623HP",
+      "5HK 214PP PP",
+      "4HK 214PP~PP",
+      "2MK DRC 2HP 214MP 236K K",
+      "2MP 5MP~MP SA1",
+      "5LP~MP~HP 214PP 236KK P SA2",
+      "DR 6MP 2MP 236PP SA2",
+      "DR 2MP 2HP 214LP DR 5HP 214HP SA3"
+    ],
+    [
+      "DI 2HP 214LP DR 2HP 214MP 623HP",
+      "2MP 2HP 214LP j.MP j.214P SA1",
+      "4HK(PC) DR 2MP 2HP 214MP 214LP 236KK P SA3"
+    ]
+  ],
+  "Manon": [
+    [
+      "5MP~MK",
+      "5HP~HP",
+      "2HP~HP",
+      "j.HK 2HK",
+      "5MK 214MK",
+      "4MK~MK 214LK",
+      "DI 63214P",
+      "DI 4HP 236P"
+    ],
+    [
+      "j.HK 5MP 214MK",
+      "2LK 2LP 236K",
+      "2LK 2LP 236KK 214MK",
+      "5HK 214LK",
+      "5MP 236LP",
+      "5MK DRC 2MP 4HP 236P",
+      "DI 4HP 236PP K 4HP 236P",
+      "236KK 236LP",
+      "5MK 236KK SA1",
+      "5HP SA2",
+      "5MP DRC 2MP 4HP 236P SA3"
+    ],
+    [
+      "5MP 214KK 2MP 236K",
+      "5MK 236KK 236KK 214MK SA2",
+      "5MK 236KK 236KK DR 4HP 236P SA3"
+    ]
+  ],
+  "Marisa": [
+    [
+      "5HP~HP",
+      "6HK~6HK",
+      "j.MP~MP",
+      "5MP~MP 236MP",
+      "2MP 236K",
+      "DI 236P",
+      "DI 214HP~6P 236HP"
+    ],
+    [
+      "2LK 2LP 214LP~6P",
+      "5LP~LP 236LP",
+      "6MP~HK SA1",
+      "j.HK 4HP 214HP~6P 236HP",
+      "5MP~MP 214PP~6P 3HP~3HP",
+      "5MP~MP 236PP SA2",
+      "623PP 214K LP+LK",
+      "4HP 236LP",
+      "5HK 236MK SA3",
+      "2MP 236KK 4HP 236HP SA3"
+    ],
+    [
+      "2MP DRC 4HP 214HP~6P 236HP",
+      "4HP 623PP 214HP~6P 2HP 236PP SA2",
+      "5MP~MP 214PP~6P DR 2MP 623PP SA1",
+      "5HP(PC) 5MP~MP 214PP~6P 236KK 236LK SA3"
+    ]
+  ],
+  "Ryu": [
+    [
+      "5MP~LK~HK",
+      "5HP~HK",
+      "j.HK 2HK",
+      "2MK 236P",
+      "5HP 214K",
+      "DI 5HP~HK",
+      "DI 5HP 623P"
+    ],
+    [
+      "j.HP 5HP 623HP",
+      "6HP 5LK 236LK",
+      "6HK j.214KK",
+      "2MK 236KK 623P",
+      "2LK 2LP 214KK 623P",
+      "22P 5HP 214P 214MK",
+      "2MK DRC 5MP 5HP SA1",
+      "5HP 236KK SA2",
+      "DR 6MP 5MP 214MP SA3"
+    ],
+    [
+      "5HK 66 2HP 236KK j.MP j.214K",
+      "2MK 214KK DR 5MP 214MP 623P",
+      "5HP 236KK DR 4HP 214MP SA1",
+      "22P 2MK 214PP SA2 623HP"
+    ]
+  ],
+  "Zangief": [
+    [
+      "5MP~MP~MP",
+      "LP+LK",
+      "j.HK 2HK",
+      "2LK 2LP PP",
+      "360P",
+      "DI 360HP",
+      "DI 3MP PP"
+    ],
+    [
+      "j.2HP 6HP PP",
+      "2LK 2LP 5LP PPP",
+      "8HP j.360KK",
+      "6HK 2MK",
+      "3HK 6HP PP",
+      "5HK SA1",
+      "j.HK 3MP PP",
+      "2MP DRC 5MP~MP~MP",
+      "2MP SA2"
+    ],
+    [
+      "3HK SA3",
+      "2MP SA2 j.360KK",
+      "5HK DR 3MP SA1",
+      "6HK(PC) 3MP DRC 5HK j.360KK"
+    ]
+  ],
+  "Elena": [
+    [
+      "6MK~MK",
+      "5HP~HP",
+      "j.MP~HP",
+      "j.HP 2HK",
+      "2MP 214LP~6P",
+      "2MK 236HK",
+      "DI 6HP~HP~HP",
+      "DI 5MK 623HK"
+    ],
+    [
+      "2LK 2LP 5LP 214LK",
+      "2HP 236LP~6MK 623HK",
+      "2MK~HK 236HK 623MK",
+      "5MK~HK 236KK 623HK",
+      "236P~6P~6HK 2LP 2LP 214LK",
+      "5MK~HK 214KK~6LP~6MK 236MK",
+      "5MP(CH) 5LK 236LK",
+      "5HP~HP(PC) DR 2MK~HK 236HK 623LK",
+      "DR 6MK 5MK~HK 214KK~6LP~6MK 236236K 623HK",
+      "2HP 236PP~6LK 236KK 236236P",
+      "2LK 2LP DRC 2LP 2HP 236HK 214214K"
+    ],
+    [
+      "DI(PC) 66 2MP 214MK~6LP~6MK 236LK 623MK",
+      "5HP~HP(PC) DR 2HP 214HK~6LP~6MK 236LK 236KK 236236P",
+      "2MK(CH) 5LK DRC 2LP 2HP 214HK DR 2MP 236PP~6MK 236236K 623HK",
+      "214HK(PC)~6LP~6LK DR 2LP 214MK~6LP~6MK 236MK 214214K"
+    ]
+  ],
+  "A.K.I.": [
+    [
+      "5LP~LP",
+      "5HP~HP",
+      "j.HK 2HP",
+      "2MP 236LP",
+      "5MP 214LP~6P",
+      "5LP~LP 214HP",
+      "214MP 5HP~HP 236LP",
+      "DI 5HK 236HP",
+      "DI 5HK 214HP 236LP"
+    ],
+    [
+      "j.HP 5MP 236HP",
+      "2LK 2LP 214HP",
+      "5MK 5MP 236HP",
+      "5HK 2PP~K 2LP 2LP 236HP",
+      "5HK(PC) 214HK 2LP 2LP 2LP 236HP",
+      "2MP 236PP 2LP 2LP 236HP 236LP",
+      "214MP 6HK(CH) 5MP 236MP 5HP~HP",
+      "214MP 236HP 236MP",
+      "214MP 5HK 236MP 5HK 2PP~K 236LP",
+      "214MP 5MK(CH) 2MP 236PP 5HK 214HP DR 2HP",
+      "214MP 6HP(CH) 5LK 236LP 236236K",
+      "DR 2MK 2MP 214PP~6P 214214HP",
+      "DR 3MP 2MP DRC 5MK 5HK 2PP~K 2LP 2LP 236HP 236236P"
+    ],
+    [
+      "5HK 236PP 2LP 2LP 236HP DR 5MP 2PP~K 236LP",
+      "214MP DR 6HK 5MP 236MP DR 5MP 2PP~K DR 2MP 236HP",
+      "214MP 5HP~HP DR 5HK 2PP~K DR 5HK 236236K",
+      "214MP j.2HP 5MK 5MP DRC 5HK 2PP~P 6HP 236236K",
+      "2LK 2LP DRC 5LP 5MP DRC 5MK 5HK 2PP~K 2LP 214214LP",
+      "214MP 6HK 2LP 236HP 214HP DR 5HK 2PP~P DR 2HK 214214LP",
+      "214MP 5HK(PC) 2PP~P 5HK 214HP DR 5HK DRC 5HK 214HK 236236K",
+      "214MP DI(PC) j.HK DR 5HK 2PP~P DR 5HK 2PP~K 236236K",
+      "DI 214MP j.HP 5HK 236MP 5HK 236MP DR 5HK 214KK 236LP 236236P"
+    ]
+  ],
+  "Rashid": [
+    [
+      "j.HK 2HK",
+      "2MK 236LP",
+      "5HP 214MK",
+      "5HK(PC) 236HP",
+      "5MP~HK 236LK",
+      "5MP~HK 214PP 236MP",
+      "DI 5HP 214MK",
+      "DI 5HK 236MP 236PP"
+    ],
+    [
+      "j.HK 5HP 214MK",
+      "2LK 2LP 5LP 236LP",
+      "2MP 5LP 236MP",
+      "5HP 214KK 236LK",
+      "5HP 236KK 236236K",
+      "5HP 236KK 6MP 214MP~6K~K",
+      "5MK 5MP~HK 214PP 66~6K 236MP",
+      "5MK(CH) 2MK 214LK",
+      "236LP(CH) 5LP 236MP",
+      "6HK(PC) 5MP 214PP 236PP j.214LK j.HK",
+      "5MP~HK 236[K] 6MP 236HP",
+      "DI(PC) 8~8HK 5HK 6MP 214LK",
+      "2MK DRC 5MK 5MP~HK 236[K] 6MP 214LP 236236K",
+      "2HP 214214K 5HK 236PP j.214LK j.HK",
+      "DR 6HP 5MP 214PP 236PP j.214MK j.MP 236236P"
+    ],
+    [
+      "j.2HP j.HP 5HP 214MP 5LK 214LK",
+      "2HP 214214K 214LK 236PP j.214KK 236MP 236236K",
+      "DR 6MP 5LP DRC 5LP 5MK 5MP DRC 2HP 5HP 214MP 236236P",
+      "DI(晕) 236[HK] j.HK 5MP~HK 236K 6MP 214LP~6K~K 236236P"
+    ]
+  ],
+  "Ed": [
+    [
+      "5LK~LK~LK",
+      "5MK~MK~HP",
+      "2HK~HP",
+      "j.HP 2HP",
+      "2MP 214HP",
+      "5MK 236LK",
+      "5HP 623HP",
+      "5MP~HP 623HP",
+      "DI(PC) 2HK 623HP",
+      "DI 5HP 214HP"
+    ],
+    [
+      "j.HP 5HP 623HP",
+      "2LP 5LP 214MP",
+      "5MP~HP 6KK~6P(早) 623MP",
+      "5HP 6KK~6P(晚) 214HP",
+      "5MP~HP 6KK~6P(晚) 236PP~6P 214MP",
+      "236[LK] 623LP 623HP",
+      "236[HK] 6KK~6P(早) 214HP",
+      "5[HP] 5HK 5MP~HP 214HP",
+      "DI 5MP~HP 236HK 623LP 214MP",
+      "5LP(CH) 2LK 623MP",
+      "6HP(CH) 2LK 214PP",
+      "2HK~HP 236236K",
+      "5HP 214PP 214214LP 623HP 236[HK] 6KK~6P(早) 623HP",
+      "5[HP] 5HP 236KK 623LP 214HP 236236P"
+    ],
+    [
+      "236LK(PC) DR 5MK 6KK~6P(早) 214HP",
+      "236MK(PC) DR 2HK 6KK~6P(晚) 236LK",
+      "2LP 5LP 5LP DRC 5LP 5MP~HP 6KK~6P(晚) 236236K",
+      "5HP(PC) 2MK 236KK 236P~6LP DR 5HP 6KK~6P(晚) 6HP",
+      "5HP 214PP 214214LP j.HK 236HK 623LP 214MP",
+      "DR 5HP(PC) 236[LK] 236KK 623LP 214LP 236236P"
+    ]
+  ],
+  "Akuma": [
+    [
+      "5MK~HK",
+      "6HP~6HP~HK",
+      "j.HK 2HK",
+      "2MK 236P",
+      "2MP 214MP~6P",
+      "5MP~MP 623HP",
+      "DI 5HP 214P~6P",
+      "DI 6HP~6HP 214HK"
+    ],
+    [
+      "j.HP 5HP 214HP~6P",
+      "2LK 2LP 2LP 623HP",
+      "2MP 5MP~MP 214HK",
+      "5HK 5MK 214LK 2HK",
+      "4HK 236[P] 214HK",
+      "4HK 236KK~214K 623PP",
+      "2LP(CH) 5MK 214KK 623MP",
+      "214HP(PC) 2HP 214HP~6P 623HP",
+      "j.HK 5HK 5MP~MP 214PP~6P 236236P",
+      "5HP 214PP~6P 214214P 4HK 236K~K 214HK",
+      "DR 6MP 5MK DRC 5HK 2HP 214HP~6P 236236K"
+    ],
+    [
+      "j.236PP DR 4HK 236HK~HK 214MK",
+      "2LK 2LP 5LK DRC 2LP 2HP 214LK 236236P",
+      "j.MP j.236236K DR 5MK~HK 214214P 4HK 214KK 623PP",
+      "214HP(1)(PC) 2HP 214PP~6P 4HK 236[PP] 214MK 623LP 236236K",
+      "DR 5HK 2HP DRC 5HP 5MK DRC 5MP 2HP 214LP LP~LP~6LK~HP"
+    ]
+  ],
+  "M.Bison": [
+    [
+      "5MP~6HP(CH)",
+      "5MP~2HK",
+      "j.HK 2HK",
+      "2MK 236MK",
+      "2MP [4]6MP",
+      "DI 4HK 214HP",
+      "DI 5MP~6HP 214LP"
+    ],
+    [
+      "j.HP 2HP [4]6HP",
+      "2LK 2LP 5LP 236LK",
+      "5MP 2MP 214MP",
+      "4HK 5LK 214LP",
+      "j.MP~MP [4]6LP",
+      "2LP(CH) 2MP 236KK 214HP",
+      "5HK(PC) 5MP~6HP 236LK",
+      "DR 2LK 2MK 236KK 6HP 214LP",
+      "4HK(CH) 2MP 236KK 5HP 236236K",
+      "5HP(PC) 5HK 2MP 214PP 214214K",
+      "DR 6HP 2MP DRC 4HK 5MP 2MP [4]6MP 236236P"
+    ],
+    [
+      "DI(PC) 2HP 236KK 6HP 3HK",
+      "214LP 236LK(CH) 5LK 214PP 214HP",
+      "214LP 2LK 5LP DRC 2LP 5MP 214HP 236236K",
+      "214LP 2MK DRC 5MP 2HP [4]6HP 236236K",
+      "214LP j.HP 5HK 2MP [4]6PP [2]8KK~K 6HP 214PP 236236P"
+    ]
+  ],
+  "Terry": [
+    [
+      "5MP~HP",
+      "2MK~2HK",
+      "j.HK 2HK",
+      "2MK 236LP",
+      "2MP 214MP",
+      "2MK~2HK 214HP",
+      "DI 2MK~2HK 214HP",
+      "DI 5MP~HK~HK"
+    ],
+    [
+      "2LK 2LP 214MP",
+      "j.HK 5HP(1) 236HK 214HP",
+      "5HP(PC) 2MP 236MK 214214P",
+      "5MK(CH) 236236K",
+      "5HK(PC) DR 5MP~HK~HK",
+      "DI(PC) DR 5MP~MK~MK",
+      "DI(PC) 5HP 236HK 214HK 623HP",
+      "2MK DRC 2HP 236HK 214HP",
+      "2MP(PC) 2MK~2HK 214KK 623HP",
+      "5HP 236MK 236236K",
+      "5MP 236KK 214MP+HP 214214P~PP~PP",
+      "DR 6HP 2MP DRC 5MK 5HP(1) 236HK 214HP 236236P"
+    ],
+    [
+      "5MK 5LK 236LK 2LP 5LP 623HP",
+      "5HP 214LP+MP 214214P~PP DR 5MP~HK~HK",
+      "8HK 2HP 236PP 5MP DRC 5HP(1) 236HP 2HP 236MK 236236K",
+      "214MP+HP(PC) 236HK 236HP DR 2HP 214KK 623LP 236236P",
+      "2MP DRC 5HP(2) 236HK 214HK 214LP+MP 214214P~PP~PP"
+    ]
+  ],
+  "Mai": [
+    [
+      "5LK~LK~LK",
+      "4HK~HK",
+      "j.HK 2HK",
+      "2MK 214LP",
+      "5MP 236MP",
+      "DI 5HP 236HK",
+      "DI 4HK~HK 623MK"
+    ],
+    [
+      "2LK 2LP 236LK",
+      "5LK~LK~LK j.214P",
+      "j.HK 5HP 214HP 623HK",
+      "5LP(CH) 2MK 236HK",
+      "5HK(PC) 2MP 214HP 236LK",
+      "DI(PC) 66 5HP 214HP 236LK",
+      "2HP(CH) 2MP 236KK j.MP j.236236P",
+      "2HP 5LP 236KK j.MP j.214PP j.236236K",
+      "DR 6MP 2MP DRC 5HP 236[PP] 5HP 236HK 214214P"
+    ],
+    [
+      "5HP(PC) 236[PP]~6P 214LP j.MP j.214P",
+      "5MP DRC 2HP 4HK~HK 236236P",
+      "2LK 5LP 214MP 236236P",
+      "5HP(PC) 236[PP] j.HK 5HP 214PP 5HP 236HK 623HK",
+      "5MK(CH) 2MK DRC 4HK 2MP 214HP 236LK 623LK",
+      "5MK(PC) 5HP 236KK j.MP j.214PP 236236K 623HK"
+    ]
+  ],
+  "Sagat": [
+    [
+      "5LK~LK",
+      "5HP~HK",
+      "j.HP 2HK",
+      "5LK 236LP",
+      "2MP 236MK",
+      "DI 2HP 623P",
+      "DI 2MP~HP 236HK"
+    ],
+    [
+      "2LK 2LP 623MP",
+      "5MP 2LP 236LK",
+      "2LP 5LP 214LK~6MK 623LP",
+      "6LK(CH) 5LP 214LK~6LK",
+      "5MP(CH) 4HP 236HK 623LP",
+      "6HK(PC) 5HK 214KK~6HK 4HP 623[HP]",
+      "6HK 2MP~HK 236236P",
+      "2HP(PC) 214HK~6HK 6HK 214214K~5",
+      "DR 6MP 2MP 236KK 623LP 236236K"
+    ],
+    [
+      "DR 2MK 4HP 236MP DR 4HP 623[HP]",
+      "214K(CH)~6LK 214214K~6 DR 4HP 236MP+HP 236MP+HP 236MP+HP 236236P",
+      "5HK 214KK~6HK DR 4HP 236HK 623MP 236236K"
+    ]
+  ],
+  "C.Viper": [
+    [
+      "j.HK 2HK",
+      "2HP 214MP",
+      "2MP 236LK",
+      "DI(PC) 2HP 236LK~PP",
+      "DI 2HP 214MP~6PP"
+    ],
+    [
+      "2LK 2LP 214HP~6PP",
+      "5MP 2MP 236LK~PP",
+      "5HP 5LK 214MP",
+      "6HK(CH) 2MP 214LK",
+      "5HK(PC) 29 j.HP 2HP 214HP~6PP",
+      "623MP 29 j.MP j.236HK",
+      "DR 2MK 2HP 623LP 236236K",
+      "DI(PC) 2HP 623LP 236KK 214214P",
+      "DR 6MP 2MP DRC 6HK 5MP 2MP 623PP 236KK 214214K"
+    ],
+    [
+      "2HP 623LP 29 j.236MK 214HP~6PP",
+      "5MK 29 623PP 29 j.MP j.236HK",
+      "2MK 29 623PP 29 j.236MK 236236K",
+      "2HP 214HP~K 2MP 236LK~PP",
+      "5HP(CH) 29 214HP+LK 5MK 214PP 214214P",
+      "2HP 623LP 29 214HP+LK DR 2HP 214MP~6PP",
+      "DI 214[KK] 2HP 623P 29 j.236MK 5HK 29 236KK 214214K"
+    ]
+  ],
+  "Alex": [
+    [
+      "j.HK 2HK",
+      "5MP~HP",
+      "2LK~2HK(CH)",
+      "2MP 236MP",
+      "5LK 236LP",
+      "5HK(PC) 2MP 236MP",
+      "5[HP] 236HP 4MK",
+      "DI(PC) 5[HP] 236MP",
+      "DI 2HP 236HP"
+    ],
+    [
+      "2LK 2LP 236LP",
+      "j.HK 5MP 623HK",
+      "5MP DRC 2HP 236HP 4MK",
+      "5HP(PC) 2MP 236MP 2PP",
+      "2PP~6P(CH) 623MK",
+      "2PP~MK(PC) 623HK",
+      "5[HK](PC) 2PP~6MP 623KK",
+      "DI 2HP 236MP 2PP~MP 623HK",
+      "5HP 236236K",
+      "2MP 236PP(2) 214214P 623HK",
+      "2PP~HP(PC) 63214PP~PP",
+      "DR 6MP 5MP DRC 4MK 2HP DRC 2HP 236HP 236236P"
+    ],
+    [
+      "j.HP 2HP 2PP~LP~HP 5LK 623HK",
+      "2HP(PC) 2PP~MP 236MP 2PP~HK~HK",
+      "2PP~MK(PC) DR 2HP 236MP 2PP~6MP 236236K",
+      "236HP(PC) 2HP DRC 2HP 236HP 2LP 236PP(1) 214214P",
+      "5[HK](PC) 2PP~6MP DR 5LP DRC 5MP 236MP 2PP~6LP 623MK",
+      "5[HK](PC) 5[HP] 214214P DR 2MP 236MP 2PP~MP 236PP 623LK",
+      "DI 8HP 2HP 2PP~LP~HP 5MP DRC 2HP 236HP 236236P"
+    ]
+  ],
+  "Ingrid": [
+    [
+      "j.HP 2HK",
+      "4MK~HP",
+      "j.HK~HK",
+      "2MP 214MP",
+      "2HP 236MP",
+      "6HP j.214MP",
+      "DI(PC) 5MP~MK 236MK",
+      "DI 2HP 214MP 236LK"
+    ],
+    [
+      "2LK 2LP 2LP 236MK",
+      "5HK 2LP 236MK",
+      "214PP 6KKK",
+      "214PP 2KKK 236MK",
+      "4HP~HP 6KKK",
+      "2MK DRC 5HK 5MP~MK 236MK",
+      "5MK DRC 2HP 236HK j.214LP",
+      "5HK(CH) 5MP~MK 214HP 6KKK",
+      "5HP(PC) DR 2HP 236HK j.214MP",
+      "DI 6HP j.214PP 236MK",
+      "5HK 236236K",
+      "2MP 236KK 214214HP 2HP 236MK 214LP 236HK j.214HP 236MK",
+      "DR 6MP 5MP~MK DRC 2HP 236HK j.MP 236236P"
+    ],
+    [
+      "5MK 214MP 236236P",
+      "j.HP 2HP 214PP 66 4HP~HP 6KKK",
+      "5HK 214214HP 5MK 236MK 214LP 66 4HP~HP 6KKK",
+      "5LP(CH) 2MP 236KK 214214MP 5MP~MK 214LP 9 236HK j.214LP",
+      "2HP(PC) 214214MP 2HP 236LK 214LP 214HP 214PP 6KKK 236LK",
+      "5HK 5LP DRC 5LP 5MP~MK 214PP 236HK j.214MP 236236K",
+      "5HP(PC) 6HP j.214PP DR 2HP 214PP 66 66 236KK 236236P"
+    ]
+  ],
+  "Yasmine": [
+    [
+      "2MK~HK",
+      "5MK~MK~HK",
+      "j.HP 2HK",
+      "5LK 236LP~6P",
+      "2MP 214MP",
+      "4HK 236MP~6P",
+      "DI(PC) 2HP 214HP",
+      "DI 2HP 236HP~6P"
+    ],
+    [
+      "2LK 5LP~LP 236MP~6P",
+      "2MP 2LP 236PP~6P",
+      "2LP(CH) 2MP 214PP 5HP 623HK",
+      "214MP(CH) 2LP 5LP~LP 236MP~6P(强化)",
+      "236MK~MK 2LP 5LP~LP 236MP~6P",
+      "5MP~MP 236MP~6P(强化) 5HP 623HK",
+      "DI 2HP 214MP 5HP 623HK",
+      "5HK(PC) 214PP 5HP 236236K",
+      "2MP 236PP~6P 214214P 214HP 5HP 236PP~6P(强化)",
+      "DR 6MP 2MP 214PP 5HP 236PP~6P 236236P"
+    ],
+    [
+      "5HP 236PP~6P 214214P 214HP 5HP 623HK",
+      "DR 5HP(PC) 2HP 22LP 5LK 214HP 5HP 623HK",
+      "2HP 22PP(轻) 5LK 214HP 5HP 236236K",
+      "2MP(PC) 2MK~HK 4KK 236PP~6P(强化)",
+      "2MP 236HP~6P(强化) DR 2MP 214HP 5HP 236PP~6P(强化) 236236P"
+    ]
+  ],
+  "Arjun": [
+    [
+      "5MK~HK",
+      "5HP~HP",
+      "5HP~HP~HK",
+      "5HK~HP",
+      "5MK 236LP",
+      "5MP 214HK",
+      "DI(PC) 2HP 236MP~6P",
+      "DI 5HP~HP~HP"
+    ],
+    [
+      "j.HP 2MP",
+      "2LK 2LP 236LP",
+      "j.HP 2HP 623MP",
+      "236LP(CH)~6P",
+      "2MK 2LP 236LP",
+      "DR 2MK 5MK 236K~6HP",
+      "5MP DRC 2HP 236HP~6P",
+      "214K 623HP 6HK",
+      "2LP(CH) 5MK 623LP",
+      "236HP(PC) 2HK 236MP~6P",
+      "DI 2HK 214KK 623P 63214PP",
+      "5MK~HK 236236K",
+      "5HP~HP 214214P",
+      "5HP~HP~HP 236236P"
+    ],
+    [
+      "5LK DRC 5LP 63214P",
+      "5HK 2HK 236MP~6P",
+      "2HP 236KK~6MP 236LP~6P",
+      "2LK 2LP DRC 2LP 5MK DRC 2MK 5MK~HK 236236K",
+      "5HK~[HP](PC) 214KK 623P 22[HK]~P 214214P",
+      "DI 214K 22[HK]~P 623HP 22[HK]~P 236236P"
+    ]
+  ]
+}

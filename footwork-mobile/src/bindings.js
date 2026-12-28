@@ -203,6 +203,18 @@ export function padActions(g, profile) {
 export function modernInputs(frames) {
   const inputs = new Map();
   for (const f of frames) {
+    if (!f.group && /^8[LMH][PK]$/.test(f.cmd)) {
+      const air = /^(?:Auto )?u\+(?:Auto )?([LMH])$/.exec(f.modern);
+      if (air)
+        inputs.set("j." + f.cmd.slice(1), [
+          {
+            dir: "8",
+            auto: f.modern.includes("Auto"),
+            key: { L: "Light", M: "Medium", H: "Heavy" }[air[1]],
+          },
+        ]);
+      continue;
+    }
     if (f.group || !f.modern || !/^(2|5|214|236)[LMH][PK]$/.test(f.cmd))
       continue;
     const options = [];
