@@ -1,8 +1,7 @@
 <script setup>
 import UiIcon from "./UiIcon.vue";
 import { ref, computed, onMounted, onUnmounted } from "vue";
-import { invoke, isTauri } from "@tauri-apps/api/core";
-import questions, { topics, moves } from "./questions";
+import questions, { topics, moves, reviewDays } from "./questions";
 import { arena } from "./arena";
 import "./style.css";
 
@@ -97,7 +96,7 @@ function play(rate = 1) {
 function label(m) {
   return q.value.type === 1 ? (m === "low" ? "够得到" : "还差一点") : moves[m];
 }
-async function pick(m) {
+function pick(m) {
   if (playing.value || answer.value) return;
   answer.value = m;
   const ok = m === correct.value,
@@ -106,13 +105,7 @@ async function pick(m) {
   demonstrate();
   tone(ok);
   const prev = history.value[id]?.interval || 0;
-  let days = ok ? Math.max(1, Math.min(14, prev * 2)) : 0;
-  if (isTauri())
-    try {
-      days = await invoke("review", { interval: prev, correct: ok });
-    } catch (e) {
-      console.error(e);
-    }
+  const days = reviewDays(prev, ok);
   history.value[id] = { interval: days, due: Date.now() + days * 86400000 };
   localStorage.footwork = JSON.stringify(history.value);
 }

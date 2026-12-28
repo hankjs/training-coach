@@ -17,14 +17,14 @@ android {
     compileSdk = 36
     ndkVersion = "29.0.13846066"
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-    namespace = "studio.hank.footwork"
+    namespace = "studio.hank.sf6"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
-        applicationId = "studio.hank.footwork"
+        applicationId = "studio.hank.sf6"
         minSdk = 24
         targetSdk = 36
-        versionCode = 10700
-        versionName = "1.7.0"
+        versionCode = 10800
+        versionName = "1.8.0"
     }
     buildTypes {
         getByName("debug") {

@@ -1,0 +1,9 @@
+{
+  "identifier": "practice-mac",
+  "description": "Locate bundled move demonstrations.",
+  "platforms": ["macOS"],
+  "windows": ["main"],
+  "permissions": [
+    "core:path:allow-resolve-directory"
+  ]
+}

@@ -181,3 +181,8 @@ add(
   "E94AW3LW3 · R2 · 5158F｜实战记录为防御，对手抢招命中。",
 );
 export default items;
+
+// Missed questions are due immediately. Correct answers double the interval.
+export function reviewDays(previous, correct) {
+  return correct ? Math.max(1, Math.min(14, previous * 2)) : 0;
+}

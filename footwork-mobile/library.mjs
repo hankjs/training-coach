@@ -1,4 +1,4 @@
-import { readFileSync as read, writeFileSync } from "node:fs";
+import { existsSync, readFileSync as read, writeFileSync } from "node:fs";
 const pack = JSON.parse(
   read("../reframework/data/FootworkCoach/knowledge_pack.json", "utf8"),
 );
@@ -111,10 +111,59 @@ const frames = pack.moves.map(({ character: c, raw: r, name, group, key }) => {
     dmg: r.dmg,
     pc: r.onPC,
     cancel: r.xx,
+    hitstop: r.hitstop,
+    hitstun: r.hitstun,
+    confirm: r.hcWinSpCa,
+    rushHit: r.DRoH,
     total: r.total,
     note: r.extraInfo,
   };
 });
+// The gallery labels two heavy variants without a stock count. Keep their
+// numeric fields empty instead of borrowing a different variant's frame data.
+for (const [cmd, name, cn] of [
+  ["214HP", "HP Sun Flare", "重激光"],
+  ["214HP (air)", "HP Solar Burst", "空中重激光"],
+]) {
+  if (!frames.some((f) => f.c === "Ingrid" && f.cmd === cmd)) {
+    const index = frames.findIndex(
+      (f) => f.c === "Ingrid" && f.name.startsWith(name),
+    );
+    frames.splice(index, 0, {
+      c: "Ingrid",
+      id: "gallery/Ingrid/" + cmd,
+      cmd,
+      name,
+      cn,
+      tag: "必杀技",
+      group: "",
+      src: "sf6-moves",
+    });
+  }
+}
+for (const [file, cmd, input, variant] of JSON.parse(
+  read(new URL("./src/gallery.json", import.meta.url)),
+)) {
+  const move = frames.find((f) => f.c === "Ingrid" && f.cmd === cmd);
+  if (!move) throw Error("未匹配实录 " + file);
+  (move.clips ??= []).push({ file, input, variant });
+}
+const byId = new Map(frames.map((f) => [f.id, f]));
+for (const [id, file, input, variant] of JSON.parse(
+  read(new URL("./src/fight-data.json", import.meta.url)),
+)) {
+  const move = byId.get(id);
+  if (!move) throw Error("未匹配实录 " + id);
+  if (
+    !existsSync(
+      new URL("./public/fight-data/" + file + ".webp", import.meta.url),
+    )
+  )
+    continue;
+  if (move.clips?.length && !move.clips[0].variant)
+    move.clips[0].variant = "原版实录";
+  (move.clips ??= []).push({ file, input, variant, format: "webp" });
+}
 function notation(input) {
   return input
     .toLowerCase()

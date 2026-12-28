@@ -1,13 +1,13 @@
 {
-  "productName": "街霸焚诀",
-  "version": "1.7.0",
-  "identifier": "studio.hank.footwork",
+  "productName": "街霸练习",
+  "version": "1.8.0",
+  "identifier": "studio.hank.sf6",
   "build": {
     "beforeBuildCommand": "npm run build",
     "frontendDist": "../dist",
     "devUrl": "http://localhost:5173",
     "beforeDevCommand": "npm run dev"
   },
-  "app": { "windows": [{ "title": "街霸焚诀", "width": 420, "height": 830 }] },
+  "app": { "windows": [{ "title": "街霸练习", "width": 420, "height": 830 }] },
   "bundle": { "active": true, "icon": ["icons/icon.png"] }
 }

@@ -413,3 +413,89 @@ input:focus-visible,
 textarea:focus-visible {
   outline-color: var(--gold);
 }
+.film-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--gold);
+  border: 1px solid var(--border);
+  background: var(--card);
+  width: 100%;
+  border-radius: 12px;
+  margin-top: 14px;
+  padding: 0 14px;
+}
+.film-link svg:last-child {
+  margin-left: auto;
+}
+@media (min-width: 900px) {
+  .drills.expanded {
+    max-width: 1080px;
+  }
+  .book {
+    max-width: 820px;
+  }
+  .book .chips {
+    flex-wrap: wrap;
+  }
+  .veil {
+    align-items: center;
+  }
+  .panel {
+    border-radius: 19px;
+  }
+}
+.book.practiceBook { max-width: 1060px; }
+.practiceHome {
+  margin: 16px 0; padding: 24px; border: 1px solid #53415e; border-radius: 16px;
+  background: linear-gradient(125deg,#30233f,#201c2b);
+}
+.practiceHome small {color:#69e8d2;letter-spacing:2px;font-weight:bold}
+.practiceHome h2 {margin:10px 0}
+.practiceHome button {display:block;color:var(--gold);text-align:left}
+.practiceHome button:first-of-type {background:var(--gold);color:#21172a;border-radius:9px;padding:0 15px;font-weight:bold;margin:16px 0 6px}
+
+/* Keep native keyboard and touch behaviour under the shared control styling. */
+input[type="range"]:not(.track input) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: linear-gradient(#655673, #655673) center / 100% 4px no-repeat;
+  cursor: pointer;
+}
+input[type="range"]:not(.track input)::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border: 2px solid #211b2b;
+  border-radius: 50%;
+  background: var(--gold);
+}
+input[type="range"]:not(.track input)::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border: 2px solid #211b2b;
+  border-radius: 50%;
+  background: var(--gold);
+}
+input[type="number"] { appearance: textfield; }
+input::-webkit-inner-spin-button,
+input::-webkit-outer-spin-button { -webkit-appearance: none; }
+details > summary { list-style: none; cursor: pointer; }
+summary::-webkit-details-marker { display: none; }
+details > summary::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border: solid var(--gold);
+  border-width: 0 2px 2px 0;
+  margin: 0 10px 2px 2px;
+  transform: rotate(-45deg);
+}
+details[open] > summary::before { transform: rotate(45deg); }
+button:focus-visible, summary:focus-visible { outline-color: var(--gold); }

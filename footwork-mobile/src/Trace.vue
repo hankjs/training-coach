@@ -1,4 +1,5 @@
 <script setup>
+import MoveFilm from "./MoveFilm.vue";
 import FigureLayer from "./FigureLayer.vue";
 import { nativeRig } from "./rig";
 import UiIcon from "./UiIcon.vue";
@@ -14,6 +15,40 @@ const meta = shallowRef(),
   shapes = shallowRef(),
   actors = shallowRef(),
   frames = shallowRef([]);
+const films = db.frames.filter((f) => f.c === props.who && f.clips);
+const filmId = ref(
+  props.initial?.clips
+    ? props.initial.id
+    : (films.find((f) => f.cmd === "5HK") || films[0])?.id,
+);
+const film = computed(() => films.find((f) => f.id === filmId.value));
+const filmOptions = films.map((f) => [
+  f.id,
+  [
+    f.cmd,
+    f.cn,
+    f.name,
+    f.group,
+    f.clips[0].input !== f.cmd ? f.clips[0].input : "",
+  ].join(" "),
+]);
+const gallery = ref(
+  !!films.length && (!props.initial || !!props.initial.clips),
+);
+const search = ref("");
+const filteredFilms = computed(() =>
+  filmOptions.filter(([, text]) =>
+    text.toLowerCase().includes(search.value.trim().toLowerCase()),
+  ),
+);
+function nativeMode(i) {
+  gallery.value = false;
+  if (location.hash.startsWith("#film/"))
+    history.replaceState(null, "", location.pathname + location.search);
+  mode.value = i;
+  if (meta.value) change(i);
+  else if (!loading) load();
+}
 const mode = ref(0),
   selected = ref(""),
   error = ref(""),
@@ -209,7 +244,10 @@ watch(selected, async () => {
     error.value = "无法读取实测帧 · " + e.message;
   }
 });
-async function load() {
+let loading = false;
+async function load(initial) {
+  loading = true;
+  error.value = "";
   try {
     const get = async (key) => {
       const r = await fetch("/" + key);
@@ -229,15 +267,18 @@ async function load() {
       get("lab/actors.json").then((r) => r.json()),
     ]);
     meta.value = clips;
-    change(
-      props.initial && !buttons.includes(props.initial.cmd) ? 2 : 0,
-      props.initial,
-    );
+    if (gallery.value) return;
+    change(mode.value, initial);
   } catch (e) {
     error.value = "实测文件读取失败 · " + e.message;
+  } finally {
+    loading = false;
   }
 }
-load();
+if (!gallery.value) {
+  mode.value = props.initial && !buttons.includes(props.initial.cmd) ? 2 : 0;
+  load(props.initial);
+}
 const u = (x) => x / 65536;
 const colors = ["#ffa58f", "#86e5ff"];
 const status = (p) =>
@@ -296,14 +337,69 @@ const people = computed(() =>
     </header>
     <div class="line">
       <button
-        v-for="(v, i) in ['普通技', '移动', '双人采集']"
-        :class="{ lit: i === mode }"
-        @click="change(i)"
+        v-if="films.length"
+        :class="{ lit: gallery }"
+        @click="
+          pause();
+          gallery = true;
+        "
+      >
+        判定实录
+      </button>
+      <button
+        v-for="(v, i) in ['普通技数据', '移动', '双人采集']"
+        :class="{ lit: !gallery && i === mode }"
+        @click="nativeMode(i)"
       >
         {{ v }}
       </button>
     </div>
-    <p v-if="error">{{ error }}</p>
+    <small v-if="!films.length">该角色暂无本地判定动图。</small>
+    <div class="gallery" v-if="gallery">
+      <aside>
+        <div class="lookup">
+          <UiIcon name="Search" />
+          <input
+            v-model="search"
+            enterkeyhint="search"
+            type="text"
+            placeholder="搜索指令、招式或别名"
+            aria-label="筛选判定实录"
+          />
+          <button
+            type="button"
+            v-if="search"
+            aria-label="清除关键词"
+            @click="search = ''"
+          >
+            <UiIcon name="X" />
+          </button>
+        </div>
+        <div class="film-list">
+          <button
+            v-for="[id, title] in filteredFilms"
+            :key="id"
+            :aria-pressed="id === filmId"
+            @click="filmId = id"
+          >
+            {{ title }}
+          </button>
+          <p v-if="!filteredFilms.length">没有匹配的招式</p>
+        </div>
+      </aside>
+      <div class="screen">
+        <div class="mobile-select">
+          <LabList title="选择实录招式" :items="filmOptions" v-model="filmId" />
+        </div>
+        <MoveFilm :move="film" :key="filmId" standalone />
+        <p v-if="film.src !== 'sf6-moves'">
+          FAT · 发生 {{ film.start ?? "—" }}　持续
+          {{ film.active ?? "—" }}　收招 {{ film.end ?? "—" }}
+        </p>
+        <p v-else>此版本暂无独立帧表。</p>
+      </div>
+    </div>
+    <p v-else-if="error">{{ error }}</p>
     <p v-else-if="!meta">读取训练场记录…</p>
     <p v-else-if="!meta.length">该角色暂无训练场逐帧采集。</p>
     <template v-else>
@@ -519,7 +615,7 @@ const people = computed(() =>
         $emit('legacy');
       "
     >
-      排位复盘与距离试算 <UiIcon name="ArrowRight" />
+      招式框体与移动 <UiIcon name="ArrowRight" />
     </button>
   </section>
 </template>
@@ -588,7 +684,7 @@ header button {
 }
 .scene {
   position: relative;
-  background: radial-gradient(ellipse at 50% 85%, #34304a, transparent 80%);
+  background: #211b2c;
 }
 svg:not(.glyph) {
   position: relative;
@@ -602,14 +698,6 @@ svg:not(.glyph) {
 }
 .timeline i {
   flex: 1;
-}
-input[type="range"] {
-  display: block;
-  width: 100%;
-  height: 30px;
-  margin: 0;
-  background: linear-gradient(#514658, #514658) center/100% 3px no-repeat;
-  accent-color: #ffcf8d;
 }
 .blue {
   color: #6adeff;
@@ -638,5 +726,53 @@ small,
   margin-top: 16px;
   color: #ffce8a;
   width: 100%;
+}
+</style>
+
+<style scoped>
+.gallery aside {
+  display: none;
+}
+@media (min-width: 900px) {
+  .gallery {
+    display: grid;
+    grid-template-columns: minmax(275px, 32%) 1fr;
+    gap: 24px;
+  }
+  .gallery aside {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    height: calc(100dvh - 262px);
+    min-height: 360px;
+  }
+  .gallery .lookup {
+    min-height: 46px;
+    padding-block: 0;
+  }
+  .film-list {
+    overflow: auto;
+    scrollbar-color: #594669 transparent;
+  }
+  .film-list button {
+    display: block;
+    text-align: left;
+    width: 100%;
+    padding: 10px 12px;
+    margin-bottom: 4px;
+  }
+  .film-list button:hover {
+    border-color: var(--gold);
+  }
+  .film-list button[aria-pressed="true"] {
+    background: var(--gold);
+    color: #211929;
+  }
+  .mobile-select {
+    display: none;
+  }
+  .screen {
+    min-width: 0;
+  }
 }
 </style>

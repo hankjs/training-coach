@@ -1,86 +1,88 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { state, normalize } from "./src/lab.js";
 const read = (id) => JSON.parse(readFileSync("public/lab/" + id + ".json"));
-const actors = read("actors"),
-  matches = read("matches"),
-  clips = {};
-const neutral = [1, 2, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15];
-for (const [id, ...names] of matches) {
-  const { players, rounds } = read(id);
-  for (const [side, p] of players.entries()) {
-    const who = names[side],
-      other = names[1 - side],
-      q = players[1 - side];
-    if (!actors[who]) continue;
-    const rows = (clips[who] ??= []);
-    for (const [t, a, length] of p.actions) {
-      const cmd = normalize(actors[who].cmd[a]);
-      if (!/^[25][LMH][PK]$/.test(cmd)) continue;
-      const r = rounds.findIndex(
-        ([start, end]) => start + 12 <= t && end >= t + 1,
-      );
-      if (r < 0) continue;
-      const prev = state(p, t - 1),
-        opp = state(q, t - 1);
-      if (
-        prev.y ||
-        opp.y ||
-        prev.stun ||
-        opp.stun ||
-        ![...neutral, 740].includes(prev.id)
-      )
-        continue;
-      const rush = prev.id === 740;
-      if (
-        !rush &&
-        Array.from({ length: 6 }, (_, i) => t - 1 - i).some((f) =>
-          [p, q].some((u) => {
-            const s = state(u, f);
-            return s.stun || s.y || !neutral.includes(s.id);
-          }),
+const actors = read("actors");
+if (!process.argv.includes("--spar-only")) {
+  const matches = read("matches"),
+    clips = {};
+  const neutral = [1, 2, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15];
+  for (const [id, ...names] of matches) {
+    const { players, rounds } = read(id);
+    for (const [side, p] of players.entries()) {
+      const who = names[side],
+        other = names[1 - side],
+        q = players[1 - side];
+      if (!actors[who]) continue;
+      const rows = (clips[who] ??= []);
+      for (const [t, a, length] of p.actions) {
+        const cmd = normalize(actors[who].cmd[a]);
+        if (!/^[25][LMH][PK]$/.test(cmd)) continue;
+        const r = rounds.findIndex(
+          ([start, end]) => start + 12 <= t && end >= t + 1,
+        );
+        if (r < 0) continue;
+        const prev = state(p, t - 1),
+          opp = state(q, t - 1);
+        if (
+          prev.y ||
+          opp.y ||
+          prev.stun ||
+          opp.stun ||
+          ![...neutral, 740].includes(prev.id)
         )
-      )
-        continue;
-      const until = Math.min(t + length, t + 23, rounds[r][1]);
-      const events = players.map((u) =>
-        u.stun.find(([start]) => start >= t && start <= until),
-      );
-      const hit = events[side],
-        contact = events[1 - side];
-      const result =
-        hit && contact && hit[0] === contact[0]
-          ? "同时硬直"
-          : hit && (!contact || hit[0] < contact[0])
-            ? hit[2] === "hit"
-              ? "己方受击"
-              : "己方防御"
-            : contact
-              ? contact[2] === "hit"
-                ? "对方受击"
-                : "对方防御"
-              : "未见硬直";
-      const sign = Math.sign(opp.x - prev.x);
-      const delta = Math.round(sign * (opp.x - state(q, t - 12).x) * 10) / 10;
-      rows.push({
-        id,
-        r,
-        t,
-        side,
-        other,
-        cmd,
-        rush,
-        delta,
-        d: Math.round(Math.abs(opp.x - prev.x) * 10) / 10,
-        result,
-        until,
-        event: Math.min(hit?.[0] ?? Infinity, contact?.[0] ?? Infinity),
-        key: [id, r, t, side].join("/"),
-      });
+          continue;
+        const rush = prev.id === 740;
+        if (
+          !rush &&
+          Array.from({ length: 6 }, (_, i) => t - 1 - i).some((f) =>
+            [p, q].some((u) => {
+              const s = state(u, f);
+              return s.stun || s.y || !neutral.includes(s.id);
+            }),
+          )
+        )
+          continue;
+        const until = Math.min(t + length, t + 23, rounds[r][1]);
+        const events = players.map((u) =>
+          u.stun.find(([start]) => start >= t && start <= until),
+        );
+        const hit = events[side],
+          contact = events[1 - side];
+        const result =
+          hit && contact && hit[0] === contact[0]
+            ? "同时硬直"
+            : hit && (!contact || hit[0] < contact[0])
+              ? hit[2] === "hit"
+                ? "己方受击"
+                : "己方防御"
+              : contact
+                ? contact[2] === "hit"
+                  ? "对方受击"
+                  : "对方防御"
+                : "未见硬直";
+        const sign = Math.sign(opp.x - prev.x);
+        const delta = Math.round(sign * (opp.x - state(q, t - 12).x) * 10) / 10;
+        rows.push({
+          id,
+          r,
+          t,
+          side,
+          other,
+          cmd,
+          rush,
+          delta,
+          d: Math.round(Math.abs(opp.x - prev.x) * 10) / 10,
+          result,
+          until,
+          event: Math.min(hit?.[0] ?? Infinity, contact?.[0] ?? Infinity),
+          key: [id, r, t, side].join("/"),
+        });
+      }
     }
   }
+  console.log(Object.values(clips).flat().length, clips.Ingrid.length);
+  writeFileSync("public/lab/coach.json", JSON.stringify(clips));
 }
-console.log(Object.values(clips).flat().length, clips.Ingrid.length);
-writeFileSync("public/lab/coach.json", JSON.stringify(clips));
 import { gunzipSync } from "node:zlib";
 import { moveName } from "./src/native.js";
 const native = (file) =>

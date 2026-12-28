@@ -1,0 +1,30 @@
+{
+  "build": {
+    "beforeBuildCommand": "npm run build:mac",
+    "frontendDist": "../desktop-dist",
+    "devUrl": "http://127.0.0.1:5174",
+    "beforeDevCommand": "npm run dev -- --host 127.0.0.1 --port 5174 --strictPort"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{
+      "title": "街霸练习", "width": 1000, "height": 740,
+      "minWidth": 350, "minHeight": 380, "center": true,
+      "resizable": true
+    }],
+    "security": {
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["$RESOURCE/fight-data/*.webp", "$RESOURCE/sf6-moves/*.gif"]
+      }
+    }
+  },
+  "bundle": {
+    "icon": ["icons/icon.icns"],
+    "macOS": { "signingIdentity": "-" },
+    "resources": {
+      "../public/fight-data/": "fight-data/",
+      "../public/sf6-moves/": "sf6-moves/"
+    }
+  }
+}

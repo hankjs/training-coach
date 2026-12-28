@@ -1,0 +1,4 @@
+Street Fighter 6 © CAPCOM.
+Move demonstrations from Fight Data Arena, which credits Ultimate Frame Data.
+For non-commercial study. Rights remain with their respective owners.
+Original animated WebP files. Move mappings are in src/fight-data.json.

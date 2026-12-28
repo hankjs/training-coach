@@ -13,3 +13,11 @@ test("every option has a label, every topic has a drill", () => {
   }
   assert.equal(new Set(questions.map((q) => q.type)).size, topics.length);
 });
+
+import { reviewDays } from "./src/questions.js";
+test("复习间隔从一天开始，最多两周，答错后立即复习", () => {
+  assert.equal(reviewDays(0, true), 1);
+  assert.equal(reviewDays(2, true), 4);
+  assert.equal(reviewDays(8, true), 14);
+  assert.equal(reviewDays(14, false), 0);
+});

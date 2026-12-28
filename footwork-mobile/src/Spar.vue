@@ -5,8 +5,8 @@ import Picker from "./Picker.vue";
 import UiIcon from "./UiIcon.vue";
 import db from "./library.json";
 import { simulate } from "./spar";
-const props = defineProps(["config", "shapes", "data", "source"]);
-const emit = defineEmits(["record", "reset", "read"]);
+const props = defineProps(["config", "shapes", "data"]);
+const emit = defineEmits(["record", "reset"]);
 const windowScroll = () => window.scrollTo(0, 0);
 const c = computed(() => props.config);
 const pick = ref(null),
@@ -123,13 +123,6 @@ const setting = computed(
       <UiIcon name="RotateCcw" /> 重置
     </button>
   </div>
-  <button v-if="source" class="link" @click="emit('read')">
-    ← {{ source.id }} · 第 {{ source.r + 1 }} 局 · 来源帧
-    {{ source.frame }}　返回原局
-  </button>
-  <p v-if="source">
-    已带入角色和横距。双方从地面重新行动，未继承原局硬直、空中状态或绿冲惯性。
-  </p>
   <div class="plate">
     <div class="between">
       <b>{{ caption }}</b><button @click="c.swap = !c.swap">左右镜像</button>

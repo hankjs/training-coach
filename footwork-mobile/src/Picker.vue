@@ -143,7 +143,7 @@ function trap(e) {
   border-radius: 20px 20px 0 0;
   outline: none;
   overflow: hidden;
-  box-shadow: 0 -12px 55px #0c0414a1;
+  box-shadow: 0 -12px 55px #00000080;
 }
 .pickerHead,
 .accept,
@@ -190,8 +190,7 @@ function trap(e) {
 .gallery {
   height: 96%;
   max-height: 96%;
-  background:
-    radial-gradient(ellipse at 20% 10%, #39254c, transparent 65%), #17101f;
+  background: #1e1728;
 }
 .gallery .lookup {
   width: auto;

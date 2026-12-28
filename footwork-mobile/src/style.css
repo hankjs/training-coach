@@ -103,7 +103,7 @@ small {
   position: relative;
   overflow: hidden;
   border-radius: 12px;
-  box-shadow: 0 10px 24px #06071066;
+  box-shadow: 0 10px 24px #00000066;
 }
 canvas {
   display: block;

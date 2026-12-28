@@ -5,24 +5,19 @@ import LabList from "./LabList.vue";
 import FigureLayer from "./FigureLayer.vue";
 import Body from "./Body.vue";
 import db from "./library.json";
-import { state, actions, normalize, measure, pokesFor, boxes } from "./lab";
+import { actions, normalize, boxes } from "./lab";
 const props = defineProps({ who: String, initial: Object });
 defineEmits(["pick", "free"]);
 const actors = shallowRef(),
-  matches = shallowRef([]),
-  shots = shallowRef({}),
   err = ref("");
 async function load(key) {
   const res = await fetch("/lab/" + key + ".json");
   if (!res.ok) throw Error(key);
   return res.json();
 }
-Promise.all(["actors", "matches", "shots"].map(load))
-  .then(([a, m, s]) => {
+load("actors")
+  .then((a) => {
     actors.value = a;
-    matches.value = m;
-    shots.value = s;
-    if (list.value.length) change(2);
   })
   .catch(() => (err.value = "离线资料读取失败"));
 const person = computed(() => actors.value?.[props.who]);
@@ -64,34 +59,8 @@ const distance = computed(() =>
     ? 60 * parseFloat(stats.value[motion.value])
     : parseFloat(stats.value[motion.value + "Dist"]),
 );
-const track = shallowRef(),
-  rid = ref(""),
-  round = ref(0),
-  shot = ref(0),
-  choice = ref(null),
-  revealed = ref(false);
-const list = computed(() =>
-  matches.value.filter((m) => m.slice(1).includes(props.who)),
-);
-const scene = computed(() => list.value.find((m) => m[0] === rid.value));
-const clips = computed(() => shots.value[props.who] || []);
-const cut = computed(() => clips.value[shot.value]);
-const replay = computed(() => mode.value >= 2);
-const test = computed(() => mode.value === 3);
-const range = computed(() => track.value?.rounds[round.value] || [0, 0]);
-const lo = computed(() =>
-  test.value && cut.value
-    ? Math.max(range.value[0], cut.value[2] - 96)
-    : replay.value
-      ? range.value[0]
-      : 0,
-);
+const lo = ref(0);
 const end = computed(() => {
-  if (test.value && cut.value)
-    return revealed.value
-      ? Math.min(range.value[1], cut.value[2] + 75)
-      : cut.value[2] - 1;
-  if (replay.value) return range.value[1];
   if (mode.value === 1) return duration.value;
   const a = act.value;
   const last = Math.max(0, ...(a?.strike || []).map((x) => x[1]));
@@ -110,10 +79,7 @@ const loop = ref(false);
 const t = ref(0),
   speed = ref(0.5),
   playing = ref(false);
-let raf,
-  prev,
-  carry,
-  request = 0;
+let raf, prev, carry;
 function stop() {
   cancelAnimationFrame(raf);
   playing.value = false;
@@ -133,70 +99,31 @@ function play() {
     prev = now;
     const count = Math.max(0, Math.floor(carry));
     carry -= count;
-    if (loop.value && !replay.value && t.value === end.value && count > 0) {
+    if (loop.value && t.value === end.value && count > 0) {
       t.value = lo.value;
       carry = -5;
     } else t.value = Math.min(end.value, t.value + count);
     if (t.value >= end.value) {
-      if (!loop.value || replay.value) return stop();
+      if (!loop.value) return stop();
     }
     raf = requestAnimationFrame(tick);
   }
   raf = requestAnimationFrame(tick);
 }
-onUnmounted(() => {
-  request++;
-  stop();
-});
+onUnmounted(stop);
 function reset() {
-  choice.value = null;
-  revealed.value = false;
-  jump(lo.value);
-}
-async function openMatch(key) {
-  const n = ++request;
-  stop();
-  track.value = null;
-  err.value = "";
-  if (!key) return;
-  rid.value = key;
-  try {
-    const data = await load(key);
-    if (request !== n) return;
-    track.value = data;
-    round.value = test.value ? cut.value[1] : 0;
-    reset();
-    if (test.value) play();
-  } catch {
-    if (request === n) err.value = "该场录像读取失败";
-  }
+  jump(0);
 }
 function change(i) {
   mode.value = i;
-  request++;
-  track.value = null;
-  err.value = "";
   reset();
-  if (i === 2) openMatch(list.value[0]?.[0]);
-  if (i === 3) openMatch(cut.value?.[0]);
-}
-function nextShot() {
-  shot.value = (shot.value + 1) % clips.value.length;
-  openMatch(cut.value[0]);
 }
 watch([move, style], () => {
   raw.value = "";
   reset();
 });
 watch([raw, motion], reset);
-const replayBoxes = ref(false);
-const preview = computed(
-  () =>
-    test.value &&
-    !revealed.value &&
-    t.value === end.value &&
-    choice.value?.when,
-);
+
 const moveItems = computed(() =>
   moves.value.map((m) => [
     m.id,
@@ -219,40 +146,10 @@ const actItems = computed(() => [
       (a.strike.some((x) => x[2]) ? " · 攻击框" : ""),
   ]),
 ]);
-const matchItems = computed(() =>
-  list.value.map(([k, a, b]) => [k, label(a) + " vs " + label(b) + " · " + k]),
-);
+
 const fighters = computed(() => {
   if (!person.value) return [];
-  if (replay.value) {
-    if (!track.value || !scene.value) return [];
-    const pair = track.value.players.map((p) => state(p, t.value));
-    if (preview.value) {
-      const i = cut.value[3];
-      pair[i] = { ...pair[i], id: choice.value.id, age: preview.value - 1 };
-      const q = state(
-        track.value.players[1 - i],
-        choice.value.frozen ? t.value : t.value + preview.value,
-      );
-      pair[1 - i] = { ...q, hp: pair[1 - i].hp };
-    }
-    return pair.map((p, i) => {
-      const c = scene.value[i + 1],
-        profile = actors.value[c],
-        code =
-          normalize(profile?.cmd[p.id]) ||
-          { 1: "站", 5: "蹲", 9: "前走", 13: "后走" }[p.id] ||
-          "";
-      return {
-        ...p,
-        c,
-        face: p.x < pair[1 - i].x ? 1 : -1,
-        act: profile?.styles[0]?.[p.id],
-        cmd: code,
-        walk: p.id === 9 || p.id === 13,
-      };
-    });
-  }
+
   if (mode.value === 1) {
     const ratio = t.value / duration.value,
       dir = motion.value[0] === "f" ? 1 : -1;
@@ -272,11 +169,6 @@ const fighters = computed(() => {
   ];
 });
 const viewport = computed(() => {
-  const ps = fighters.value;
-  if (ps.length === 2) {
-    const w = Math.max(500, Math.abs(ps[0].x - ps[1].x) + 235);
-    return [(ps[0].x + ps[1].x - w) / 2, 28 - w * 0.53, w, w * 0.53].join(" ");
-  }
   if (mode.value === 1)
     return (motion.value[0] === "f" ? "-100" : "-500") + " -290 600 318";
   const b = [...(act.value?.hurt || []), ...(act.value?.strike || [])].flatMap(
@@ -290,46 +182,7 @@ const viewport = computed(() => {
     );
   return [l, 28 - w * 0.53, w, w * 0.53].join(" ");
 });
-const pokes = computed(() => pokesFor(person.value, moves.value));
-function attempt(m) {
-  const side = cut.value[3],
-    frame = cut.value[2],
-    a = person.value.styles[0][actions(person.value, m, 0)[0]];
-  const opponent = actors.value[scene.value[2 - side]];
-  const live = measure(track.value, side, frame, a, opponent);
-  const frozen = !live.when;
-  const { best, when } = frozen
-    ? measure(track.value, side, frame, a, opponent, true)
-    : live;
-  choice.value = {
-    cmd: m.cmd,
-    frozen,
-    when,
-    id: actions(person.value, m, 0)[0],
-    summary: !Number.isFinite(best)
-      ? "对手状态或框体不足，跳过估算"
-      : (frozen ? "静止对手 · 第 " : "轨迹 · 第 ") +
-        when +
-        " 帧 · " +
-        (best < 0
-          ? "水平余量 " + (-best / 100).toFixed(2)
-          : "还差 " + (best / 100).toFixed(2)),
-  };
-}
-function reveal() {
-  revealed.value = true;
-  play();
-}
-const orig = computed(
-  () =>
-    normalize(
-      person.value.cmd[
-        track.value.players[cut.value[3]].actions.find(
-          (a) => a[0] === cut.value[2],
-        )?.[1]
-      ],
-    ) || "未标注",
-);
+
 const mannequins = computed(() =>
   fighters.value.map((p, i) => {
     const targets = [];
@@ -368,16 +221,14 @@ const mannequins = computed(() =>
     </header>
     <div class="bar">
       <button
-        v-for="(v, i) in ['招式框体', '移动', '重播', '实战选择']"
+        v-for="(v, i) in ['招式框体', '移动']"
         :class="{ lit: i === mode }"
         @click="change(i)"
       >
         {{ v }}
       </button>
     </div>
-    <small v-if="replay"
-      >排位记录提供位置和动作编号。框体按资料表推算，试算结果仅供参考。</small
-    >
+
     <p v-if="err">{{ err }}</p>
     <p v-else-if="!actors">正在读取离线资料…</p>
     <p v-else-if="!person">该角色还没有离线资料，请切换角色。</p>
@@ -418,60 +269,8 @@ const mannequins = computed(() =>
           </button>
         </div></template
       >
-      <template v-if="mode === 2">
-        <LabList
-          title="选择录像"
-          v-if="list.length"
-          :items="matchItems"
-          :modelValue="rid"
-          @open="stop"
-          @update:modelValue="openMatch"
-        />
-        <div class="bar">
-          <button
-            v-for="(_, i) in track?.rounds"
-            :class="{ lit: i === round }"
-            @click="
-              round = i;
-              reset();
-            "
-          >
-            第 {{ i + 1 }} 局
-          </button>
-        </div>
-      </template>
-      <p v-if="replay && !list.length">暂无该角色的排位轨迹。</p>
-      <template v-if="test"
-        ><p v-if="cut">
-          片段 {{ shot + 1 }} / {{ clips.length }}　看 {{ cut[3] + 1 }}P
-          的距离。{{
-            cut[4]
-              ? "停下时试一招。"
-              : pokes.length
-                ? "先看静止距离。"
-                : "无法估算，先判断再看原局。"
-          }}
-        </p>
-        <p v-else>暂无可练片段。</p></template
-      >
-      <template
-        v-if="
-          mode === 0
-            ? act
-            : mode === 1
-              ? duration && Number.isFinite(distance)
-              : track
-        "
-      >
+      <template v-if="mode === 0 ? act : duration && Number.isFinite(distance)">
         <div class="labStage">
-          <div class="labHud" v-if="replay">
-            <span
-              v-for="(p, i) in fighters"
-              :style="{ color: i ? '#ffa593' : '#85e6ff' }"
-              >{{ label(p.c) }}　{{ p.hp }}<br />{{ p.cmd }} #{{ p.id }}
-              {{ p.stun }}</span
-            >
-          </div>
           <div class="scene">
             <FigureLayer :view="viewport" :actors="mannequins" /><svg
               :viewBox="viewport"
@@ -499,12 +298,7 @@ const mannequins = computed(() =>
                 fill="url(#gridLab)"
               />
               <path d="M-2000 0H2000" stroke="#897794" stroke-width="2" />
-              <path
-                v-if="!replay"
-                d="M0 8V-220"
-                stroke="#e7ca89"
-                stroke-dasharray="4 6"
-              />
+              <path d="M0 8V-220" stroke="#e7ca89" stroke-dasharray="4 6" />
               <g
                 v-for="(p, i) in fighters"
                 :transform="
@@ -517,35 +311,19 @@ const mannequins = computed(() =>
                   :cmd="p.cmd"
                   :color="i ? '#ffa593' : '#fff0d1'"
                   :walk="p.walk"
-                  :hurt="
-                    (mode === 2 && replayBoxes) ||
-                    !!preview ||
-                    (mode === 0 && hurt)
-                  "
-                  :strike="
-                    (mode === 2 && replayBoxes) ||
-                    !!preview ||
-                    (mode === 0 && strike)
-                  "
+                  :hurt="mode === 0 && hurt"
+                  :strike="mode === 0 && strike"
                 />
               </g>
             </svg>
           </div>
           <div class="labHud">
             <span>{{
-              replay
-                ? preview
-                  ? "试招预估"
-                  : "来源帧 " + t
-                : mode === 1
-                  ? "经过 " + t + " F"
-                  : "#" + id + "　" + cmd + "　" + (t + 1) + " F"
+              mode === 1
+                ? "经过 " + t + " F"
+                : "#" + id + "　" + cmd + "　" + (t + 1) + " F"
             }}</span>
-            <span v-if="replay"
-              >横距
-              {{ Math.abs(fighters[0].x - fighters[1].x).toFixed(1) }}</span
-            >
-            <span v-else-if="mode === 1"
+            <span v-if="mode === 1"
               >位移 {{ (fighters[0].x / 100).toFixed(3) }}</span
             >
             <span v-else
@@ -573,9 +351,7 @@ const mannequins = computed(() =>
           aria-label="时间轴"
         />
         <div class="bar">
-          <button v-if="!replay" :class="{ lit: loop }" @click="loop = !loop">
-            循环</button
-          ><button v-else @click="jump(lo)">重置</button
+          <button :class="{ lit: loop }" @click="loop = !loop">循环</button
           ><button @click="jump(t - 1)" aria-label="−1F">
             <UiIcon name="StepBack" :size="17" /> 1F</button
           ><button class="lit" @click="play">
@@ -598,49 +374,6 @@ const mannequins = computed(() =>
             首个攻击帧
           </button>
         </div>
-        <template v-if="mode === 2">
-          <button
-            :class="{ blue: replayBoxes }"
-            @click="replayBoxes = !replayBoxes"
-          >
-            推定框体 · {{ replayBoxes ? "开" : "关" }}
-          </button>
-          <small v-if="replayBoxes"
-            >按默认架势和动作开始后的来源帧推算，未还原卡肉、变速或连续高度。不能据此判定命中。</small
-          >
-        </template>
-        <template v-if="test">
-          <div v-if="t === end && !revealed && pokes.length" class="bar">
-            <button
-              v-for="m in pokes"
-              @click="attempt(m)"
-              :class="{ lit: choice?.cmd === m.cmd }"
-            >
-              {{ m.cmd }}
-            </button>
-          </div>
-          <p v-if="choice">{{ choice.cmd }}　{{ choice.summary }}</p>
-          <p v-if="revealed">
-            原选手用了 {{ orig }}　·　{{ rid }} 第 {{ round + 1 }} 局
-          </p>
-          <div class="bar">
-            <button v-if="!revealed" :disabled="t !== end" @click="reveal">
-              看原局后续</button
-            ><button
-              @click="
-                reset();
-                play();
-              "
-            >
-              再练一次</button
-            ><button @click="nextShot">下一段</button>
-          </div>
-          <small
-            >试招固定我方脚位，优先沿用对手轨迹。标注「静止对手」时只看暂停时的框距。假设
-            100 来源单位对应 1
-            格单位、来源帧与动作帧同步，未计算招式位移、反击或防御。重叠不代表必然命中。</small
-          >
-        </template>
       </template>
       <template v-if="mode === 0">
         <p v-if="selected && !raw">
@@ -662,11 +395,6 @@ const mannequins = computed(() =>
           >FAT 快照 · 小格
           0.5。步行按速度计算，冲刺和跳跃按总程匀速插值，跳高示意。</small
         ></template
-      >
-      <small v-else
-        >SFStats ·
-        {{ list.length }}
-        场。按来源横坐标、动作编号、血量重播，动作名称按本地表推定。高度和姿势示意，来源时钟未与游戏逐帧校准。</small
       >
     </template>
     <button class="extra" @click="$emit('free')">
@@ -692,8 +420,7 @@ header button,
   flex: 1;
   min-width: 0;
 }
-button,
-select {
+button {
   background: #2c2435;
   border-radius: 9px;
   font-size: 13px;
@@ -701,13 +428,6 @@ select {
 }
 header button {
   padding: 6px 12px;
-}
-select {
-  width: 100%;
-  color: #fff;
-  border: 1px solid #50405a;
-  padding: 10px;
-  min-height: 44px;
 }
 .lit {
   background: #ffc983;
@@ -753,16 +473,6 @@ svg:not(.glyph) {
 .strip i {
   position: absolute;
   height: 100%;
-}
-input[type="range"] {
-  background: linear-gradient(#524559, #524559) center / 100% 4px no-repeat;
-  color-scheme: dark;
-  display: block;
-  padding: 0;
-  width: 100%;
-  margin: 0;
-  height: 32px;
-  accent-color: #ffcb86;
 }
 p {
   font-size: 14px;

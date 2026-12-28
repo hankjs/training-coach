@@ -4,7 +4,11 @@ import lucideLicense from "./Lucide.txt?raw";
 import license from "./FAT.txt?raw";
 import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import Picker from "./Picker.vue";
+import { parseRoute, examples } from "./combo.js";
+
+import ComboPractice from "./ComboPractice.vue";
 import Desk from "./Desk.vue";
+import MoveFilm from "./MoveFilm.vue";
 import Trace from "./Trace.vue";
 const legacy = ref(false);
 import Lab from "./Lab.vue";
@@ -14,27 +18,17 @@ import Training from "./Training.vue";
 import db from "./library.json";
 import "./book.css";
 const training = ref(null);
-const tabs = ["首页", "录像", "沙盘", "资料", "我的"];
+const tabs = ["首页", "练习", "沙盘", "资料", "我的"];
 const pages = [5, 6, 7, 0, 4];
 const icons = [
   "House",
-  "Clapperboard",
+  "Dumbbell",
   "SlidersHorizontal",
   "BookOpen",
   "UserRound",
 ];
 function session() {
-  return {
-    topic: "全部",
-    cmd: "",
-    other: "",
-    key: "",
-    mine: false,
-    mode: "预判",
-    frame: null,
-    config: null,
-    source: null,
-  };
+  return { config: null };
 }
 const desk = ref(session());
 function switchSession() {
@@ -44,18 +38,22 @@ function record(note) {
   edit();
   Object.assign(draft.value, note);
 }
-function reopen(link, experiment) {
+function reopen(link) {
   who.value = link.who;
   localStorage.fighter = who.value;
-  desk.value = {
-    ...session(),
-    key: link.c?.key,
-    frame: link.c?.frame,
-    mode: link.c?.whole ? "整局" : "原局",
-    config: JSON.parse(JSON.stringify(link.config)),
-    source: link.c,
-  };
-  go(experiment ? 7 : 6);
+  desk.value = { config: JSON.parse(JSON.stringify(link.config)) };
+  go(7);
+}
+function elenaPractice() {
+  practice("Elena", examples[0]);
+}
+const requestedDrill = ref("");
+function practice(c, text) {
+  who.value = c;
+  localStorage.fighter = c;
+  switchSession();
+  go(6);
+  requestedDrill.value = text;
 }
 const stages = [
   "立回",
@@ -67,8 +65,12 @@ const stages = [
   "训练",
   "资料",
 ];
-const tab = ref(5),
-  who = ref(localStorage.fighter || "Ingrid"),
+const startFilm = db.frames.find((f) =>
+  f.clips?.some((v) => location.hash === "#film/" + v.file),
+);
+labMove.value = startFilm || null;
+const tab = ref(startFilm ? 3 : 5),
+  who = ref(startFilm?.c || localStorage.fighter || "Ingrid"),
   term = ref(""),
   filter = ref("全部"),
   order = ref("默认"),
@@ -82,6 +84,20 @@ const modal = ref(""),
   formError = ref(""),
   showLicense = ref(false),
   remove = ref(false);
+const practiceRoute = computed(() => {
+  const x = item.value;
+  if (!x || !isCombo(x)) return "";
+  try {
+    return parseRoute(
+      x.cmd,
+      db.frames.filter((f) => f.c === x.c),
+    )
+      .map((s) => s.cmd)
+      .join(" ");
+  } catch {
+    return "";
+  }
+});
 const fighter = computed(() => db.fighters[who.value]);
 const plus = (v) => (typeof v === "number" && v > 0 ? "+" + v : (v ?? "—"));
 const tint = (v) =>
@@ -120,12 +136,18 @@ const chips = computed(() => [
       ? stages.filter((t) => base.value.some((x) => x.tag === t))
       : tab.value === 1
         ? ["不耗绿", "无气", ...new Set(base.value.map((x) => x.tag))]
-        : ["被防有利", "4帧", ...new Set(base.value.map((x) => x.tag))]),
+        : [
+            ...(base.value.some((x) => x.clips) ? ["判定实录"] : []),
+            "被防有利",
+            "4帧",
+            ...new Set(base.value.map((x) => x.tag)),
+          ]),
 ]);
 const clean = (s) => s.toUpperCase().replace(/[\s.]/g, "");
 function index(x) {
   const words = [
     isCombo(x) ? starter(x) : "",
+    x.clips?.map((v) => v.input + " " + v.variant).join(" "),
     x.title,
     x.body,
     x.cmd,
@@ -162,6 +184,7 @@ function match(x) {
         : {
             不耗绿: String(x.drive) === "0",
             无气: String(x.sa) === "0",
+            判定实录: !!x.clips,
             被防有利: Number(x.block) > 0,
             "4帧": Number(x.start) === 4,
           };
@@ -198,6 +221,9 @@ watch([filter, term, order], () => {
   limit.value = 30;
 });
 function go(i, q = "") {
+  requestedDrill.value = "";
+  if (location.hash.startsWith("#film/"))
+    history.replaceState(null, "", location.pathname + location.search);
   free.value = false;
   legacy.value = false;
   labMove.value = null;
@@ -340,6 +366,11 @@ function back(e) {
 onMounted(() => {
   window.addEventListener("keydown", escape);
   window.fenBack = () => {
+    const dialog = document.querySelector("dialog[open]");
+    if (dialog) {
+      dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+      return true;
+    }
     if (picker.value) {
       picker.value = null;
       return true;
@@ -369,10 +400,6 @@ onMounted(() => {
       document.querySelector(".pickerLayer").click();
       return true;
     }
-    if (tab.value === 7 && desk.value.source) {
-      go(6);
-      return true;
-    }
     if (tab.value !== 5) {
       go(5);
       return true;
@@ -386,11 +413,11 @@ function escape(e) {
 onUnmounted(() => window.removeEventListener("keydown", escape));
 </script>
 <template>
-  <div class="book" v-show="tab !== 3">
+  <div class="book" :class="{ practiceBook: tab === 6 }" v-show="tab !== 3">
     <div class="mast">
       <div class="logo">
         <img src="/ingrid.png" alt="" />
-        <div><b>街霸焚诀</b><small>FIGHT JOURNAL</small></div>
+        <div><b>街霸练习</b><small>COMBO LAB</small></div>
       </div>
       <button class="switch" v-if="tab !== 4" @click="openCharacters()">
         {{ fighter }} <UiIcon name="ChevronDown" />
@@ -399,13 +426,38 @@ onUnmounted(() => window.removeEventListener("keydown", escape));
         资料来源 <UiIcon name="ArrowUpRight" />
       </button>
     </div>
-    <Desk
-      v-if="tab >= 5"
+    <button
+      v-if="tab === 5 && db.frames.some((f) => f.c === who && f.clips)"
+      class="film-link"
+      @click="go(3)"
+    >
+      <UiIcon name="Clapperboard" /> {{ fighter }} · 判定实录
+      <UiIcon name="ArrowRight" />
+    </button>
+    <section v-if="tab === 5" class="practiceHome">
+      <small>COMBO LAB　 /　60 FPS</small>
+      <h2>连段输入练习</h2>
+      <p>跟着帧条练取消和目押，检查每一次输入的时机。</p>
+      <button @click="go(6)">
+        <UiIcon name="Dumbbell" /> {{ fighter }} · 开始练习
+      </button>
+      <button @click="elenaPractice">
+        艾莲娜 · 2LK → 2LP → 5LP → 214LK <UiIcon name="ArrowRight" />
+      </button>
+    </section>
+    <ComboPractice
+      v-else-if="tab === 6"
+      :who="who"
       :key="who"
-      :page="tab"
+      :initial="requestedDrill"
+      :blocked="!!picker || !!modal"
+      @elena="elenaPractice"
+    />
+    <Desk
+      v-else-if="tab === 7"
+      :key="who"
       :session="desk"
       :who="who"
-      @go="go"
       @note="record"
     />
     <template v-else-if="tab !== 3">
@@ -483,9 +535,10 @@ onUnmounted(() => window.removeEventListener("keydown", escape));
         <button class="entrybody" @click="show(x)">
           <div v-if="isFrame(x)" class="grid">
             <div>
-              <strong>{{ x.cmd }}</strong><small
-                >{{ x.cn || x.name }} {{ x.group }}</small
-              >
+              <strong
+                >{{ x.cmd }}
+                <UiIcon v-if="x.clips" name="Play" :size="13" /></strong
+              ><small>{{ x.cn || x.name }} {{ x.group }}</small>
             </div>
             <b>{{ x.start ?? "—" }}</b><b :class="tint(x.hit)">{{
               plus(x.hit)
@@ -543,7 +596,11 @@ onUnmounted(() => window.removeEventListener("keydown", escape));
       <footer>FAT · GPL-3.0　/　离线快照，未核对当前补丁</footer>
     </template>
   </div>
-  <div class="drills" v-show="tab === 3">
+  <div
+    class="drills"
+    :class="{ expanded: !free && !legacy }"
+    v-show="tab === 3"
+  >
     <button v-if="tab === 3 && !free && !legacy" @click="go(0)">
       <UiIcon name="ArrowLeft" /> 返回资料
     </button>
@@ -568,7 +625,7 @@ onUnmounted(() => window.removeEventListener("keydown", escape));
     />
     <template v-if="tab === 3 && free"
       ><button @click="free = false">
-        <UiIcon name="ArrowLeft" /> 排位复盘与资料</button
+        <UiIcon name="ArrowLeft" /> 角色实验室</button
       ><Training ref="training"
     /></template>
   </div>
@@ -596,6 +653,8 @@ onUnmounted(() => window.removeEventListener("keydown", escape));
         <div class="meta">{{ item.tag }}　{{ item.src }}</div>
         <h2>{{ item.title || item.cmd }}</h2>
         <template v-if="isFrame(item)">
+          <MoveFilm v-if="item.clips" :key="item.id" :move="item" />
+          <small v-else>这招暂无本地动图。</small>
           <button
             class="switch"
             @click="
@@ -605,10 +664,14 @@ onUnmounted(() => window.removeEventListener("keydown", escape));
               labMove = item;
             "
           >
-            招式与判定框演示 <UiIcon name="ArrowRight" />
+            {{ item.clips ? "浏览全部判定实录" : "查看采集数据" }}
+            <UiIcon name="ArrowRight" />
           </button>
           <p>{{ item.cn }} {{ item.name }} {{ item.group }}</p>
-          <div class="stats">
+          <small v-if="item.clips">{{
+            item.src === "sf6-moves" ? "此版本暂无独立帧表" : "帧表 · FAT"
+          }}</small>
+          <div v-if="item.src !== 'sf6-moves'" class="stats">
             <div
               v-for="(v, k) in {
                 发生: item.start,
@@ -651,17 +714,19 @@ onUnmounted(() => window.removeEventListener("keydown", escape));
           <p v-if="item.tag === '排位实录'">
             实录可能漏掉绿冲或夹带移动。† 表示强度存疑，# 表示未识别动作。
           </p>
+          <button
+            v-if="practiceRoute"
+            class="wide"
+            @click="practice(item.c, practiceRoute)"
+          >
+            <UiIcon name="Dumbbell" /> 练习这套连段
+          </button>
           <button class="wide" @click="related(2, starter(item))">
             查起手帧表 <UiIcon name="ArrowRight" /></button
         ></template>
         <p v-else class="prose">{{ item.body }}</p>
-        <div class="actions" v-if="item.link">
-          <button v-if="item.link.c" @click="reopen(item.link, false)">
-            定位原局
-          </button>
-          <button v-if="item.link.config" @click="reopen(item.link, true)">
-            恢复实验
-          </button>
+        <div class="actions" v-if="item.link?.config">
+          <button @click="reopen(item.link)">恢复实验</button>
         </div>
         <button
           v-if="isFrame(item)"
@@ -742,10 +807,15 @@ onUnmounted(() => window.removeEventListener("keydown", escape));
         </button>
       </form>
       <template v-if="modal === 'info'"
-        ><h2>街霸焚诀 · 1.7.0</h2>
+        ><h2>街霸练习 · 1.8.0</h2>
         <p>
           英格丽德头像取自 CAPCOM《Street Fighter 6》官方 Steam 公告
           520870654839357869。© CAPCOM。本应用为个人训练手册。
+        </p>
+        <p>
+          判定动图来自 LoweKeyFlexin/sf6-moves 和 Fight Data Arena（标注来源为
+          Ultimate Frame Data）。©
+          CAPCOM。仅供非商业学习。片段帧号不代表招式发生或总帧。
         </p>
         <p>
           帧表和参考连段来自 D4RKONION/FAT，GPL-3.0。仓库快照 2026-12-22，版本
@@ -761,7 +831,7 @@ onUnmounted(() => window.removeEventListener("keydown", escape));
         <p>
           经典记号按朝右方向。2 下、5 站、6 前、4 后、8 跳，L/M/H 为轻中重，P
           拳、K 脚。FAT 连段做了部分记号转换，点开可看原文。实录来自英格丽德 91
-          盘样本。逐帧实测来自训练场采集，骨架为示意。排位复盘根据轨迹与资料表估算招式覆盖范围。
+          盘样本。逐帧实测来自训练场采集，骨架为示意。
         </p>
         <p>记录和收藏仅在本机保存，清除应用数据会丢失。</p>
         <p>

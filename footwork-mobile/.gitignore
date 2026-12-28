@@ -4,3 +4,6 @@ src-tauri/target/
 src-tauri/gen/schemas/
 *.apk
 src/library.json
+
+.film-cache/
+desktop-dist/
