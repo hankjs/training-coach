@@ -5,7 +5,7 @@ PORT ?= 5173
 PREVIEW_PORT ?= 4173
 NDK_HOME = $(ANDROID_HOME)/ndk/29.0.13846066
 
-.PHONY: help install web build preview test data films desktop desktop-dev check-bundle-id android-setup android
+.PHONY: help install web build preview test data films mac mac-install mac-dev desktop-dev check-bundle-id android-setup android
 
 help: ## 查看常用命令
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / {printf "  make %-18s %s\n", $$1, $$2}' Makefile
@@ -31,25 +31,20 @@ data: ## 刷新招式、连段和沙盘数据
 films: ## 补下载缺失的判定动图并刷新资料库
 	cd footwork-mobile && python3 download_films.py && node library.mjs
 
-desktop-dev: ## 启动 macOS 开发窗口，使用端口 5174
+desktop-dev: mac-dev
+
+mac-dev: ## 启动 macOS 开发窗口，使用端口 5174
 	cd footwork-mobile && cargo tauri dev
 
-desktop: ## 打包 macOS 应用并校验 Bundle ID
+mac: ## 打包 macOS 应用并校验 Bundle ID
 	cd footwork-mobile && cargo tauri build --bundles app
 	$(MAKE) check-bundle-id
 
-# Keep the installed identity stable across display-name and version changes.
+mac-install: mac ## 打包、校验并安装到 /Applications
+	cd footwork-mobile && sh mac-bundle.sh install
+
 check-bundle-id: ## 检查 macOS 应用标识和签名
-	@cd footwork-mobile && set -e; \
-	expected=studio.hank.sf6; \
-	name=$$(plutil -extract productName raw src-tauri/tauri.conf.json); \
-	app="src-tauri/target/release/bundle/macos/$$name.app"; \
-	id=$$(plutil -extract CFBundleIdentifier raw "$$app/Contents/Info.plist"); \
-	if [ "$$id" != "$$expected" ]; then \
-		echo "Bundle ID 应为 $${expected}，实际为 $$id" >&2; exit 1; \
-	fi; \
-	codesign --verify --strict -R="identifier \"$$expected\"" "$$app"; \
-	echo "Bundle ID $$id"
+	cd footwork-mobile && sh mac-bundle.sh check
 
 android-setup: ## 安装 Android ARM64 Rust 编译目标
 	rustup target add aarch64-linux-android

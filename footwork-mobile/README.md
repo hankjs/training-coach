@@ -8,7 +8,7 @@ Vue 3 + Vite 训练手册。功能、数据和复习逻辑都在 Web 端，安�
 
 ## macOS 桌面版
 
-安装 Node 依赖、Rust、Tauri 2 CLI 和 Xcode 命令行工具后，在 training-coach 目录执行 `make desktop`。生成的 `footwork-mobile/src-tauri/target/release/bundle/macos/街霸练习.app` 可直接双击运行，动图随应用打包。开发时使用 `make desktop-dev`，占用本机 5174 端口。
+安装 Node 依赖、Rust、Tauri 2 CLI 和 Xcode 命令行工具后，在 training-coach 目录执行 `make mac` 打包。生成的 `footwork-mobile/src-tauri/target/release/bundle/macos/街霸练习.app` 可直接双击运行，动图随应用打包。运行 `make mac-install` 会先打包并校验，再安装或更新 `/Applications/街霸练习.app`。如果应用正在运行，重新打开后使用新版本。开发时使用 `make mac-dev`，占用本机 5174 端口。
 
 桌面端使用与 Web 相同的首页、导航和响应式布局，可拖动系统窗口边框调整大小。桌面版与浏览器分别保存按键和练习设置。
 
