@@ -25,6 +25,22 @@ const canvas = ref(),
 const playing = ref(true),
   failed = ref(false);
 let worker, busy, timer, started, requested;
+async function fetchClip(url, signal) {
+  const retries = import.meta.env.MODE === "pages" ? 2 : 0;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await fetch(url, { signal });
+      if (response.ok) return await response.arrayBuffer();
+      if (response.status < 500 || attempt === retries)
+        throw new Error(String(response.status));
+    } catch (error) {
+      if (signal.aborted || attempt === retries || !(error instanceof TypeError))
+        throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 600 * 2 ** attempt));
+    if (signal.aborted) return;
+  }
+}
 function pause() {
   clearTimeout(timer);
   playing.value = false;
@@ -97,11 +113,7 @@ watch(
       const url = await clipURL(localPath.value);
       if (controller.signal.aborted) return;
       mediaURL.value = url;
-      const result = await fetch(url, {
-        signal: controller.signal,
-      });
-      if (!result.ok) throw Error(result.status);
-      const bytes = await result.arrayBuffer();
+      const bytes = await fetchClip(url, controller.signal);
       if (controller.signal.aborted) return;
       worker = new Worker(new URL("./gallery.worker.js", import.meta.url), {
         type: "module",
@@ -152,7 +164,7 @@ watch(
 <template>
   <div class="film">
     <div class="caption">
-      <b>{{ clip.input }} · 判定实录</b>
+      <b>{{ clip.input }} · 判定动图</b>
       <span v-if="count">片段 {{ index + 1 }} / {{ count }} 帧</span>
     </div>
     <div v-if="move.clips.length > 1" class="controls">
@@ -165,12 +177,12 @@ watch(
         {{ v.variant }}
       </button>
     </div>
-    <p v-if="failed">无法读取本地实录</p>
+    <p v-if="failed">无法读取判定动图</p>
     <template v-else-if="fallback">
       <img :src="mediaURL" :alt="move.name" @error="failed = true" />
       <small>当前浏览器仅支持循环播放此动图。</small>
     </template>
-    <p v-else-if="!count">正在读取实录…</p>
+    <p v-else-if="!count">正在读取动图…</p>
     <canvas
       v-show="count && !failed && !fallback"
       ref="canvas"

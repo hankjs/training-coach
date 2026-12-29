@@ -12,16 +12,24 @@ help: ## 查看常用命令
 install: ## 按锁文件安装前端依赖
 	cd footwork-mobile && npm ci
 
-clean: ## 清理 Web、macOS 和 Android 构建产物
-	cd footwork-mobile && rm -rf dist pages-dist desktop-dist src-tauri/target \
-		src-tauri/gen/android/build src-tauri/gen/android/app/build \
-		src-tauri/gen/android/buildSrc/build
+clean: ## 清理 Web、macOS 和 Android 构建产物及项目内编译缓存
+	cd footwork-mobile && rm -rf dist pages-dist desktop-dist \
+		node_modules/.vite node_modules/.vite-temp src/library.json __pycache__ \
+		src-tauri/target src-tauri/gen/schemas \
+		Fenjue-[0-9]*-arm64.apk
+	cd footwork-mobile/src-tauri/gen/android && rm -rf \
+		build .gradle buildSrc/build buildSrc/.gradle app/build \
+		tauri.settings.gradle app/tauri.build.gradle.kts app/tauri.properties \
+		app/proguard-tauri.pro app/src/main/assets/tauri.conf.json \
+		app/src/main/java/studio/hank/sf6/generated \
+		app/src/main/jniLibs/*/libfootwork_lib.so
 
 web: ## 启动 Web 开发服务，可用 PORT=5175 指定端口
 	cd footwork-mobile && npm run dev -- --host "$(HOST)" --port "$(PORT)" --strictPort
 
-pages: ## 构建 GitHub Pages 发布版，资源从 main 分支加载
+pages: ## 构建 GitHub Pages 发布版，动图从 main 分支加载
 	cd footwork-mobile && npm run build -- --mode pages
+	@printf '\n构建完成，部署后访问 https://hankjs.github.io/training-coach/\n'
 
 build: ## 构建包含本地资源的 Web 静态文件到 footwork-mobile/dist
 	cd footwork-mobile && npm run build

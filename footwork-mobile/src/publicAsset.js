@@ -3,5 +3,6 @@ export const pagesRoot =
   "https://raw.githubusercontent.com/hankjs/training-coach/main/footwork-mobile/public/";
 
 export function publicAsset(path) {
-  return (import.meta.env?.MODE === "pages" ? pagesRoot : "/") + path;
+  if (import.meta.env?.MODE !== "pages") return "/" + path;
+  return (/^(fight-data|sf6-moves)\//.test(path) ? pagesRoot : "./") + path;
 }

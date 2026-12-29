@@ -159,7 +159,7 @@ nav svg {
   color: var(--sub);
 }
 .chips .chosen,
-.wide {
+button.wide {
   background: var(--gold);
   color: #291b20;
   font-weight: bold;
@@ -249,7 +249,7 @@ footer,
 .dis {
   color: #ffa29c;
 }
-.wide {
+button.wide {
   border-radius: 11px;
   display: block;
   width: 100%;
@@ -413,21 +413,6 @@ input:focus-visible,
 textarea:focus-visible {
   outline-color: var(--gold);
 }
-.film-link {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--gold);
-  border: 1px solid var(--border);
-  background: var(--card);
-  width: 100%;
-  border-radius: 12px;
-  margin-top: 14px;
-  padding: 0 14px;
-}
-.film-link svg:last-child {
-  margin-left: auto;
-}
 @media (min-width: 900px) {
   .drills.expanded {
     max-width: 1080px;
@@ -445,16 +430,8 @@ textarea:focus-visible {
     border-radius: 19px;
   }
 }
+.book.frameBook { max-width: 1080px; }
 .book.practiceBook { max-width: 1060px; }
-.practiceHome {
-  margin: 16px 0; padding: 24px; border: 1px solid #53415e; border-radius: 16px;
-  background: linear-gradient(125deg,#30233f,#201c2b);
-}
-.practiceHome small {color:#69e8d2;letter-spacing:2px;font-weight:bold}
-.practiceHome h2 {margin:10px 0}
-.practiceHome button {display:block;color:var(--gold);text-align:left}
-.practiceHome button:first-of-type {background:var(--gold);color:#21172a;border-radius:9px;padding:0 15px;font-weight:bold;margin:16px 0 6px}
-
 /* Keep native keyboard and touch behaviour under the shared control styling. */
 input[type="range"]:not(.track input) {
   display: block;

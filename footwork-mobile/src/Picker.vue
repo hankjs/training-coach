@@ -11,6 +11,7 @@ const props = defineProps({
 });
 const emit = defineEmits(["choose", "close"]);
 const current = ref(props.initial);
+const focused = ref("");
 const query = ref("");
 const normalize = (s) => s.replace(/[.\s-]/g, "").toLowerCase();
 const matches = computed(() =>
@@ -79,10 +80,13 @@ function trap(e) {
                 :aria-pressed="current === c"
                 class="fighterCard"
                 :class="{ selected: current === c }"
+                @focus="focused = c"
+                @blur="focused = ''"
                 @click="current = c"
               >
                 <img :src="card(c)" alt="" draggable="false" />
                 <img
+                  v-if="current === c || focused === c"
                   class="activeArt"
                   :src="card(c, true)"
                   alt=""

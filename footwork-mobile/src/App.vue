@@ -12,6 +12,8 @@ import ComboTrials from "./ComboTrials.vue";
 import ComboPractice from "./ComboPractice.vue";
 import Desk from "./Desk.vue";
 import MoveFilm from "./MoveFilm.vue";
+import FrameData from "./FrameData.vue";
+import FrameStats from "./FrameStats.vue";
 import Trace from "./Trace.vue";
 const legacy = ref(false);
 import Lab from "./Lab.vue";
@@ -21,11 +23,11 @@ import Training from "./Training.vue";
 import db from "./library.json";
 import "./book.css";
 const training = ref(null);
-const tabs = ["首页", "练习", "沙盘", "资料", "我的"];
-const pages = [5, 6, 7, 0, 4];
+const tabs = ["练习", "帧数据", "沙盘", "资料", "我的"];
+const pages = [6, 5, 7, 0, 4];
 const icons = [
-  "House",
   "Dumbbell",
+  "Clapperboard",
   "SlidersHorizontal",
   "BookOpen",
   "UserRound",
@@ -49,7 +51,7 @@ function reopen(link) {
 }
 const requestedDrill = ref("");
 const requestedId=ref("");
-const lastPractice=ref(lastSession(localStorage));
+const lastFighter = lastSession(localStorage)?.who;
 const challenges = ref(true);
 function practice(c, text, id="") {
   who.value = c;
@@ -73,8 +75,8 @@ const startFilm = db.frames.find((f) =>
   f.clips?.some((v) => location.hash === "#film/" + v.file),
 );
 labMove.value = startFilm || null;
-const tab = ref(startFilm ? 3 : 5),
-  who = ref(startFilm?.c || localStorage.fighter || "Ingrid"),
+const tab = ref(startFilm ? 5 : 6),
+  who = ref(startFilm?.c || (db.fighters[lastFighter] && lastFighter) || localStorage.fighter || "Ingrid"),
   term = ref(""),
   filter = ref("全部"),
   order = ref("默认"),
@@ -139,7 +141,7 @@ const chips = computed(() => [
       : tab.value === 1
         ? ["不耗绿", "无气", ...new Set(base.value.map((x) => x.tag))]
         : [
-            ...(base.value.some((x) => x.clips) ? ["判定实录"] : []),
+            ...(base.value.some((x) => x.clips) ? ["有动图"] : []),
             "被防有利",
             "4帧",
             ...new Set(base.value.map((x) => x.tag)),
@@ -186,7 +188,7 @@ function match(x) {
         : {
             不耗绿: String(x.drive) === "0",
             无气: String(x.sa) === "0",
-            判定实录: !!x.clips,
+            有动图: !!x.clips,
             被防有利: Number(x.block) > 0,
             "4帧": Number(x.start) === 4,
           };
@@ -225,7 +227,6 @@ watch([filter, term, order], () => {
 function go(i, q = "") {
   requestedDrill.value = "";
   requestedId.value="";
-  if(i===5)lastPractice.value=lastSession(localStorage);
   challenges.value = !q;
   if (location.hash.startsWith("#film/"))
     history.replaceState(null, "", location.pathname + location.search);
@@ -406,8 +407,8 @@ onMounted(() => {
       document.querySelector(".pickerLayer").click();
       return true;
     }
-    if (tab.value !== 5) {
-      go(5);
+    if (tab.value !== 6) {
+      go(6);
       return true;
     }
     return false;
@@ -419,7 +420,7 @@ function escape(e) {
 onUnmounted(() => window.removeEventListener("keydown", escape));
 </script>
 <template>
-  <div class="book" :class="{ practiceBook: tab === 6 }" v-show="tab !== 3">
+  <div class="book" :class="{ practiceBook: tab === 6, frameBook: tab === 5 }" v-show="tab !== 3">
     <div class="mast">
       <div class="logo">
         <img src="/ingrid.png" alt="" />
@@ -433,28 +434,8 @@ onUnmounted(() => window.removeEventListener("keydown", escape));
         资料来源 <UiIcon name="ArrowUpRight" />
       </button>
     </div>
-    <button
-      v-if="tab === 5 && db.frames.some((f) => f.c === who && f.clips)"
-      class="film-link"
-      @click="go(3)"
-    >
-      <UiIcon name="Clapperboard" /> {{ fighter }} · 判定实录
-      <UiIcon name="ArrowRight" />
-    </button>
-    <section v-if="tab === 5" class="practiceHome">
-      <small>COMBO LAB　 /　60 FPS</small>
-      <h2>连段输入练习</h2>
-      <p>跟着帧条练取消和目押，检查每一次输入的时机。</p>
-      <template v-if="lastPractice && db.fighters[lastPractice.who]">
-        <p>上次练习 · {{db.fighters[lastPractice.who]}} · {{lastPractice.title}} · {{lastPractice.index+1}}/{{lastPractice.total}}</p>
-        <button @click="practice(lastPractice.who,'')"><UiIcon name="Dumbbell" /> 继续练习</button>
-      </template>
-      <button v-if="lastPractice?.who!==who" @click="go(6)">
-        <UiIcon name="Dumbbell" /> {{ fighter }} · 开始练习
-      </button>
-    </section>
     <ComboPractice
-      v-else-if="tab === 6"
+      v-if="tab === 6"
       :who="who"
       :key="who"
       :initial="requestedDrill"
@@ -462,6 +443,7 @@ onUnmounted(() => window.removeEventListener("keydown", escape));
       @trials="go(1)"
       :blocked="!!picker || !!modal"
     />
+    <FrameData v-else-if="tab === 5" :key="who" :who="who" :initial="labMove" />
     <Desk
       v-else-if="tab === 7"
       :key="who"
@@ -649,7 +631,7 @@ onUnmounted(() => window.removeEventListener("keydown", escape));
     <button
       v-for="(name, i) in tabs"
       @click="go(pages[i])"
-      :class="{ gold: tab === pages[i] || (i === 3 && tab < 4) }"
+      :class="{ gold: tab === pages[i] || (pages[i] === 0 && tab < 4) }"
     >
       <UiIcon :name="icons[i]" :size="21" />{{ name }}
     </button>
@@ -676,34 +658,18 @@ onUnmounted(() => window.removeEventListener("keydown", escape));
             @click="
               if (who !== item.c) switchSession();
               who = item.c;
-              go(3);
+              go(item.clips ? 5 : 3);
               labMove = item;
             "
           >
-            {{ item.clips ? "浏览全部判定实录" : "查看采集数据" }}
+            {{ item.clips ? "查看帧数据" : "查看采集数据" }}
             <UiIcon name="ArrowRight" />
           </button>
           <p>{{ item.cn }} {{ item.name }} {{ item.group }}</p>
           <small v-if="item.clips">{{
             item.src === "sf6-moves" ? "此版本暂无独立帧表" : "帧表 · FAT"
           }}</small>
-          <div v-if="item.src !== 'sf6-moves'" class="stats">
-            <div
-              v-for="(v, k) in {
-                发生: item.start,
-                持续: item.active,
-                收招: item.end,
-                命中: plus(item.hit),
-                被防: plus(item.block),
-                惩罚康: plus(item.pc),
-                伤害: item.dmg,
-                总帧: item.total,
-                取消: item.cancel?.join?.(' / '),
-              }"
-            >
-              <small>{{ k }}</small>{{ v ?? "—" }}
-            </div>
-          </div>
+          <FrameStats v-if="item.src !== 'sf6-moves'" :item="item" />
           <p
             v-if="
               item.c === 'Ingrid' &&
